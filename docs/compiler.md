@@ -53,7 +53,9 @@ silently doing something different.
 - `if` / `elsif` / `else`.
 - `case` with choices, ranges, `|`, and `others`.
 - `for ... in [reverse] L .. R loop`, including enumeration types and
-  `T'Range` (`for C in Color loop`).
+  `T'Range` (`for C in Color loop`) and type-qualified ranges
+  (`for C in Character range 'a' .. 'z'`). The loop parameter is constant,
+  as in Ada.
 - `while ... loop`, plain `loop`, and `exit [when ...]`.
 - `return` with or without a value (bare `return;` in procedures).
 - `null;`.
@@ -71,8 +73,8 @@ silently doing something different.
 - Boolean `and`, `or`, `xor`, `and then`, `or else`, `not`.
 - String/character concatenation with `&`.
 - Conditional expressions `(if Cond then A else B)`.
-- Array and record aggregates, including named components and `others`.
-  Aggregates are accepted as subprogram actual parameters, object
+- Array and record aggregates, including named components/indexes and
+  `others`. Aggregates are accepted as subprogram actual parameters, object
   initialisers and function results.
 - Ranges `L .. R` in loops, slices, and case choices.
 - Attributes:
@@ -143,9 +145,8 @@ silently doing something different.
 - Wide/wide-wide characters and strings; source is treated as byte strings.
   Character images above 127 follow TR7's UTF-8 output rather than GNAT's
   Latin-1 byte output.
-- Named array aggregate choices such as `(2 => X, others => Y)`; positional
-  and `others` array aggregates, and named/positional/`others` record
-  aggregates are supported.
+- Named array aggregate choices are supported for integer index expressions
+  and `others`; record named/positional/`others` aggregates are supported.
 - `Ada.Text_IO` input, files, and the full runtime library.
 
 These are tracked in the roadmap. The guiding rule is that an unsupported

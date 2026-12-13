@@ -240,7 +240,9 @@
            (let ((value (parse-expression)))
              (list 'aggregate
                    (parse-aggregate-rest
-                    (list (list 'named (expr-name-of first) value))))))
+                    (list (list 'named
+                               (or (expr-name-of first) first)
+                               value))))))
           ((peek-value? ",")
            (list 'aggregate (parse-aggregate-rest (list (list 'pos first)))))
           (else
@@ -267,7 +269,8 @@
         (if (peek-value? "=>")
             (begin
               (advance-token!)
-              (list 'named (expr-name-of e) (parse-expression)))
+              (let ((name (expr-name-of e)))
+                (list 'named (if name name e) (parse-expression))))
             (list 'pos e)))))
 
 (define (expr-name-of e)
