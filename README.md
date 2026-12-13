@@ -67,7 +67,7 @@ Hello, Ada 2022 from Scheme!
 | `src/tr7-ada/`     | Compiler modules: util, lexer, parser, interpreter |
 | `examples/`        | Ada source examples                           |
 | `tests/`           | Differential tests (`cases/`, `regressions/`, `packages/`, `errors/`) |
-| `tests/acats/`     | ACATS workflow notes                          |
+| `tests/acats/`     | ACATS harness support and workflow notes      |
 | `tools/tr7-ada`    | Shell launcher for `tr7i -1 src/ada.scm`      |
 | `docs/`            | Architecture, supported subset, findings      |
 

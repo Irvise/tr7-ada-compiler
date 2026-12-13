@@ -94,5 +94,8 @@ a differential oracle rather than a dependency of the compiler.
   interpreted internal AST, with semantic checking before execution.
 - The Ada subset is documented in `docs/compiler.md`. Unsupported constructs
   produce a clear error rather than silently misbehaving.
-- Tasking, protected objects, generics, tagged types and exceptions are not
-  implemented yet.
+- Tasking, protected objects, generics, tagged types and access types are not
+  implemented yet. Basic exceptions are implemented; run-time checks raise a
+  catchable `Constraint_Error` for range/index/division violations.
+- ACATS is vendored but not yet passable; the harness and Report support are
+  in `tests/acats/` and `tools/run-acats.sh`.
