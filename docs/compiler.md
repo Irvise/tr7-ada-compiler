@@ -71,7 +71,8 @@ silently doing something different.
 
 - Integer, real, string, character, and Boolean literals.
 - Names, indexing, record selection, and dotted package names.
-- Function calls and type conversions (`Integer (X)`, `Float (X)`, ...).
+- Function calls, type conversions (`Integer (X)`, `Float (X)`, ...) and
+  qualified expressions (`T'(X)`, `T'(...)`).
 - Arithmetic `+ - * / **`, `mod`, `rem`, unary `-`, `abs`.
 - Comparisons `= /= < <= > >=`.
 - Boolean `and`, `or`, `xor`, `and then`, `or else`, `not`.

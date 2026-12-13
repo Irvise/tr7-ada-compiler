@@ -82,8 +82,10 @@
          (loop (list 'apply base (parse-argument-list))))
         ((eq? (token-kind (peek-token)) 'tick)
          (advance-token!)
-         (let ((attr (expect-any-name!)))
-           (loop (list 'attr base attr (parse-optional-attribute-args)))))
+         (if (peek-value? "(")
+             (loop (list 'qualified base (parse-argument-list)))
+             (let ((attr (expect-any-name!)))
+               (loop (list 'attr base attr (parse-optional-attribute-args))))))
         (else base)))))
 
 ;; ---------------------------------------------------------------------------
@@ -386,7 +388,7 @@
   (let loop ((acc '()))
     (if (accept-keyword! 'others)
         (reverse (cons 'others acc))
-        (let ((name (expect-ident!)))
+        (let ((name (parse-selected-name)))
           (if (accept-op! "|")
               (loop (cons name acc))
               (reverse (cons name acc)))))))

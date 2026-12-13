@@ -206,13 +206,22 @@
                                    start-line start-col)))
                   (else (bump!) (set! chars (cons c chars)) (loop))))))))
 
-    (define (read-apostrophe)
+    (define (tick-context? previous)
+      ;; After a name or closing parenthesis, an apostrophe introduces an
+      ;; attribute or a qualified expression, not a character literal.
+      (and previous
+           (or (eq? (token-kind previous) 'ident)
+               (token-is-value? previous ")")
+               (token-is-value? previous "]"))))
+
+    (define (read-apostrophe previous)
       (let ((start-line line) (start-col column))
-        ;; Character literal: 'X' (including ''' for apostrophe), otherwise
-        ;; this is an attribute tick.
+        ;; Character literal: 'X' (including the apostrophe literal), unless
+        ;; the apostrophe follows a name/parenthesis (attribute/qualification).
         (if (and (not (at-end?))
                  (not (char=? (char-at 1) #\nul))
-                 (char=? (char-at 2) #\'))
+                 (char=? (char-at 2) #\')
+                 (not (tick-context? previous)))
             (let ((c (char-at 1)))
               (bump-n! 3)
               (make-token 'char c start-line start-col))
@@ -260,7 +269,7 @@
                                           (string c))
                            start-line start-col))))))))
 
-    (define (next-token)
+    (define (next-token previous)
       (skip-atmosphere)
       (if (at-end?)
           (make-token 'eof "" line column)
@@ -272,12 +281,12 @@
                              id l c)))
               ((digit-char? ch) (read-number))
               ((char=? ch #\") (read-string-literal))
-              ((char=? ch #\') (read-apostrophe))
+              ((char=? ch #\') (read-apostrophe previous))
               (else (read-operator))))))
 
-    (let loop ((acc '()))
-      (let ((tok (next-token)))
+    (let loop ((acc '()) (previous #f))
+      (let ((tok (next-token previous)))
         (if (eq? (token-kind tok) 'eof)
             (reverse (cons tok acc))
-            (loop (cons tok acc)))))))
-))
+            (loop (cons tok acc) tok)))))
+)))

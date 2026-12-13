@@ -46,4 +46,29 @@ package body Report is
          Put_Line ("PASSED");
       end if;
    end Result;
+
+   function Ident_Int (X : Integer) return Integer is
+   begin
+      return X;
+   end Ident_Int;
+
+   function Ident_Bool (X : Boolean) return Boolean is
+   begin
+      return X;
+   end Ident_Bool;
+
+   function Ident_Char (X : Character) return Character is
+   begin
+      return X;
+   end Ident_Char;
+
+   function Ident_Str (X : String) return String is
+   begin
+      return X;
+   end Ident_Str;
+
+   function Equal (X, Y : Integer) return Boolean is
+   begin
+      return X = Y;
+   end Equal;
 end Report;
