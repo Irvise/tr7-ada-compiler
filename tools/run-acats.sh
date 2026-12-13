@@ -19,6 +19,9 @@ fail=0
 for test in "$@"; do
   out="$TMP/$test"
   mkdir -p "$out"
+  # Minimal Report support package shipped with this repository.
+  cp "$ROOT"/tests/acats/support/report.ads "$out/" 2>/dev/null || true
+  cp "$ROOT"/tests/acats/support/report.adb "$out/" 2>/dev/null || true
   # ACATS sources are .ada/.ads/.adb. TEST is a test prefix such as c32001a;
   # all files beginning with that prefix are copied (multi-file tests).
   find "$ACATS_DIR/tests" -type f -iname "$test*" \

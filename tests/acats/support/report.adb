@@ -1,0 +1,49 @@
+with Ada.Text_IO; use Ada.Text_IO;
+
+package body Report is
+   Failed_Flag : Boolean := False;
+   Not_Applicable_Flag : Boolean := False;
+
+   procedure Test (Name : String; Descr : String) is
+   begin
+      Failed_Flag := False;
+      Not_Applicable_Flag := False;
+      Put_Line ("TEST " & Name);
+      if Descr'Length > 0 then
+         Put_Line ("DESCRIPTION " & Descr);
+      end if;
+   end Test;
+
+   procedure Failed (Descr : String) is
+   begin
+      Failed_Flag := True;
+      Put_Line ("FAILED " & Descr);
+   end Failed;
+
+   procedure Not_Applicable (Descr : String) is
+   begin
+      Not_Applicable_Flag := True;
+      Put_Line ("NOT APPLICABLE " & Descr);
+   end Not_Applicable;
+
+   procedure Comment (Descr : String) is
+   begin
+      Put_Line ("COMMENT " & Descr);
+   end Comment;
+
+   procedure Special_Action (Descr : String) is
+   begin
+      Put_Line ("SPECIAL ACTION " & Descr);
+   end Special_Action;
+
+   procedure Result is
+   begin
+      if Failed_Flag then
+         Put_Line ("FAILED");
+      elsif Not_Applicable_Flag then
+         Put_Line ("NOT APPLICABLE");
+      else
+         Put_Line ("PASSED");
+      end if;
+   end Result;
+end Report;
