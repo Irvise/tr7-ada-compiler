@@ -71,7 +71,7 @@ Hello, Ada 2022 from Scheme!
 | `tests/`           | Differential tests (`cases/`, `regressions/`, `packages/`, `errors/`) |
 | `tests/acats/`     | ACATS harness support and workflow notes      |
 | `tools/tr7-ada`    | Shell launcher for `tr7i -1 src/ada.scm`      |
-| `docs/`            | Architecture, supported subset, findings      |
+| `docs/`            | Architecture, supported subset, known issues  |
 
 ## Requirements
 

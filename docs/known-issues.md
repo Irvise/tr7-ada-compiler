@@ -1,0 +1,46 @@
+# Known issues and unsupported behaviour
+
+This is the list of known gaps that are *not* silently accepted. The
+authoritative feature matrix is `docs/compiler.md`.
+
+## Correctness / diagnostics
+
+- `--check` performs parsing plus structural validation, not full static
+  name/type resolution. A typo in an unexecuted branch is not caught until
+  that branch runs.
+- Arithmetic overflow is not checked on intermediate results. Bounds are
+  checked when a value is assigned/returned through a bounded type.
+- Integer literals/arithmetic are limited to TR7's 62-bit fixnum range;
+  larger Ada literals are outside the supported subset.
+- `Character` values above 127 are emitted as TR7 UTF-8 characters, while
+  GNAT emits Latin-1 bytes for `Character'Image`. ASCII behaviour matches.
+- `'Address`, `'Size`, `'Alignment`, `'Position`, `'First_Bit` and
+  `'Last_Bit` are approximations, not a real target layout.
+- Fixed-point values are represented as bounded floats; exact fixed-point
+  scaling for multiplication/division is not modelled.
+
+## Language / runtime
+
+- No tasking, protected objects, rendezvous, abort, or asynchronous transfer
+  of control.
+- No generics or formal packages.
+- No access types, allocators, controlled types, tagged types, interfaces or
+  class-wide programming.
+- No child units, `separate` units, or true separate compilation; passing
+  several source files in one invocation is supported as a convenience.
+- Package `private` sections are parsed but visibility is not enforced.
+- Visibility rules for `use` are approximated (last-import-wins, no
+  ambiguity diagnosis, no `use type`).
+- Named array aggregates are limited to one-dimensional integer indexes.
+- `Ada.Text_IO` input/files and most of the predefined library are absent.
+- Extensions to `return` values, aggregates and numeric conversions can be
+  more permissive than GNAT (for example mixed integer/float arithmetic).
+- Runtime errors that are not a range/index/division check are reported as
+  interpreter diagnostics rather than catchable Ada exceptions.
+
+## ACATS
+
+Eleven tests pass today (see `tests/acats/passing.txt`). Many tests still
+fail at unsupported declarations such as fixed-point subtype syntax, nested
+packages, discriminants, access types, generics and tasking. The harness is
+honest about this: `make acats` runs only the currently passing list.
