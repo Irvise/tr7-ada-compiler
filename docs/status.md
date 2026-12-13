@@ -16,7 +16,7 @@ stdout and exit status. GNAT is used only as an oracle.
 Latest result:
 
 ```
-45 passed, 0 failed, 0 skipped
+46 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
