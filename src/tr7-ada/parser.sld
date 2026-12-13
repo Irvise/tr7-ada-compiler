@@ -204,8 +204,17 @@
 
 (define (parse-parenthesized)
   (expect-value! "(")
-  (if (peek-value? ")")
-      (begin (advance-token!) (list 'aggregate '()))
+  (cond
+    ((peek-value? ")")
+     (advance-token!)
+     (list 'aggregate '()))
+    ((peek-keyword? 'others)
+     (advance-token!)
+     (expect-value! "=>")
+     (let ((value (parse-expression)))
+       (list 'aggregate
+             (parse-aggregate-rest (list (list 'others value))))))
+    (else
       (let* ((first (parse-expression))
              (tok (peek-token)))
         (cond
@@ -221,7 +230,7 @@
           ((peek-value? ",")
            (list 'aggregate (parse-aggregate-rest (list (list 'pos first)))))
           (else
-           (parse-error "expected ')', ',' or '=>' in aggregate"))))))
+           (parse-error "expected ')', ',' or '=>' in aggregate")))))))
 
 (define (parse-aggregate-rest acc)
   (let loop ((items acc))

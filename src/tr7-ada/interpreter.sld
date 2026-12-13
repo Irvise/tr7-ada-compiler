@@ -395,7 +395,18 @@
                    (lambda (args)
                      (if (null? args)
                          (ada-internal-error "Integer_Text_IO.Put needs an argument")
-                         (display (ada-integer-image (car args)))))))
+                         (let* ((n (car args))
+                                (width (if (null? (cdr args)) 11 (cadr args)))
+                                (text (number->string (if (exact-integer-value? n)
+                                                          n
+                                                          (round n))))
+                                (text (if (>= (string-length text) width)
+                                          text
+                                          (string-append
+                                           (make-string (- width (string-length text))
+                                                        #\space)
+                                           text))))
+                           (display text))))))
     (cons 'ada.float_text_io.put
           (builtin "ada.float_text_io.put"
                    (lambda (args)
@@ -1539,6 +1550,7 @@
          (frame (make-frame))
          (penv (cons frame env)))
     (register-package-frame! name frame)
+    (apply-use-clauses! decls frame env)
     (exec-declarations decls penv)
     (mirror-package! name frame env)))
 
@@ -1551,6 +1563,7 @@
                      (string-append "package body without spec: "
                                     (symbol->string name)))))
          (penv (cons frame env)))
+    (apply-use-clauses! decls frame env)
     (exec-declarations decls penv)
     (mirror-package! name frame env)
     (let ((signal (execute-statements stmts penv)))
@@ -1608,6 +1621,7 @@
       (if (not (null? params))
           (ada-internal-error "the main subprogram cannot have parameters"))
       (apply-use-clauses! (cadr main) main-frame env)
+      (apply-use-clauses! decls main-frame env)
       (exec-declarations decls main-env)
       (set! *return-type* #f)
       (let ((signal (execute-statements body main-env)))
