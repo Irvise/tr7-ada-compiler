@@ -38,7 +38,8 @@ silently doing something different.
   - `type Vec is array (1 .. 5) of Integer;`
   - `type Vec is array (Positive range 1 .. 5) of Integer;`
   - anonymous `array (...)` types in object declarations.
-- Record types and record components.
+- Record types and record components, including per-component default
+  expressions.
 - Derived scalar, enumeration, array and record types via
   `type T is new Base;`. Derived enumerations accept their parent's literals
   and support explicit conversion back to the parent.
@@ -56,6 +57,7 @@ silently doing something different.
   `T'Range` (`for C in Color loop`) and type-qualified ranges
   (`for C in Character range 'a' .. 'z'`). The loop parameter is constant,
   as in Ada.
+- `for E of Array_or_String loop` (Ada 2012 array iteration).
 - `while ... loop`, plain `loop`, and `exit [when ...]`.
 - `return` with or without a value (bare `return;` in procedures).
 - `null;`.
