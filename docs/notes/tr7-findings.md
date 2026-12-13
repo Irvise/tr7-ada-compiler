@@ -62,6 +62,10 @@ work does not repeat the same mistakes.
   but dotted package names are built with a `"."` string separator.
 - Package tests must pass every source file to the compiler; specs are
   elaborated before bodies regardless of argument order.
+- Forward declarations are completed by mutating the existing procedure
+  object, not by shadowing it. This is what makes a package body visible
+  through another package's `use` import, which captured the forward closure
+  earlier.
 
 ## Lexer pitfalls
 

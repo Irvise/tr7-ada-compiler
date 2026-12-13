@@ -46,7 +46,8 @@ are also mirrored into the global environment under qualified names
 (`pkg.item`), which lets other units and the main program use qualified names.
 `use Pkg;` copies the package frame's bindings into the current scope frame.
 Mirroring/importing walks entries oldest-first so that newer declarations
-(such as a body replacing a forward spec) win.
+win. A body that completes a forward declaration mutates the existing closure
+object, so every scope that imported the forward declaration sees the body.
 
 ## Known trade-offs
 
