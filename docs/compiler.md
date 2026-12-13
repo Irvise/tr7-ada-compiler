@@ -60,8 +60,9 @@ silently doing something different.
 - `return` with or without a value (bare `return;` in procedures).
 - `null;`.
 - `declare ... begin ... end;` blocks.
-- `raise` is parsed but raises an explicit "exceptions are not implemented"
-  error instead of silently continuing.
+- Exception declarations (`E : exception;`), `raise E [with message];`,
+  re-raise (`raise;`) and `exception when ... => ...` handlers in
+  subprograms, declare blocks and package bodies.
 
 ## Expressions
 
@@ -80,6 +81,10 @@ silently doing something different.
 - Attributes:
   - `'Image`, `'Length`, `'First`, `'Last`, `'Range`
   - `'Pos`, `'Val`, `'Succ`, `'Pred`
+- Predefined exceptions: `Constraint_Error`, `Program_Error`,
+  `Storage_Error`, `Tasking_Error`, `Status_Error`, `Mode_Error`,
+  `Name_Error`, `Use_Error`, `Device_Error`, `End_Error`, `Data_Error`,
+  `Layout_Error`.
 
 ## Predefined environment
 
@@ -139,7 +144,10 @@ silently doing something different.
 - Tasking, protected objects, rendezvous.
 - Access types, allocators, controlled types.
 - Tagged types, interfaces, class-wide programming.
-- Exceptions, `raise`, `begin ... exception ... end`.
+- Exceptions raised implicitly by run-time checks (constraint violations are
+  reported as interpreter errors, not catchable Ada exceptions yet).
+- Exception propagation across tasking or abort. Explicit `raise` and
+  handlers are supported.
 - Quantified expressions, delta aggregates, target names `@` and other newer
   Ada 2022 expression forms. Conditional expressions are supported.
 - Wide/wide-wide characters and strings; source is treated as byte strings.

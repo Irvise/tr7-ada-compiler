@@ -16,7 +16,7 @@ stdout and exit status. GNAT is used only as an oracle.
 Latest result:
 
 ```
-34 passed, 0 failed, 0 skipped
+38 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -44,7 +44,8 @@ Covered by the differential suite:
 | `pkg-contextuse` | `with`/`use` context clauses on a package body |
 | `pkg-nesteduse` | `use` inside a `declare` block |
 | `regressions/*` | case ranges, based literals, bare return, record `others`, aggregate arguments, empty strings, enum subtypes, Boolean/Character ranges, exponent precedence |
-| `errors/*` | constant components, character/float subtype violations, string length changes, `raise`, undeclared names must fail |
+| `exceptions`, `exception_reraise` | user exceptions, messages, handlers, re-raise, nested blocks |
+| `errors/*` | constant components, character/float subtype violations, string length changes, uncaught `raise`, loop-variable assignment, undeclared names must fail |
 
 ## Not yet verified
 

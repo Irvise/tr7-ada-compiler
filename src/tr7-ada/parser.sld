@@ -382,6 +382,26 @@
                  (reverse (append (reverse params) acc)))
                 (else (parse-error "expected ';' or ')' in parameter list")))))))))
 
+(define (parse-handler-choices)
+  (let loop ((acc '()))
+    (if (accept-keyword! 'others)
+        (reverse (cons 'others acc))
+        (let ((name (expect-ident!)))
+          (if (accept-op! "|")
+              (loop (cons name acc))
+              (reverse (cons name acc)))))))
+
+(define (parse-exception-handlers)
+  (expect-keyword! 'exception)
+  (let loop ((acc '()))
+    (expect-keyword! 'when)
+    (let ((choices (parse-handler-choices)))
+      (expect-value! "=>")
+      (let ((body (parse-statements '(when end))))
+        (if (peek-keyword? 'when)
+            (loop (cons (list choices body) acc))
+            (reverse (cons (list choices body) acc)))))))
+
 (define (parse-subprogram)
   (let ((is-function (peek-keyword? 'function)))
     (if is-function (expect-keyword! 'function) (expect-keyword! 'procedure))
@@ -394,10 +414,17 @@
           (list 'subprogram-forward name is-function params ret)
           (begin
             (expect-keyword! 'is)
-            (let ((decls (parse-declarations))
-                  (body (begin
-                          (expect-keyword! 'begin)
-                          (parse-statements '(end)))))
+            (let* ((decls (parse-declarations))
+                   (body0 (begin
+                            (expect-keyword! 'begin)
+                            (parse-statements '(end exception))))
+                   (handlers (if (peek-keyword? 'exception)
+                                 (parse-exception-handlers)
+                                 '()))
+                   (body (if (null? handlers)
+                             body0
+                             (append body0
+                                     (list (list 'exception-handlers handlers))))))
               (expect-keyword! 'end)
               (let ((end-name (accept-ident!)))
                 (when (and end-name (not (eq? end-name name)))
@@ -413,12 +440,16 @@
     (expect-value! ":")
     (let ((is-constant (accept-keyword! 'constant)))
       (accept-keyword! 'aliased)
-      (let ((ty (parse-type-spec)))
-        (let ((init (if (accept-value! ":=")
-                        (parse-expression)
-                        #f)))
-          (expect-value! ";")
-          (list 'object-decl names is-constant ty init))))))
+      (if (accept-keyword! 'exception)
+          (begin
+            (expect-value! ";")
+            (list 'exception-decl names))
+          (let ((ty (parse-type-spec)))
+            (let ((init (if (accept-value! ":=")
+                            (parse-expression)
+                            #f)))
+              (expect-value! ";")
+              (list 'object-decl names is-constant ty init)))))))
 
 (define (parse-type-declaration)
   (expect-keyword! 'type)
@@ -546,11 +577,14 @@
     ((peek-keyword? 'return) (parse-return-statement))
     ((peek-keyword? 'null) (advance-token!) (expect-value! ";") (list 'null-stmt))
     ((peek-keyword? 'declare) (parse-declare-block))
+    ((peek-keyword? 'begin)
+     (parse-block-body '()))
     ((peek-keyword? 'raise)
      (advance-token!)
-     (let ((exception (if (peek-ident?) (parse-name) #f)))
+     (let ((exception (if (peek-ident?) (parse-name) #f))
+           (message (if (accept-keyword! 'with) (parse-expression) #f)))
        (expect-value! ";")
-       (list 'raise-stmt exception)))
+       (list 'raise-stmt exception message)))
     ((and (eq? (token-kind (peek-token)) 'op)
           (string=? (token-value (peek-token)) "<<"))
      ;; Statement label; skip it.
@@ -659,14 +693,24 @@
     (expect-value! ";")
     (list 'return expr)))
 
+(define (parse-block-body decls)
+  (expect-keyword! 'begin)
+  (let* ((body0 (parse-statements '(end exception)))
+         (handlers (if (peek-keyword? 'exception)
+                       (parse-exception-handlers)
+                       '()))
+         (body (if (null? handlers)
+                   body0
+                   (append body0
+                           (list (list 'exception-handlers handlers))))))
+    (expect-keyword! 'end)
+    (expect-value! ";")
+    (list 'block decls body)))
+
 (define (parse-declare-block)
   (expect-keyword! 'declare)
   (let ((decls (parse-declarations)))
-    (expect-keyword! 'begin)
-    (let ((body (parse-statements '(end))))
-      (expect-keyword! 'end)
-      (expect-value! ";")
-      (list 'block decls body))))
+    (parse-block-body decls)))
 
 (define (parse-assignment-or-call)
   (let ((expr (parse-expression)))
@@ -723,10 +767,20 @@
                    (let ((all (append decls part)))
                      (cond
                        (is-body
-                        (let ((stmts
-                               (if (accept-keyword! 'begin)
-                                   (parse-statements '(end))
-                                   '())))
+                        (let* ((stmts0
+                                (if (accept-keyword! 'begin)
+                                    (parse-statements '(end exception))
+                                    '()))
+                               (handlers
+                                (if (peek-keyword? 'exception)
+                                    (parse-exception-handlers)
+                                    '()))
+                               (stmts
+                                (if (null? handlers)
+                                    stmts0
+                                    (append stmts0
+                                            (list (list 'exception-handlers
+                                                        handlers))))))
                           (expect-keyword! 'end)
                           (let ((end-name (accept-ident!)))
                             (when (and end-name (not (eq? end-name name)))

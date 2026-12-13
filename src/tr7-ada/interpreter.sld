@@ -32,6 +32,15 @@
 (define (set-trace! value) (set! *trace?* value))
 (define (call-stack) *call-stack*)
 
+(define *current-exception* #f)
+
+(define (make-exception-object name) (vector 'exception name))
+(define (exception-object? value)
+  (and (vector? value) (eq? (vector-ref value 0) 'exception)))
+(define (exception-object-name value) (vector-ref value 1))
+(define (ada-exception-condition? value)
+  (and (pair? value) (eq? (car value) 'ada-exception)))
+
 (define (trace-line label name depth)
   (display (make-string (* 2 depth) #\space))
   (display label)
@@ -501,6 +510,12 @@
     ;; Boolean literals (Ada enumeration literals, not keywords).
     (define-object! 'false (make-cell (lookup-type 'boolean env) #f #f) env)
     (define-object! 'true (make-cell (lookup-type 'boolean env) #f #t) env)
+    (for-each
+     (lambda (name)
+       (define-object! name (make-cell #f #f (make-exception-object name)) env))
+     '(constraint_error program_error storage_error tasking_error
+       status_error mode_error name_error use_error device_error end_error
+       data_error layout_error))
     env))
 
 ;; ---------------------------------------------------------------------------
@@ -1405,7 +1420,7 @@
     (let ((call-env (cons frame (procedure-env proc))))
       (exec-declarations (procedure-decls proc) call-env)
       (set! *return-type* (procedure-return proc))
-      (let ((signal (execute-statements (procedure-body proc) call-env)))
+      (let ((signal (execute-body (procedure-body proc) call-env)))
         (set! *return-type* saved-return-type)
         (set! *call-stack* saved-stack)
         (when *trace?*
@@ -1465,6 +1480,13 @@
                             (make-cell object-type (not constant) value)
                             env)))
         names)))
+    ((exception-decl)
+     (for-each
+      (lambda (name)
+        (define-object! name
+                        (make-cell #f #f (make-exception-object name))
+                        env))
+      (cadr decl)))
     ((type-decl)
      (let* ((name (cadr decl))
             (def (caddr decl))
@@ -1615,6 +1637,47 @@
               (loop (cdr rest))
               signal)))))
 
+(define (dispatch-exception condition handlers env
+                              saved-return-type saved-stack)
+  (let ((exception (cadr condition)))
+    (let loop ((rest handlers))
+      (if (null? rest)
+          (raise condition)
+          (let* ((handler (car rest))
+                 (choices (car handler))
+                 (body (cadr handler))
+                 (matches (or (memq 'others choices)
+                              (any (lambda (name)
+                                     (let ((value (eval-name name env)))
+                                       (and (exception-object? value)
+                                            (eq? value exception))))
+                                   choices))))
+            (if matches
+                (let ((saved-exception *current-exception*))
+                  (set! *return-type* saved-return-type)
+                  (set! *call-stack* saved-stack)
+                  (set! *current-exception* condition)
+                  (let ((result (execute-body body env)))
+                    (set! *current-exception* saved-exception)
+                    result))
+                (loop (cdr rest))))))))
+
+(define (execute-body stmts env)
+  (let ((reversed (reverse stmts)))
+    (if (and (pair? reversed)
+             (pair? (car reversed))
+             (eq? (car (car reversed)) 'exception-handlers))
+        (let ((body (reverse (cdr reversed)))
+              (handlers (cadr (car reversed)))
+              (saved-return-type *return-type*)
+              (saved-stack *call-stack*))
+          (guard (e ((ada-exception-condition? e)
+                     (dispatch-exception e handlers env
+                                         saved-return-type saved-stack))
+                    (else (raise e)))
+            (execute-statements body env)))
+        (execute-statements stmts env))))
+
 (define (execute-statement stmt env)
   (case (car stmt)
     ((assign)
@@ -1740,14 +1803,26 @@
                (if #f #f))))
     ((null-stmt) 'normal)
     ((raise-stmt)
-     (ada-internal-error "exceptions are not implemented"))
+     (let ((exception (cadr stmt))
+           (message (caddr stmt)))
+       (cond
+         ((not exception)
+          (if *current-exception*
+              (raise *current-exception*)
+              (ada-internal-error "raise without an active exception")))
+         (else
+          (let ((value (eval-expr exception env))
+                (msg (if message (eval-expr message env) #f)))
+            (if (not (exception-object? value))
+                (ada-internal-error "raise requires an exception"))
+            (raise (list 'ada-exception value msg)))))))
     ((block)
      (let ((frame (make-frame))
            (decls (cadr stmt))
            (body (caddr stmt)))
        (let ((block-env (cons frame env)))
          (exec-declarations decls block-env)
-         (execute-statements body block-env))))
+         (execute-body body block-env))))
     (else (ada-internal-error "unknown statement"))))
 
 ;; ---------------------------------------------------------------------------
@@ -1832,7 +1907,7 @@
     (apply-use-clauses! contexts frame env)
     (exec-declarations decls penv)
     (mirror-package! name frame env)
-    (let ((signal (execute-statements stmts penv)))
+    (let ((signal (execute-body stmts penv)))
       (when (not (eq? signal 'normal))
         (ada-internal-error "invalid control signal in package body")))))
 
@@ -1893,7 +1968,7 @@
       (apply-use-clauses! decls main-frame env)
       (exec-declarations decls main-env)
       (set! *return-type* #f)
-      (let ((signal (execute-statements body main-env)))
+      (let ((signal (execute-body body main-env)))
         (cond ((eq? signal 'normal) (if #f #f))
               ((and (pair? signal) (eq? (car signal) 'return))
                (if #f #f))

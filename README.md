@@ -86,7 +86,8 @@ Hello, Ada 2022 from Scheme!
 - [x] Differential test harness against GNAT
 - [x] Standard-library modules (`.sld`) for lexer, parser and interpreter
 - [x] Package specs/bodies and multi-file compilation
-- [ ] Generics, tasking, access types, exceptions, separate-library compilation
+- [x] Basic exceptions (`raise`, handlers, re-raise)
+- [ ] Generics, tasking, access types, separate-library compilation
 - [ ] Static type checker pass before execution
 - [ ] Run and triage ACATS by category (see `tests/acats/README.md`)
 - [ ] Constant folding and an internal "compiled" instruction form
