@@ -39,8 +39,11 @@ silently doing something different.
   - fixed point `type T is delta D [range L .. R];` (modelled as a bounded
     floating type during execution).
 - Array types with one index:
-  - `type Vec is array (1 .. 5) of Integer;`
-  - `type Vec is array (Positive range 1 .. 5) of Integer;`
+  - constrained: `type Vec is array (1 .. 5) of Integer;`
+  - unconstrained: `type Vec is array (Natural range <>) of Integer;`
+  - nominal index types and `Positive range ...`;
+  - array subtype/object constraints: `subtype Small is Vec (2 .. 4);`,
+    `V : Vec (1 .. 2) := ...`, and `T'Range`/`V'Range` constraints;
   - anonymous `array (...)` types in object declarations.
 - Record types and record components, including per-component default
   expressions.
@@ -52,8 +55,8 @@ silently doing something different.
 
 ## Statements
 
-- Assignment to variables, array elements, record components and string
-  elements.
+- Assignment to variables, array elements, array slices, record components
+  and string elements/slices.
 - Procedure calls (with and without parentheses).
 - `if` / `elsif` / `else`.
 - `case` with choices, ranges, `|`, and `others`.
@@ -120,7 +123,9 @@ silently doing something different.
 - Assignment and parameter passing check the declared type and subtype range,
   including integer, float, character and enumeration subtypes.
 - Parameters of mode `in` are copied for scalars; arrays/records use value
-  semantics through the interpreter's copy helper.
+  semantics through the interpreter's copy helper. Unconstrained array
+  formals accept any bounds; constrained targets check bounds.
+- Array equality compares lengths and components, not the index bounds.
 - `out`/`in out` parameters alias the caller's location, so array elements can
   be passed directly.
 - Integer literals and arithmetic are limited to TR7's 62-bit fixnum range;

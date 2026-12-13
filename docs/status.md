@@ -46,6 +46,7 @@ Covered by the differential suite:
 | `regressions/*` | case ranges, based literals, bare return, record `others`, aggregate arguments, empty strings, enum subtypes, Boolean/Character ranges, exponent precedence |
 | `exceptions`, `exception_reraise`, `catch_constraint`, `catch_index` | user exceptions, messages, handlers, re-raise, nested blocks, catchable constraint/index errors |
 | `for_of`, `record_defaults`, `character_enum`, `character_enum_compare`, `qualified_expression`, `membership`, `derived_enum_conversion` | Ada 2012 array iteration, record defaults, character enums, qualified expressions, membership tests, derived enum conversions |
+| ACATS `c34005a` | unconstrained array types, array subtype/object constraints, slices, array concatenation, package-local arrays |
 | `errors/*` | constant components, character/float subtype violations, string length changes, uncaught `raise`, loop-variable assignment, undeclared names must fail |
 
 ## Not yet verified
@@ -59,7 +60,7 @@ first small set of official tests (run `make acats`):
 ```
 c34001a  c34001c  c34001d  c34001f
 c34002a  c34002c  c34003a  c34003c
-c34004a  c34004c  c34006a
+c34004a  c34004c  c34005a  c34006a
 ```
 
 These cover derived enumeration/Boolean/integer types, base-type ranges,

@@ -336,13 +336,15 @@
      (list 'access-spec (parse-type-spec)))
     (else
      (let ((name (parse-selected-name)))
-       (if (peek-keyword? 'range)
-           (begin
-             (advance-token!)
-             (let ((low (parse-expression)))
-               (expect-value! "..")
-               (list 'range-type name low (parse-expression))))
-           (list 'type-ref name))))))
+       (cond
+         ((peek-keyword? 'range)
+          (advance-token!)
+          (let ((low (parse-expression)))
+            (expect-value! "..")
+            (list 'range-type name low (parse-expression))))
+         ((peek-value? "(")
+          (list 'constrained-array name (parse-index-constraints)))
+         (else (list 'type-ref name)))))))
 
 (define (parse-index-definitions)
   (let loop ((acc '()))
@@ -351,20 +353,34 @@
           (begin (advance-token!) (loop (cons first acc)))
           (reverse (cons first acc))))))
 
+(define (parse-index-constraints)
+  (expect-value! "(")
+  (let loop ((acc '()))
+    (let ((constraint (parse-range-expression)))
+      (if (peek-value? ",")
+          (begin (advance-token!) (loop (cons constraint acc)))
+          (begin
+            (expect-value! ")")
+            (reverse (cons constraint acc)))))))
+
 (define (parse-index-definition)
   (cond
     ((peek-keyword? 'range)
      (advance-token!)
-     (let ((low (parse-expression)))
-       (expect-value! "..")
-       (list 'index-range #f low (parse-expression))))
+     (if (peek-op? "<>")
+         (begin (advance-token!) (list 'index-box #f))
+         (let ((low (parse-expression)))
+           (expect-value! "..")
+           (list 'index-range #f low (parse-expression)))))
     ((and (peek-ident?)
           (token-is-keyword? (peek-token-n 1) 'range))
      (let ((ty (parse-selected-name)))
        (advance-token!)
-       (let ((low (parse-expression)))
-         (expect-value! "..")
-         (list 'index-range ty low (parse-expression)))))
+       (if (peek-op? "<>")
+           (begin (advance-token!) (list 'index-box ty))
+           (let ((low (parse-expression)))
+             (expect-value! "..")
+             (list 'index-range ty low (parse-expression))))))
     (else
      (let ((low (parse-expression)))
        (cond
@@ -605,6 +621,7 @@
       ((peek-keyword? 'function) (loop (cons (parse-subprogram) acc)))
       ((peek-keyword? 'type) (loop (cons (parse-type-declaration) acc)))
       ((peek-keyword? 'subtype) (loop (cons (parse-subtype-declaration) acc)))
+      ((peek-keyword? 'package) (loop (cons (parse-package-unit) acc)))
       ((peek-keyword? 'pragma) (skip-pragma!) (loop acc))
       ((peek-keyword? 'use)
        (advance-token!)
@@ -824,6 +841,46 @@
       ((peek-keyword? 'pragma) (skip-pragma!) (loop acc))
       (else (reverse acc)))))
 
+(define (parse-package-unit)
+  (expect-keyword! 'package)
+  (let ((is-body (accept-keyword! 'body)))
+    (let ((name (parse-selected-name)))
+      (expect-keyword! 'is)
+      (let loop ((decls '()))
+        (let ((part (parse-declarations)))
+          (if (accept-keyword! 'private)
+              (loop (append decls part))
+              (let ((all (append decls part)))
+                (cond
+                  (is-body
+                   (let* ((stmts0
+                           (if (accept-keyword! 'begin)
+                               (parse-statements '(end exception))
+                               '()))
+                          (handlers
+                           (if (peek-keyword? 'exception)
+                               (parse-exception-handlers)
+                               '()))
+                          (stmts
+                           (if (null? handlers)
+                               stmts0
+                               (append stmts0
+                                       (list (list 'exception-handlers
+                                                   handlers))))))
+                     (expect-keyword! 'end)
+                     (let ((end-name (accept-ident!)))
+                       (when (and end-name (not (eq? end-name name)))
+                         (parse-error "end name does not match package name")))
+                     (expect-value! ";")
+                     (list 'package-body name all stmts '())))
+                  (else
+                   (expect-keyword! 'end)
+                   (let ((end-name (accept-ident!)))
+                     (when (and end-name (not (eq? end-name name)))
+                       (parse-error "end name does not match package name")))
+                   (expect-value! ";")
+                   (list 'package-spec name all '()))))))))))
+
 (define (parse-compilation-unit)
   (let ((contexts (parse-context-clauses)))
     (cond
@@ -835,44 +892,13 @@
            (parse-error "unexpected input after the main subprogram"))
          (list 'program contexts main)))
       ((peek-keyword? 'package)
-       (advance-token!)
-       (let ((is-body (accept-keyword! 'body)))
-         (let ((name (parse-selected-name)))
-           (expect-keyword! 'is)
-           (let loop ((decls '()))
-             (let ((part (parse-declarations)))
-               (if (accept-keyword! 'private)
-                   (loop (append decls part))
-                   (let ((all (append decls part)))
-                     (cond
-                       (is-body
-                        (let* ((stmts0
-                                (if (accept-keyword! 'begin)
-                                    (parse-statements '(end exception))
-                                    '()))
-                               (handlers
-                                (if (peek-keyword? 'exception)
-                                    (parse-exception-handlers)
-                                    '()))
-                               (stmts
-                                (if (null? handlers)
-                                    stmts0
-                                    (append stmts0
-                                            (list (list 'exception-handlers
-                                                        handlers))))))
-                          (expect-keyword! 'end)
-                          (let ((end-name (accept-ident!)))
-                            (when (and end-name (not (eq? end-name name)))
-                              (parse-error "end name does not match package name")))
-                          (expect-value! ";")
-                          (list 'package-body name all stmts contexts)))
-                       (else
-                        (expect-keyword! 'end)
-                        (let ((end-name (accept-ident!)))
-                          (when (and end-name (not (eq? end-name name)))
-                            (parse-error "end name does not match package name")))
-                        (expect-value! ";")
-                        (list 'package-spec name all contexts))))))))))
+       (let ((unit (parse-package-unit)))
+         (unless (eq? (token-kind (peek-token)) 'eof)
+           (parse-error "unexpected input after the package unit"))
+         (if (eq? (car unit) 'package-spec)
+             (list 'package-spec (cadr unit) (caddr unit) contexts)
+             (list 'package-body (cadr unit) (caddr unit)
+                   (cadddr unit) contexts))))
       (else (parse-error "expected 'procedure', 'function' or 'package'")))))
 
 (define (parse-source source)
