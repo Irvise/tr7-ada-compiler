@@ -126,9 +126,17 @@
          (loop (list 'binary 'xor l (parse-relation-expression))))
         (else l)))))
 
+(define (parse-membership-choice)
+  (let ((low (parse-simple-expression)))
+    (if (peek-value? "..")
+        (begin
+          (advance-token!)
+          (list 'range low (parse-simple-expression)))
+        low)))
+
 (define (parse-membership-choices)
   (let loop ((acc '()))
-    (let ((choice (parse-range-expression)))
+    (let ((choice (parse-membership-choice)))
       (if (peek-op? "|")
           (begin (advance-token!) (loop (cons choice acc)))
           (reverse (cons choice acc))))))

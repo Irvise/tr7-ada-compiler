@@ -5,7 +5,7 @@
           string-prefix? string-suffix? string-join
           remove-underscores display-to-string
           caddr cadddr cdddr cddddr)
-  (import (scheme base) (scheme char))
+  (import (scheme base) (scheme char) (scheme write))
   (begin
 
 (define (caddr x) (car (cddr x)))

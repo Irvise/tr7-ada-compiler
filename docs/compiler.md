@@ -59,6 +59,7 @@ silently doing something different.
   (`for C in Character range 'a' .. 'z'`). The loop parameter is constant,
   as in Ada.
 - `for E of Array_or_String loop` (Ada 2012 array iteration).
+- Membership tests `X in T`, `X not in T`, `X in L .. R`.
 - `while ... loop`, plain `loop`, and `exit [when ...]`.
 - `return` with or without a value (bare `return;` in procedures).
 - `null;`.
@@ -85,7 +86,9 @@ silently doing something different.
 - Ranges `L .. R` in loops, slices, and case choices.
 - Attributes:
   - `'Image`, `'Length`, `'First`, `'Last`, `'Range`
-  - `'Pos`, `'Val`, `'Succ`, `'Pred`
+  - `'Pos`, `'Val`, `'Succ`, `'Pred`, `'Base`
+  - `'Size`, `'Alignment`, `'Component_Size`, `'Address` (approximate
+    implementation values)
 - Predefined exceptions: `Constraint_Error`, `Program_Error`,
   `Storage_Error`, `Tasking_Error`, `Status_Error`, `Mode_Error`,
   `Name_Error`, `Use_Error`, `Device_Error`, `End_Error`, `Data_Error`,
@@ -96,7 +99,8 @@ silently doing something different.
 - Types: `Integer` (32-bit range like GNAT's default), `Natural`, `Positive`,
   `Short_Integer`, `Long_Integer` (limited to TR7's 62-bit fixnum range),
   `Float`, `Short_Float`, `Long_Float`,
-  `Boolean`, `Character`, `String`.
+  `Boolean`, `Character`, `String`, `System.Address`.
+- `System.Null_Address`.
 - Boolean literals `True`, `False`.
 - `Ada.Text_IO`: `Put_Line`, `Put`, `New_Line`, `Skip_Line`.
 - `Ada.Integer_Text_IO.Put` (default width 11) and `Ada.Float_Text_IO.Put`.
@@ -159,6 +163,8 @@ silently doing something different.
 - Wide/wide-wide characters and strings; source is treated as byte strings.
   Character images above 127 follow TR7's UTF-8 output rather than GNAT's
   Latin-1 byte output.
+- `'Address`, `'Size` and `'Alignment` are approximations intended for
+  programs that only inspect/compare them loosely, not for memory access.
 - Named array aggregate choices are supported for integer index expressions
   and `others`; record named/positional/`others` aggregates are supported.
 - `Ada.Text_IO` input, files, and the full runtime library.
