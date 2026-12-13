@@ -75,7 +75,7 @@ silently doing something different.
   `Float`, `Boolean`, `Character`, `String`.
 - Boolean literals `True`, `False`.
 - `Ada.Text_IO`: `Put_Line`, `Put`, `New_Line`, `Skip_Line`.
-- `Ada.Integer_Text_IO.Put`, `Ada.Float_Text_IO.Put`.
+- `Ada.Integer_Text_IO.Put` (default width 11) and `Ada.Float_Text_IO.Put`.
 - Qualified and unqualified names both resolve after `use Ada.Text_IO`.
 
 ## Semantics
@@ -93,6 +93,9 @@ silently doing something different.
   range.
 - `Float` is IEEE `Long_Float` in Scheme; `'Image` formats output in the same
   scientific form GNAT uses (` 1.50000E+00`).
+- Modular types are modelled as scalar types with bounds `0 .. N-1`. Range
+  checks happen on assignment; intermediate modular arithmetic does not wrap
+  automatically yet.
 - `Integer'Image` includes the leading space for non-negative values, matching
   GNAT.
 
