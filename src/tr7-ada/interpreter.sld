@@ -33,6 +33,16 @@
 (define (call-stack) *call-stack*)
 
 (define *current-exception* #f)
+(define *predefined-exceptions* '())
+
+(define (predefined-exception name)
+  (let ((entry (assq name *predefined-exceptions*)))
+    (and entry (cdr entry))))
+
+(define (raise-constraint! message)
+  (raise (list 'ada-exception
+               (predefined-exception 'constraint_error)
+               message)))
 
 (define (make-exception-object name) (vector 'exception name))
 (define (exception-object? value)
@@ -259,7 +269,7 @@
 (define (require-type type value where)
   (if (type-accepts? type value)
       value
-      (ada-internal-error
+      (raise-constraint!
        (string-append where ": value does not match declared type "
                       (symbol->string (type-name type))))))
 
@@ -478,6 +488,7 @@
 ;; ---------------------------------------------------------------------------
 
 (define (make-global-environment)
+  (set! *predefined-exceptions* '())
   (let ((env (list (make-frame))))
     (define-type! 'integer
                  (make-scalar-type 'integer 'integer min-integer max-integer) env)
@@ -512,7 +523,10 @@
     (define-object! 'true (make-cell (lookup-type 'boolean env) #f #t) env)
     (for-each
      (lambda (name)
-       (define-object! name (make-cell #f #f (make-exception-object name)) env))
+       (let ((object (make-exception-object name)))
+         (set! *predefined-exceptions*
+               (cons (cons name object) *predefined-exceptions*))
+         (define-object! name (make-cell #f #f object) env)))
      '(constraint_error program_error storage_error tasking_error
        status_error mode_error name_error use_error device_error end_error
        data_error layout_error))
@@ -653,7 +667,7 @@
                                             (array-element-type type))))
                (let ((offset (- index low)))
                  (if (or (< offset 0) (>= offset n))
-                     (ada-internal-error "array aggregate index out of range"))
+                     (raise-constraint! "array aggregate index out of range"))
                  (vector-set! elems offset value)
                  (vector-set! used offset #t))))
             ((others)
@@ -876,7 +890,7 @@
   (let ((low (array-value-low array))
         (high (array-value-high array)))
     (if (or (< index low) (> index high))
-        (ada-internal-error (string-append where ": index out of range")))
+        (raise-constraint! (string-append where ": index out of range")))
     (vector-ref (array-value-elems array) (- index low))))
 
 (define (eval-index array args env)
@@ -905,11 +919,11 @@
       (if (and (pair? index) (eq? (car index) 'range))
           (let ((low (cadr index)) (high (caddr index)))
             (if (or (< low 1) (> high (string-length string)) (< high low))
-                (ada-internal-error "string slice out of range"))
+                (raise-constraint! "string slice out of range"))
             (substring string (- low 1) high))
           (begin
             (if (or (< index 1) (> index (string-length string)))
-                (ada-internal-error "string index out of range"))
+                (raise-constraint! "string index out of range"))
             (string-ref string (- index 1)))))))
 
 (define (eval-conversion type args env)
@@ -1203,7 +1217,7 @@
 (define (arith-div a b)
   (cond ((and (exact-integer-value? a) (exact-integer-value? b))
          (if (= b 0)
-             (ada-internal-error "division by zero")
+             (raise-constraint! "division by zero")
              (quotient a b)))
         ((and (flonum-value? a) (flonum-value? b)) (/ a b))
         (else (ada-internal-error "/ requires operands of the same numeric type"))))
@@ -1215,11 +1229,11 @@
         (else (ada-internal-error "** requires numbers"))))
 (define (arith-mod a b)
   (if (and (exact-integer-value? a) (exact-integer-value? b))
-      (if (= b 0) (ada-internal-error "mod by zero") (modulo a b))
+      (if (= b 0) (raise-constraint! "mod by zero") (modulo a b))
       (ada-internal-error "mod requires integers")))
 (define (arith-rem a b)
   (if (and (exact-integer-value? a) (exact-integer-value? b))
-      (if (= b 0) (ada-internal-error "rem by zero") (remainder a b))
+      (if (= b 0) (raise-constraint! "rem by zero") (remainder a b))
       (ada-internal-error "rem requires integers")))
 (define (concat-values a b)
   (cond ((and (string? a) (string? b)) (string-append a b))
@@ -1296,7 +1310,7 @@
                    (low (array-value-low base))
                    (elems (array-value-elems base)))
               (if (or (< index low) (> index (array-value-high base)))
-                  (ada-internal-error "array index out of range"))
+                  (raise-constraint! "array index out of range"))
               (let ((offset (- index low)))
                 (make-location (array-element-type (array-value-type base))
                                mutable
@@ -1306,7 +1320,7 @@
             (let ((index (car values))
                   (char-type (lookup-type 'character env)))
               (if (or (< index 1) (> index (string-length base)))
-                  (ada-internal-error "string index out of range"))
+                  (raise-constraint! "string index out of range"))
               (let ((offset (- index 1)))
                 (make-location char-type mutable
                                (lambda () (string-ref base offset))

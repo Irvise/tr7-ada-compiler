@@ -144,8 +144,9 @@ silently doing something different.
 - Tasking, protected objects, rendezvous.
 - Access types, allocators, controlled types.
 - Tagged types, interfaces, class-wide programming.
-- Exceptions raised implicitly by run-time checks (constraint violations are
-  reported as interpreter errors, not catchable Ada exceptions yet).
+- Some run-time checks (subtype range checks, division by zero, index/slice
+  bounds) raise a catchable `Constraint_Error`. Other interpreter errors and
+  arithmetic overflow remain ordinary diagnostics.
 - Exception propagation across tasking or abort. Explicit `raise` and
   handlers are supported.
 - Quantified expressions, delta aggregates, target names `@` and other newer
