@@ -16,7 +16,7 @@ stdout and exit status. GNAT is used only as an oracle.
 Latest result:
 
 ```
-42 passed, 0 failed, 0 skipped
+43 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -45,6 +45,7 @@ Covered by the differential suite:
 | `pkg-nesteduse` | `use` inside a `declare` block |
 | `regressions/*` | case ranges, based literals, bare return, record `others`, aggregate arguments, empty strings, enum subtypes, Boolean/Character ranges, exponent precedence |
 | `exceptions`, `exception_reraise`, `catch_constraint`, `catch_index` | user exceptions, messages, handlers, re-raise, nested blocks, catchable constraint/index errors |
+| `for_of`, `record_defaults`, `character_enum` | Ada 2012 array iteration, record component defaults, character enumeration literals |
 | `errors/*` | constant components, character/float subtype violations, string length changes, uncaught `raise`, loop-variable assignment, undeclared names must fail |
 
 ## Not yet verified
