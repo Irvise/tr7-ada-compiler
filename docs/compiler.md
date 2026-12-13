@@ -33,7 +33,8 @@ silently doing something different.
 - Scalar types:
   - `type T is range L .. R;`
   - `type T is mod N;`
-  - enumeration types `type Color is (Red, Green, Blue);`
+  - enumeration types `type Color is (Red, Green, Blue);`, including
+    character literals as enumeration literals.
 - Array types with one index:
   - `type Vec is array (1 .. 5) of Integer;`
   - `type Vec is array (Positive range 1 .. 5) of Integer;`

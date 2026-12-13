@@ -468,7 +468,9 @@
              ((peek-value? "(")
               (advance-token!)
               (let loop ((acc '()))
-                (let ((item (expect-ident!)))
+                (let ((item (if (eq? (token-kind (peek-token)) 'char)
+                                (token-value (advance-token!))
+                                (expect-ident!))))
                   (if (peek-value? ",")
                       (begin (advance-token!) (loop (cons item acc)))
                       (begin

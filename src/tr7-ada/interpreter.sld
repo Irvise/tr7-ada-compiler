@@ -398,10 +398,11 @@
     ((boolean-value? value) (if value "TRUE" "FALSE"))
     ((char? value) (ada-character-image value))
     ((enum-value? value)
-     (let ((index (enum-value-index value)))
-       (string-upcase
-        (symbol->string
-         (list-ref (enum-literals (enum-value-type value)) index)))))
+     (let* ((index (enum-value-index value))
+            (literal (list-ref (enum-literals (enum-value-type value)) index)))
+       (if (char? literal)
+           (ada-character-image literal)
+           (string-upcase (symbol->string literal)))))
     (else (ada-internal-error "no 'Image for this value"))))
 
 ;; ---------------------------------------------------------------------------
@@ -1578,10 +1579,11 @@
        (if (enum-type? descriptor)
            (let loop ((literals (enum-literals descriptor)) (i 0))
              (when (pair? literals)
-               (define-object! (car literals)
-                               (make-cell descriptor #f
-                                          (make-enum-value descriptor i))
-                               env)
+               (when (symbol? (car literals))
+                 (define-object! (car literals)
+                                 (make-cell descriptor #f
+                                            (make-enum-value descriptor i))
+                                 env))
                (loop (cdr literals) (+ i 1)))))))
     ((subtype-decl)
      (let* ((name (cadr decl))
