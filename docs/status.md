@@ -1,0 +1,47 @@
+# Status and verification
+
+As of the current commit, the product is a working bootstrap Ada
+2022 compiler/interpreter in pure R7RS Scheme on TR7.
+
+## Reproduce
+
+```sh
+make host
+make test
+```
+
+`make test` runs every program under GNAT and under `tr7-ada`, comparing
+stdout and exit status. GNAT is used only as an oracle.
+
+Latest result:
+
+```
+17 passed, 0 failed, 0 skipped
+```
+
+Covered by the differential suite:
+
+| Test | Exercises |
+| ---- | --------- |
+| `hello` | context clauses, `Put_Line` |
+| `factorial` | recursion, functions, `if`, `for`, `'Image` |
+| `features` | arrays, records, enums, strings, slices, `case`, reverse loops, `in out`, nested calls |
+| `numeric` | floats, conversions, `mod`/`rem`, booleans, chars, `'Pos`/`'Val`/`'Succ`/`'Pred`, defaults, named arguments, subtype attributes |
+| `loops` | `while`, plain `loop`/`exit`, `declare` blocks, constants, array element assignment |
+| `nested` | nested functions, captured variables, mutual recursion, forward declarations |
+| `alias` | `in out` aliasing of an array element |
+| `control` | `elsif`, `and then`/`or else`, `New_Line`, array updates |
+| `literals` | based literals, doubled-quote strings, apostrophe character |
+| `aggregates` | `others` array and record aggregates |
+| `enumloop` | enumeration ranges with and without `reverse` |
+| `strmut` | string element assignment |
+| `text_io_put` | `Ada.Integer_Text_IO.Put` width matching GNAT |
+| `if_expression` | Ada conditional expressions |
+| `pkg-demo` | package spec/body, package state, qualified names, package subprograms |
+| `pkg-use` | `use Pkg;` unqualified visibility |
+| `pkg-multi` | two dependent packages, body completion through a forward declaration |
+
+## Not yet verified
+
+Tasking, generics, access types, exceptions, child units, and the full
+predefined library are not implemented. See `docs/compiler.md`.
