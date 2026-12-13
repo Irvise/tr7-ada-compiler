@@ -117,6 +117,32 @@ work does not repeat the same mistakes.
 - Ada is case-insensitive. The interpreter never maps Scheme identifiers
   directly to Ada identifiers, so this only matters for source-level lookup.
 
+## Bugs found in review and their lessons
+
+- **Case ranges** were parsed with `parse-range-expression` but then checked
+  for a second `..`, so the range was stored as an ordinary choice. Parse a
+  range once and classify it immediately.
+- **Duplicate `**`/unary precedence:** unary minus must apply to the result of
+  exponentiation (`-2 ** 2` is `-4`). Parse unary operands through the
+  exponentiation level, not vice versa.
+- **Based literals:** the exponent byte position was referenced as `(pos)`
+  instead of `pos`, and an added closing parenthesis closed the `cond` early,
+  so the ordinary-decimal branch ran after the based branch. Keep the `cond`
+  clause depth balanced; a stray close is hard to see in a large `cond`.
+- **Package lvalues:** reads used `eval-select`'s dotted lookup but writes did
+  not. Reuse the same dotted-object lookup for lvalues.
+- **Constant components:** component locations were always mutable. Mutability
+  must be inherited from the base object's location.
+- **`others` aggregates:** record `others` filled every component, not only the
+  unused ones. Track used positions explicitly.
+- **String bounds:** a string type's lower bound is an index bound, not a
+  minimum length. Initialised string objects are constrained to their initial
+  length; type checks must compare the exact length.
+- **TR7 selectors:** `list-ref` does **not** accept vectors in TR7; use
+  `vector-ref`. This bit the character-name table.
+- **Test runner:** using `set --` inside a loop over test arguments clobbers
+  the loop's positional parameters; use `find`/variables instead.
+
 ## Testing
 
 - Always compare against GNAT when adding a feature: GNAT catches semantic
