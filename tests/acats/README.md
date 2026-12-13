@@ -21,9 +21,12 @@ tools/run-acats.sh c32001a c32108a
 ACATS_DIR=/path/to/acats tools/run-acats.sh c3a0010
 ```
 
-The ACATS `Report` package and many tests use features outside the supported
-subset, so expect early failures. A test is only meaningful once
-`docs/compiler.md` lists the features it needs.
+A minimal `Report` support package is provided under
+`tests/acats/support/`; the runner copies it into each test directory. Many
+ACATS tests still use features outside the supported subset, so expect early
+failures. A test is only meaningful once `docs/compiler.md` lists the features
+it needs. For example, `tools/run-acats.sh c32001a` currently stops at the
+unsupported fixed-point `digits` type.
 
 ## Roadmap to ACATS
 
