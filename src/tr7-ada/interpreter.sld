@@ -162,13 +162,21 @@
 (define (string-type? t) (and (pair? t) (eq? (car t) 'string)))
 
 (define (make-scalar-type name base low high)
-  (list 'scalar name base low high low high #f #f))
+  (list 'scalar name base low high low high #f #f #f #f))
 (define (make-scalar-type-constrained name base low high base-low base-high)
-  (list 'scalar name base low high base-low base-high #f #f))
+  (list 'scalar name base low high base-low base-high #f #f #f #f))
 (define (make-scalar-float-type name low high digits)
-  (list 'scalar name 'float low high low high digits digits))
-(define (make-scalar-float-type-base name low high digits base-digits)
-  (list 'scalar name 'float low high low high digits base-digits))
+  (list 'scalar name 'float low high low high digits digits #f #f))
+(define (make-scalar-float-type-base name low high digits base-digits
+                                     delta base-delta)
+  (list 'scalar name 'float low high low high digits base-digits
+        delta base-delta))
+(define (make-scalar-float-full name low high base-low base-high
+                                digits base-digits delta base-delta)
+  (list 'scalar name 'float low high base-low base-high
+        digits base-digits delta base-delta))
+(define (make-fixed-type name low high delta base-delta)
+  (list 'scalar name 'float low high low high #f #f delta base-delta))
 (define (make-enum-type name literals) (list 'enum name literals))
 (define (make-enum-subtype name literals low high base-name)
   (list 'enum name literals low high base-name))
@@ -187,6 +195,10 @@
   (if (>= (length t) 8) (list-ref t 7) #f))
 (define (scalar-base-digits t)
   (if (>= (length t) 9) (list-ref t 8) (scalar-digits t)))
+(define (scalar-delta t)
+  (if (>= (length t) 10) (list-ref t 9) #f))
+(define (scalar-base-delta t)
+  (if (>= (length t) 11) (list-ref t 10) (scalar-delta t)))
 (define (enum-literals t) (caddr t))
 (define (enum-low t)
   (if (>= (length t) 5) (list-ref t 3) 0))
@@ -610,10 +622,12 @@
        (cond
          ((scalar-type? base)
           (if (eq? (scalar-base base) 'float)
-              (make-scalar-float-type-base
+              (make-scalar-float-full
                (symbol-append (type-name base) "-range")
                low high
-               (scalar-digits base) (scalar-base-digits base))
+               (scalar-base-low base) (scalar-base-high base)
+               (scalar-digits base) (scalar-base-digits base)
+               (scalar-delta base) (scalar-base-delta base))
               (make-scalar-type-constrained
                (symbol-append (type-name base) "-range")
                (scalar-base base) low high
@@ -717,10 +731,12 @@
           (make-enum-type (enum-base-name base) (enum-literals base)))
          ((scalar-type? base)
           (if (eq? (scalar-base base) 'float)
-              (make-scalar-float-type-base
+              (make-scalar-float-full
                (scalar-base base)
                (scalar-base-low base) (scalar-base-high base)
-               (scalar-base-digits base) (scalar-base-digits base))
+               (scalar-base-low base) (scalar-base-high base)
+               (scalar-base-digits base) (scalar-base-digits base)
+               (scalar-base-delta base) (scalar-base-delta base))
               (make-scalar-type-constrained
                (scalar-base base) (scalar-base base)
                (scalar-base-low base) (scalar-base-high base)
@@ -765,6 +781,14 @@
       ((machine_overflows) #f)
       ((machine_radix) 2)
       ((machine_rounds) #t)
+      ((delta) (or (scalar-delta base) 0.0))
+      ((small) (or (scalar-delta base) 0.0))
+      ((fore) (if (scalar-type? base)
+                  (decimal-fore (scalar-low base) (scalar-high base))
+                  0))
+      ((aft) (if (scalar-type? base)
+                 (decimal-aft (scalar-delta base))
+                 0))
       ((digits)
        (if (and (scalar-type? base) (eq? (scalar-base base) 'float))
            (or (scalar-digits base) 6)
@@ -866,10 +890,12 @@
           (make-enum-type (enum-base-name base) (enum-literals base)))
          ((scalar-type? base)
           (if (eq? (scalar-base base) 'float)
-              (make-scalar-float-type-base
+              (make-scalar-float-full
                (scalar-base base)
                (scalar-base-low base) (scalar-base-high base)
-               (scalar-base-digits base) (scalar-base-digits base))
+               (scalar-base-low base) (scalar-base-high base)
+               (scalar-base-digits base) (scalar-base-digits base)
+               (scalar-base-delta base) (scalar-base-delta base))
               (make-scalar-type-constrained
                (scalar-base base) (scalar-base base)
                (scalar-base-low base) (scalar-base-high base)
@@ -914,6 +940,14 @@
       ((machine_overflows) #f)
       ((machine_radix) 2)
       ((machine_rounds) #t)
+      ((delta) (or (scalar-delta base) 0.0))
+      ((small) (or (scalar-delta base) 0.0))
+      ((fore) (if (scalar-type? base)
+                  (decimal-fore (scalar-low base) (scalar-high base))
+                  0))
+      ((aft) (if (scalar-type? base)
+                 (decimal-aft (scalar-delta base))
+                 0))
       ((digits)
        (if (and (scalar-type? base) (eq? (scalar-base base) 'float))
            (or (scalar-digits base) 6)
@@ -1187,10 +1221,12 @@
           (make-enum-type (enum-base-name base) (enum-literals base)))
          ((scalar-type? base)
           (if (eq? (scalar-base base) 'float)
-              (make-scalar-float-type-base
+              (make-scalar-float-full
                (scalar-base base)
                (scalar-base-low base) (scalar-base-high base)
-               (scalar-base-digits base) (scalar-base-digits base))
+               (scalar-base-low base) (scalar-base-high base)
+               (scalar-base-digits base) (scalar-base-digits base)
+               (scalar-base-delta base) (scalar-base-delta base))
               (make-scalar-type-constrained
                (scalar-base base) (scalar-base base)
                (scalar-base-low base) (scalar-base-high base)
@@ -1235,6 +1271,14 @@
       ((machine_overflows) #f)
       ((machine_radix) 2)
       ((machine_rounds) #t)
+      ((delta) (or (scalar-delta base) 0.0))
+      ((small) (or (scalar-delta base) 0.0))
+      ((fore) (if (scalar-type? base)
+                  (decimal-fore (scalar-low base) (scalar-high base))
+                  0))
+      ((aft) (if (scalar-type? base)
+                 (decimal-aft (scalar-delta base))
+                 0))
       ((digits)
        (if (and (scalar-type? base) (eq? (scalar-base base) 'float))
            (or (scalar-digits base) 6)
@@ -1473,6 +1517,21 @@
      (values (scalar-low range) (scalar-high range)))
     (else (ada-internal-error "expression is not a discrete range"))))
 
+(define (decimal-fore low high)
+  (let ((magnitude (max (abs (or low 0)) (abs (or high 0)))))
+    (let loop ((value magnitude) (digits 1))
+      (if (< value 10)
+          (if (and low (< low 0)) (+ digits 1) digits)
+          (loop (/ value 10) (+ digits 1))))))
+
+(define (decimal-aft delta)
+  (if (not delta)
+      0
+      (let loop ((value (/ 1.0 delta)) (digits 0))
+        (if (<= value 1.0)
+            (if (= value 1.0) digits (max 0 digits))
+            (loop (/ value 10.0) (+ digits 1))))))
+
 (define (eval-attribute expr env)
   (let* ((base-expr (cadr expr))
          (attr (caddr expr))
@@ -1531,10 +1590,12 @@
           (make-enum-type (enum-base-name base) (enum-literals base)))
          ((scalar-type? base)
           (if (eq? (scalar-base base) 'float)
-              (make-scalar-float-type-base
+              (make-scalar-float-full
                (scalar-base base)
                (scalar-base-low base) (scalar-base-high base)
-               (scalar-base-digits base) (scalar-base-digits base))
+               (scalar-base-low base) (scalar-base-high base)
+               (scalar-base-digits base) (scalar-base-digits base)
+               (scalar-base-delta base) (scalar-base-delta base))
               (make-scalar-type-constrained
                (scalar-base base) (scalar-base base)
                (scalar-base-low base) (scalar-base-high base)
@@ -1579,6 +1640,14 @@
       ((machine_overflows) #f)
       ((machine_radix) 2)
       ((machine_rounds) #t)
+      ((delta) (or (scalar-delta base) 0.0))
+      ((small) (or (scalar-delta base) 0.0))
+      ((fore) (if (scalar-type? base)
+                  (decimal-fore (scalar-low base) (scalar-high base))
+                  0))
+      ((aft) (if (scalar-type? base)
+                 (decimal-aft (scalar-delta base))
+                 0))
       ((digits)
        (if (and (scalar-type? base) (eq? (scalar-base base) 'float))
            (or (scalar-digits base) 6)
@@ -1765,25 +1834,31 @@
               (ada-internal-error "xor requires booleans")))
          (else (ada-internal-error "unknown binary operator")))))))
 
+(define (numeric-pair a b)
+  (and (number-value? a) (number-value? b)))
+
 (define (arith-add a b)
   (cond ((and (exact-integer-value? a) (exact-integer-value? b)) (+ a b))
-        ((and (flonum-value? a) (flonum-value? b)) (+ a b))
-        (else (ada-internal-error "+ requires operands of the same numeric type"))))
+        ((numeric-pair a b) (+ (inexact a) (inexact b)))
+        (else (ada-internal-error "+ requires numbers"))))
 (define (arith-sub a b)
   (cond ((and (exact-integer-value? a) (exact-integer-value? b)) (- a b))
-        ((and (flonum-value? a) (flonum-value? b)) (- a b))
-        (else (ada-internal-error "- requires operands of the same numeric type"))))
+        ((numeric-pair a b) (- (inexact a) (inexact b)))
+        (else (ada-internal-error "- requires numbers"))))
 (define (arith-mul a b)
   (cond ((and (exact-integer-value? a) (exact-integer-value? b)) (* a b))
-        ((and (flonum-value? a) (flonum-value? b)) (* a b))
-        (else (ada-internal-error "* requires operands of the same numeric type"))))
+        ((numeric-pair a b) (* (inexact a) (inexact b)))
+        (else (ada-internal-error "* requires numbers"))))
 (define (arith-div a b)
   (cond ((and (exact-integer-value? a) (exact-integer-value? b))
          (if (= b 0)
              (raise-constraint! "division by zero")
              (quotient a b)))
-        ((and (flonum-value? a) (flonum-value? b)) (/ a b))
-        (else (ada-internal-error "/ requires operands of the same numeric type"))))
+        ((numeric-pair a b)
+         (if (= (inexact b) 0.0)
+             (raise-constraint! "division by zero")
+             (/ (inexact a) (inexact b))))
+        (else (ada-internal-error "/ requires numbers"))))
 (define (arith-pow a b)
   (cond ((and (exact-integer-value? a) (exact-integer-value? b) (>= b 0))
          (expt a b))
@@ -2103,8 +2178,9 @@
                 (make-scalar-type name 'integer 0 (- (eval-expr (cadr def) env) 1)))
                ((fixed-def)
                 (let ((low (if (caddr def) (eval-expr (caddr def) env) #f))
-                      (high (if (cadddr def) (eval-expr (cadddr def) env) #f)))
-                  (make-scalar-type name 'float low high)))
+                      (high (if (cadddr def) (eval-expr (cadddr def) env) #f))
+                      (delta (eval-expr (cadr def) env)))
+                  (make-fixed-type name low high delta delta)))
                ((float-def)
                 (let ((low (if (caddr def) (eval-expr (caddr def) env) #f))
                       (high (if (cadddr def) (eval-expr (cadddr def) env) #f)))
@@ -2155,12 +2231,17 @@
                   (case (type-tag base)
                     ((scalar)
                      (if (eq? (scalar-base base) 'float)
-                         (make-scalar-float-type-base
+                         (make-scalar-float-full
                           name
                           (or low (scalar-low base))
                           (or high (scalar-high base))
+                          (scalar-base-low base) (scalar-base-high base)
                           (or digits (scalar-digits base))
-                          (scalar-base-digits base))
+                          (scalar-base-digits base)
+                          (or (and (cadddr def)
+                                   (eval-expr (cadddr def) env))
+                              (scalar-delta base))
+                          (scalar-base-delta base))
                          (make-scalar-type-constrained
                           name (scalar-base base)
                           (or low (scalar-low base))
@@ -2208,11 +2289,21 @@
                                             (enum-base-name base))
                          env)))
          ((scalar-type? base)
-          (define-type! name
-                       (make-scalar-type-constrained
-                        name (scalar-base base) low high
-                        (scalar-base-low base) (scalar-base-high base))
-                       env))
+          (if (eq? (scalar-base base) 'float)
+              (define-type! name
+                           (make-scalar-float-full
+                            name
+                            (or low (scalar-low base))
+                            (or high (scalar-high base))
+                            (scalar-base-low base) (scalar-base-high base)
+                            (scalar-digits base) (scalar-base-digits base)
+                            (scalar-delta base) (scalar-base-delta base))
+                           env)
+              (define-type! name
+                           (make-scalar-type-constrained
+                            name (scalar-base base) low high
+                            (scalar-base-low base) (scalar-base-high base))
+                           env)))
          ((array-type? base)
           (define-type! name
                        (make-array-type name (array-index-name base)
