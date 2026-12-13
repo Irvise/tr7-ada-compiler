@@ -1,0 +1,12 @@
+#!/bin/sh
+# Launcher for the pure-Scheme Ada compiler running on TR7.
+set -eu
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+TR7I="$ROOT/build/tr7i"
+if [ ! -x "$TR7I" ]; then
+  echo "tr7-ada: $TR7I not found; run 'make host' first" >&2
+  exit 2
+fi
+TR7_LIB_PATH="$ROOT/src:$ROOT/third_party/tr7/tr7libs${TR7_LIB_PATH:+:$TR7_LIB_PATH}"
+export TR7_LIB_PATH
+exec "$TR7I" -1 "$ROOT/src/ada.scm" "$@"

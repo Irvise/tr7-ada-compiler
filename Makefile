@@ -1,13 +1,13 @@
-# Host tooling for the tr7-ada compiler.
+# Host tooling for the tr7-ada Ada compiler.
 #
-# The compiler itself is written in R7RS Scheme and runs on TR7.
-# This Makefile builds the TR7 host interpreter and provides smoke tests.
+# The compiler/interpreter itself is pure Scheme and runs on TR7. GNAT is used
+# only by the differential test suite.
 
 TR7_DIR := third_party/tr7
 BUILD   := build
 TR7I    := $(BUILD)/tr7i
 
-.PHONY: all host check-host clean distclean
+.PHONY: all host check-host test clean distclean
 
 all: host
 
@@ -20,6 +20,9 @@ $(TR7I): $(TR7_DIR)/tr7.c $(TR7_DIR)/tr7.h
 
 check-host: host
 	$(TR7I) -c '(display "tr7 host OK") (newline)'
+
+test: host
+	tools/run-tests.sh
 
 clean:
 	rm -rf $(BUILD)

@@ -1,0 +1,250 @@
+;;; Ada 2022 lexer for the tr7-ada compiler.
+(define-library (tr7-ada lexer)
+  (export tokenize token-kind token-value token-line token-column
+          token=? token-is-keyword? token-is-value?
+          ada-keywords ada-keyword?)
+  (import (scheme base) (scheme char) (tr7-ada util))
+  (begin
+;; ---------------------------------------------------------------------------
+;;; Lexer
+;; ---------------------------------------------------------------------------
+
+(define ada-keywords
+  '(abort abs abstract accept access aliased all and array at begin body case
+    constant declare delay delta digits do else elsif end entry exception exit
+    for function generic goto if in interface is limited loop mod new not null
+    of or others out overriding package pragma private procedure protected raise
+    range record rem renames requeue return reverse select separate some subtype
+    synchronized tagged task terminate then type until use when while with xor))
+
+(define (ada-keyword? sym) (and (memq sym ada-keywords) #t))
+
+(define (token-kind t) (vector-ref t 0))
+(define (token-value t) (vector-ref t 1))
+(define (token-line t) (vector-ref t 2))
+(define (token-column t) (vector-ref t 3))
+(define (make-token kind value line column) (vector kind value line column))
+
+(define (token=? t kind value)
+  (and (eq? (token-kind t) kind)
+       (if (symbol? value)
+           (eq? (token-value t) value)
+           (equal? (token-value t) value))))
+
+(define (token-is-keyword? t kw)
+  (and (eq? (token-kind t) 'keyword) (eq? (token-value t) kw)))
+
+(define (token-is-value? t v)
+  (and (eq? (token-kind t) 'delim) (string=? (token-value t) v)))
+
+(define (digit-char? c) (and (char>=? c #\0) (char<=? c #\9)))
+(define (ident-start-char? c) (char-alphabetic? c))
+(define (ident-char? c)
+  (or (char-alphabetic? c) (digit-char? c) (char=? c #\_)))
+
+(define (tokenize source)
+  (let ((len (string-length source))
+        (pos 0)
+        (line 1)
+        (column 1))
+
+    (define (at-end?) (>= pos len))
+    (define (current) (if (at-end?) #\nul (string-ref source pos)))
+    (define (char-at n)
+      (let ((i (+ pos n)))
+        (if (>= i len) #\nul (string-ref source i))))
+    (define (bump!)
+      (let ((c (current)))
+        (set! pos (+ pos 1))
+        (if (char=? c #\newline)
+            (begin (set! line (+ line 1)) (set! column 1))
+            (set! column (+ column 1)))
+        c))
+    (define (bump-n! n) (let loop ((i 0)) (if (< i n) (begin (bump!) (loop (+ i 1))))))
+
+    (define (skip-atmosphere)
+      (let loop ()
+        (cond
+          ((at-end?) #f)
+          ((char-whitespace? (current)) (bump!) (loop))
+          ((and (char=? (current) #\-) (char=? (char-at 1) #\-))
+           (let skip-line ()
+             (if (or (at-end?) (char=? (current) #\newline))
+                 (loop)
+                 (begin (bump!) (skip-line)))))
+          (else #f))))
+
+    (define (read-identifier)
+      (let ((start pos))
+        (let loop ()
+          (if (and (not (at-end?)) (ident-char? (current)))
+              (begin (bump!) (loop))
+              #f))
+        (string->symbol
+         (string-downcase (substring source start pos)))))
+
+    (define (read-digits)
+      (let loop ()
+        (if (and (not (at-end?))
+                 (or (digit-char? (current)) (char=? (current) #\_)))
+            (begin (bump!) (loop))
+            #f)))
+
+    (define (read-number)
+      (let ((start pos))
+        ;; Integer part
+        (read-digits)
+        (let ((int-part (substring source start pos)))
+          (cond
+            ;; Based literal: BASE#DIGITS[#][Eexp]
+            ((and (not (at-end?)) (char=? (current) #\#))
+             (let ((base (string->number (remove-underscores int-part))))
+               (if (or (not base) (< base 2) (> base 16))
+                   (ada-error "invalid base in based literal" line column))
+               (bump!) ; '#'
+               (let ((dig-start pos))
+                 (let loop ()
+                   (if (and (not (at-end?))
+                            (or (char-alphabetic? (current))
+                                (digit-char? (current))
+                                (char=? (current) #\_)))
+                       (begin (bump!) (loop))
+                       #f))
+                 (let ((digits (remove-underscores (substring source dig-start pos))))
+                   (when (and (not (at-end?)) (char=? (current) #\#)) (bump!))
+                   (let ((value (string->number digits base)))
+                     (unless value
+                       (ada-error "invalid digits in based literal" line column))
+                     (let ((exp 0) (is-real #f))
+                       (when (and (not (at-end?))
+                                  (memv (char-downcase (current)) '(#\e)))
+                         (bump!)
+                         (let ((sign 1))
+                           (when (and (not (at-end?))
+                                      (memv (current) '(#\+ #\-)))
+                             (when (char=? (current) #\-) (set! sign -1))
+                             (bump!))
+                           (let ((es (pos))
+                                 (ev 0))
+                             (read-digits)
+                             (set! ev (string->number
+                                       (remove-underscores (substring source es pos))))
+                             (unless ev (ada-error "invalid exponent" line column))
+                             (set! exp (* sign ev)))))
+                       (if is-real
+                           (make-token 'real (exact->inexact (* value (expt base exp)))
+                                       line column)
+                           (make-token 'int (* value (expt base exp)) line column))))))))
+            ;; Ordinary decimal literal.
+            (else
+             (let ((is-real #f))
+               (when (and (not (at-end?)) (char=? (current) #\.)
+                          (digit-char? (char-at 1)))
+                 (set! is-real #t)
+                 (bump!)
+                 (read-digits))
+               (when (and (not (at-end?))
+                          (memv (char-downcase (current)) '(#\e)))
+                 (set! is-real #t)
+                 (bump!)
+                 (when (and (not (at-end?)) (memv (current) '(#\+ #\-))) (bump!))
+                 (read-digits))
+               (let* ((raw (substring source start pos))
+                      (clean (remove-underscores raw))
+                      (num (string->number clean)))
+                 (unless num (ada-error "invalid numeric literal" line column))
+                 (make-token (if is-real 'real 'int) num line column))))))))
+
+    (define (read-string-literal)
+      ;; Opening quote has not been consumed yet.
+      (bump!)
+      (let ((chars '()) (start-line line) (start-col column))
+        (let loop ()
+          (if (at-end?)
+              (ada-error "unterminated string literal" start-line start-col)
+              (let ((c (current)))
+                (cond
+                  ((char=? c #\")
+                   (bump!)
+                   (if (and (not (at-end?)) (char=? (current) #\"))
+                       (begin (bump!) (set! chars (cons #\" chars)) (loop))
+                       (make-token 'string
+                                   (list->string (reverse chars))
+                                   start-line start-col)))
+                  (else (bump!) (set! chars (cons c chars)) (loop))))))))
+
+    (define (read-apostrophe)
+      (let ((start-line line) (start-col column))
+        ;; Character literal: 'X' (including ''' for apostrophe), otherwise
+        ;; this is an attribute tick.
+        (if (and (not (at-end?))
+                 (not (char=? (char-at 1) #\nul))
+                 (char=? (char-at 2) #\'))
+            (let ((c (char-at 1)))
+              (bump-n! 3)
+              (make-token 'char c start-line start-col))
+            (begin
+              (bump!)
+              (make-token 'tick "'" start-line start-col)))))
+
+    (define (read-operator)
+      (let ((start-line line) (start-col column))
+        (define (two? a b)
+          (and (not (at-end?))
+               (char=? (current) a)
+               (not (at-end?))
+               (char=? (char-at 1) b)))
+        (cond
+          ((two? #\: #\=) (bump-n! 2)
+           (make-token 'delim ":=" start-line start-col))
+          ((two? #\= #\>) (bump-n! 2)
+           (make-token 'delim "=>" start-line start-col))
+          ((two? #\. #\.) (bump-n! 2)
+           (make-token 'delim ".." start-line start-col))
+          ((two? #\* #\*) (bump-n! 2)
+           (make-token 'op "**" start-line start-col))
+          ((two? #\/ #\=) (bump-n! 2)
+           (make-token 'op "/=" start-line start-col))
+          ((two? #\< #\=) (bump-n! 2)
+           (make-token 'op "<=" start-line start-col))
+          ((two? #\> #\=) (bump-n! 2)
+           (make-token 'op ">=" start-line start-col))
+          ((two? #\< #\<) (bump-n! 2)
+           (make-token 'op "<<" start-line start-col))
+          ((two? #\> #\>) (bump-n! 2)
+           (make-token 'op ">>" start-line start-col))
+          ((two? #\< #\>) (bump-n! 2)
+           (make-token 'op "<>" start-line start-col))
+          (else
+           (let ((c (bump!)))
+             (cond
+               ((memv c '(#\( #\) #\, #\: #\; #\. #\[ #\]))
+                (make-token 'delim (string c) start-line start-col))
+               ((memv c '(#\+ #\- #\* #\/ #\= #\< #\> #\& #\|))
+                (make-token 'op (string c) start-line start-col))
+               (else
+                (ada-error (string-append "unexpected character "
+                                          (string c))
+                           start-line start-col))))))))
+
+    (define (next-token)
+      (skip-atmosphere)
+      (if (at-end?)
+          (make-token 'eof "" line column)
+          (let ((l line) (c column) (ch (current)))
+            (cond
+              ((ident-start-char? ch)
+               (let ((id (read-identifier)))
+                 (make-token (if (ada-keyword? id) 'keyword 'ident)
+                             id l c)))
+              ((digit-char? ch) (read-number))
+              ((char=? ch #\") (read-string-literal))
+              ((char=? ch #\') (read-apostrophe))
+              (else (read-operator))))))
+
+    (let loop ((acc '()))
+      (let ((tok (next-token)))
+        (if (eq? (token-kind tok) 'eof)
+            (reverse (cons tok acc))
+            (loop (cons tok acc)))))))
+))

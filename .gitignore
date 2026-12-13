@@ -6,3 +6,5 @@ bin/
 *.a
 *.so
 *.exe
+*.bin
+b~*

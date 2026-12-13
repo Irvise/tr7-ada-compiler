@@ -1,76 +1,90 @@
 # tr7-ada
 
-A pure R7RS-small Scheme compiler targeting Ada.
+An Ada 2022 compiler and interpreter written in pure R7RS Scheme, hosted on
+[TR7](https://gitlab.com/jobol/tr7).
 
-The compiler is written in portable R7RS Scheme and runs on
-[TR7](https://gitlab.com/jobol/tr7), a tiny embeddable R7RS interpreter.
-It translates Scheme programs into Ada 2012 source code plus a small runtime
-library, both of which build with GNAT.
+`tr7-ada` takes Ada 2022 source code, lexes and parses it, performs semantic
+analysis, and executes it. The whole pipeline is Scheme: GNAT is used only as
+an oracle/checker in the test suite, never by the compiler itself.
 
-> **Status:** early scaffolding. The repository currently contains the TR7
-> host and the design notes; the compiler itself is not implemented yet.
+> **Status:** bootstrap subset. The lexer, parser, semantic environment and
+> interpreter cover a useful core of Ada 2022 (subprograms, control flow,
+> scalar types, arrays, records, strings, packages, `Ada.Text_IO`). See
+> [`docs/compiler.md`](docs/compiler.md) for the supported subset.
 
-## Goal
+## Usage
 
-- **Input:** R7RS-small programs (`.sld` libraries and `.scm` programs).
-- **Host:** TR7, vendored under `third_party/tr7`, used to run the compiler.
-- **Output:** portable Ada packages that compile with GNAT and link against
-  the generated runtime support library.
-- **Portability:** the compiler sources use only R7RS-small standard
-  libraries, so they are not tied to TR7 internals.
+```sh
+make host                       # build build/tr7i from the TR7 submodule
+tools/tr7-ada examples/hello.adb
+tools/tr7-ada --check file.adb  # parse + structural checks only
+tools/tr7-ada --ast file.adb    # dump the parsed AST
+```
 
-See [`docs/architecture.md`](docs/architecture.md) for the proposed compiler
-pipeline, runtime model, and roadmap.
+Example:
+
+```ada
+with Ada.Text_IO; use Ada.Text_IO;
+
+procedure Hello is
+begin
+   Put_Line ("Hello, Ada 2022 from Scheme!");
+end Hello;
+```
+
+```sh
+$ tools/tr7-ada examples/hello.adb
+Hello, Ada 2022 from Scheme!
+```
+
+## Design
+
+- **Implementation language:** portable R7RS-small Scheme. Only TR7's standard
+  `(scheme base)`, `(scheme char)`, `(scheme read)`, `(scheme write)`,
+  `(scheme file)` and `(scheme process-context)` libraries are used.
+- **Host:** TR7, vendored in `third_party/tr7`.
+- **Front end:** hand-written lexer and recursive-descent parser producing an
+  s-expression AST; identifiers are case-insensitive as required by Ada.
+- **Semantic analysis:** lexical scopes, separate namespaces for objects,
+  types and subprograms, type descriptors, subtype range checks. The
+  interpreter builds these environments as declarations are elaborated.
+- **Execution:** a direct AST interpreter with explicit environments and
+  assignable locations. Ada subprograms are closures over their declaration
+  environment, so recursion, nested subprograms and `in out` aliasing work.
+- **Verification:** every test program is also compiled with GNAT and the
+  outputs are compared. GNAT is a checker only.
 
 ## Repository layout
 
-| Path                | Purpose                                              |
-| ------------------- | ---------------------------------------------------- |
-| `third_party/tr7/`  | TR7 submodule (Scheme host interpreter)              |
-| `docs/`             | Architecture and design notes                        |
-| `src/`              | Compiler sources (planned, R7RS Scheme)              |
-| `tests/`            | Conformance and golden tests (planned)               |
+| Path               | Purpose                                       |
+| ------------------ | --------------------------------------------- |
+| `third_party/tr7/` | TR7 submodule (Scheme host)                   |
+| `src/ada.scm`      | Driver / CLI (pure Scheme)                     |
+| `src/tr7-ada/`     | Compiler modules: util, lexer, parser, interpreter |
+| `examples/`        | Ada source examples                           |
+| `tests/`           | Differential tests (`cases/`, `packages/`)    |
+| `tools/tr7-ada`    | Shell launcher for `tr7i -1 src/ada.scm`      |
+| `docs/`            | Architecture, supported subset, findings      |
 
-## Getting the sources
+## Requirements
 
-```sh
-git clone --recurse-submodules <repository-url> tr7-ada
-cd tr7-ada
-```
-
-If you already cloned without submodules:
-
-```sh
-git submodule update --init --recursive
-```
-
-The submodule tracks TR7's `v2` branch, which is the upstream default branch.
-TR7 has no `master` branch.
-
-## Building the host
-
-Requirements: a C compiler, `make`, and GNAT (for the compiler output).
-
-```sh
-make host        # builds build/tr7i from the TR7 submodule
-make check-host  # smoke-tests the host
-```
-
-Run a Scheme file with the host:
-
-```sh
-build/tr7i path/to/program.scm
-```
+- A C compiler and `make` to build TR7.
+- GNAT (optional) only to run the differential test suite.
+- No Ada code generator: the compiler executes Ada directly.
 
 ## Roadmap
 
-- [ ] Bootstrap the compiler pipeline in R7RS Scheme
-- [ ] Reader and syntax expansion (`syntax-rules` hygiene)
-- [ ] Core language and middle-end passes
-- [ ] Ada code generator
-- [ ] Ada runtime support library (values, pairs, strings, closures, GC)
-- [ ] R7RS-small test suite executed through both TR7 and GNAT-built binaries
-- [ ] Self-hosting checks and documentation
+- [x] Lexer with Ada comments, based literals, strings, chars, attributes
+- [x] Recursive-descent parser for procedures/functions, statements, types
+- [x] Interpreter for scalar types, arrays, records, strings, control flow
+- [x] Built-in `Ada.Text_IO`, `Ada.Integer_Text_IO`, `Ada.Float_Text_IO`
+- [x] Differential test harness against GNAT
+- [x] Standard-library modules (`.sld`) for lexer, parser and interpreter
+- [x] Package specs/bodies and multi-file compilation
+- [ ] Generics, tasking, access types, exceptions, separate-library compilation
+- [ ] Static type checker pass before execution
+- [ ] Constant folding and an internal "compiled" instruction form
+- [ ] Better diagnostics with source spans
 
 ## License
 
