@@ -32,7 +32,8 @@ unsupported fixed-point `digits` type.
 Known passes are tracked in `tests/acats/passing.txt`:
 
 ```
-c34001a  c34001c  c34001d  c34001f  c34002c
+c34001a  c34001c  c34001d  c34001f
+c34002a  c34002c  c34003a
 ```
 
 ## Roadmap to ACATS

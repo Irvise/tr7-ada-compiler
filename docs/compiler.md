@@ -35,6 +35,9 @@ silently doing something different.
   - `type T is mod N;`
   - enumeration types `type Color is (Red, Green, Blue);`, including
     character literals as enumeration literals.
+  - floating point `type T is digits D [range L .. R];`
+  - fixed point `type T is delta D [range L .. R];` (modelled as a bounded
+    floating type during execution).
 - Array types with one index:
   - `type Vec is array (1 .. 5) of Integer;`
   - `type Vec is array (Positive range 1 .. 5) of Integer;`
@@ -89,6 +92,8 @@ silently doing something different.
   - `'Pos`, `'Val`, `'Succ`, `'Pred`, `'Base`
   - `'Size`, `'Alignment`, `'Component_Size`, `'Address` (approximate
     implementation values)
+  - `'Digits`, `'Machine_Emax`, `'Machine_Emin`, `'Machine_Mantissa`,
+    `'Machine_Overflows`, `'Machine_Radix`, `'Machine_Rounds`
 - Predefined exceptions: `Constraint_Error`, `Program_Error`,
   `Storage_Error`, `Tasking_Error`, `Status_Error`, `Mode_Error`,
   `Name_Error`, `Use_Error`, `Device_Error`, `End_Error`, `Data_Error`,
@@ -132,6 +137,8 @@ silently doing something different.
 - Modular types are modelled as scalar types with bounds `0 .. N-1`. Range
   checks happen on assignment; intermediate modular arithmetic does not wrap
   automatically yet.
+- Fixed-point types are modelled as bounded floating values; exact fixed-point
+  multiplication/division scaling is not implemented.
 - `Integer'Image` includes the leading space for non-negative values, matching
   GNAT. `Character'Image` uses Ada names for control characters (`NUL`, `HT`,
   `DEL`, `RESERVED_128`, ...).

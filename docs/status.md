@@ -57,7 +57,8 @@ ACATS is vendored as `third_party/acats`. The current bootstrap passes a
 first small set of official tests (run `make acats`):
 
 ```
-c34001a  c34001c  c34001d  c34001f  c34002c
+c34001a  c34001c  c34001d  c34001f
+c34002a  c34002c  c34003a
 ```
 
 These cover derived enumeration/Boolean/integer types, base-type ranges,
