@@ -17,7 +17,7 @@ report() {
   printf '%-28s %s\n' "$1" "$2"
 }
 
-for src in "$ROOT"/tests/cases/*.adb "$ROOT"/examples/*.adb; do
+for src in "$ROOT"/tests/cases/*.adb "$ROOT"/tests/regressions/*.adb "$ROOT"/examples/*.adb; do
   [ -f "$src" ] || continue
   name=$(basename "$src" .adb)
 
@@ -32,8 +32,13 @@ for src in "$ROOT"/tests/cases/*.adb "$ROOT"/examples/*.adb; do
   scheme_status=$?
 
   if [ "$have_gnat" = no ]; then
-    report "$name" "PASS (no GNAT oracle; status $scheme_status)"
-    pass=$((pass + 1))
+    if [ "$scheme_status" -ne 0 ]; then
+      report "$name" "FAIL (exit $scheme_status; no GNAT oracle)"
+      fail=$((fail + 1))
+    else
+      report "$name" "PASS (no GNAT oracle)"
+      pass=$((pass + 1))
+    fi
     continue
   fi
 
@@ -53,6 +58,19 @@ for src in "$ROOT"/tests/cases/*.adb "$ROOT"/examples/*.adb; do
   elif ! diff -u "$TMP/$name.gnat" "$TMP/$name.scheme" >"$TMP/$name.diff"; then
     report "$name" "FAIL (output differs)"
     cat "$TMP/$name.diff"
+    fail=$((fail + 1))
+  else
+    report "$name" "PASS"
+    pass=$((pass + 1))
+  fi
+done
+
+# Negative tests: these must be rejected (parse, check or execution error).
+for src in "$ROOT"/tests/errors/*.adb; do
+  [ -f "$src" ] || continue
+  name="err-$(basename "$src" .adb)"
+  if "$TR7ADA" "$src" >"$TMP/$name.out" 2>&1; then
+    report "$name" "FAIL (expected an error)"
     fail=$((fail + 1))
   else
     report "$name" "PASS"
@@ -86,8 +104,13 @@ for main in "$ROOT"/tests/packages/*/main.adb; do
   scheme_status=$?
 
   if [ "$have_gnat" = no ]; then
-    report "$name" "PASS (no GNAT oracle; status $scheme_status)"
-    pass=$((pass + 1))
+    if [ "$scheme_status" -ne 0 ]; then
+      report "$name" "FAIL (exit $scheme_status; no GNAT oracle)"
+      fail=$((fail + 1))
+    else
+      report "$name" "PASS (no GNAT oracle)"
+      pass=$((pass + 1))
+    fi
     continue
   fi
 

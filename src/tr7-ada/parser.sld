@@ -94,9 +94,16 @@
 
 (define (parse-range-expression)
   (let ((low (parse-expression)))
-    (if (peek-value? "..")
-        (begin (advance-token!) (list 'range low (parse-expression)))
-        low)))
+    (cond
+      ((peek-value? "..")
+       (advance-token!)
+       (list 'range low (parse-expression)))
+      ((and (pair? low) (eq? (car low) 'name) (peek-keyword? 'range))
+       (advance-token!)
+       (let ((first (parse-expression)))
+         (expect-value! "..")
+         (list 'range first (parse-expression))))
+      (else low))))
 
 (define (parse-and-expression)
   (let ((left (parse-relation-expression)))
@@ -722,14 +729,14 @@
                             (when (and end-name (not (eq? end-name name)))
                               (parse-error "end name does not match package name")))
                           (expect-value! ";")
-                          (list 'package-body name all stmts)))
+                          (list 'package-body name all stmts contexts)))
                        (else
                         (expect-keyword! 'end)
                         (let ((end-name (accept-ident!)))
                           (when (and end-name (not (eq? end-name name)))
                             (parse-error "end name does not match package name")))
                         (expect-value! ";")
-                        (list 'package-spec name all))))))))))
+                        (list 'package-spec name all contexts))))))))))
       (else (parse-error "expected 'procedure', 'function' or 'package'")))))
 
 (define (parse-source source)
