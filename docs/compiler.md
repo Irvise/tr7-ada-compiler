@@ -73,7 +73,9 @@ silently doing something different.
 ## Predefined environment
 
 - Types: `Integer` (32-bit range like GNAT's default), `Natural`, `Positive`,
-  `Float`, `Boolean`, `Character`, `String`.
+  `Short_Integer`, `Long_Integer` (limited to TR7's 62-bit fixnum range),
+  `Float`, `Short_Float`, `Long_Float`,
+  `Boolean`, `Character`, `String`.
 - Boolean literals `True`, `False`.
 - `Ada.Text_IO`: `Put_Line`, `Put`, `New_Line`, `Skip_Line`.
 - `Ada.Integer_Text_IO.Put` (default width 11) and `Ada.Float_Text_IO.Put`.
@@ -89,6 +91,8 @@ silently doing something different.
   semantics through the interpreter's copy helper.
 - `out`/`in out` parameters alias the caller's location, so array elements can
   be passed directly.
+- Integer literals and arithmetic are limited to TR7's 62-bit fixnum range;
+  larger Ada literals are outside the supported subset.
 - Integer `Integer` is 32-bit; arithmetic uses Scheme's exact integers
   internally, and assignment range checks reject values outside the declared
   range. Intermediate overflow is therefore not detected until a value is

@@ -429,7 +429,15 @@
                  (make-scalar-type 'natural 'integer 0 max-integer) env)
     (define-type! 'positive
                  (make-scalar-type 'positive 'integer 1 max-integer) env)
+    (define-type! 'short_integer
+                 (make-scalar-type 'short_integer 'integer -32768 32767) env)
+    (define-type! 'long_integer
+                 (make-scalar-type 'long_integer 'integer
+                                   -2305843009213693951
+                                   2305843009213693951) env)
     (define-type! 'float (make-scalar-type 'float 'float #f #f) env)
+    (define-type! 'short_float (make-scalar-type 'short_float 'float #f #f) env)
+    (define-type! 'long_float (make-scalar-type 'long_float 'float #f #f) env)
     (define-type! 'boolean (make-scalar-type 'boolean 'boolean #f #f) env)
     (define-type! 'character (make-scalar-type 'character 'character #f #f) env)
     (define-type! 'string (make-string-type 'string 1 #f) env)
