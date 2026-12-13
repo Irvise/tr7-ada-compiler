@@ -96,7 +96,7 @@
         (read-digits)
         (let ((int-part (substring source start pos)))
           (cond
-            ;; Based literal: BASE#DIGITS[#][Eexp]
+            ;; Based literal: BASE#DIGITS[.DIGITS]#[Eexp]
             ((and (not (at-end?)) (char=? (current) #\#))
              (let ((base (string->number (remove-underscores int-part))))
                (if (or (not base) (< base 2) (> base 16))
@@ -110,31 +110,64 @@
                                 (char=? (current) #\_)))
                        (begin (bump!) (loop))
                        #f))
-                 (let ((digits (remove-underscores (substring source dig-start pos))))
-                   (when (and (not (at-end?)) (char=? (current) #\#)) (bump!))
-                   (let ((value (string->number digits base)))
-                     (unless value
+                 (let ((int-digits (remove-underscores
+                                    (substring source dig-start pos)))
+                       (has-fraction #f)
+                       (frac-digits ""))
+                   (when (and (not (at-end?)) (char=? (current) #\.))
+                     (set! has-fraction #t)
+                     (bump!)
+                     (let ((fs pos))
+                       (let loop ()
+                         (if (and (not (at-end?))
+                                  (or (char-alphabetic? (current))
+                                      (digit-char? (current))
+                                      (char=? (current) #\_)))
+                             (begin (bump!) (loop))
+                             #f))
+                       (set! frac-digits
+                             (remove-underscores (substring source fs pos)))))
+                   (unless (and (not (at-end?)) (char=? (current) #\#))
+                     (ada-error "missing '#' in based literal" line column))
+                   (bump!)
+                   (let ((int-value (string->number int-digits base))
+                         (frac-value 0)
+                         (raw 0))
+                     (unless int-value
                        (ada-error "invalid digits in based literal" line column))
-                     (let ((exp 0) (is-real #f))
-                       (when (and (not (at-end?))
-                                  (memv (char-downcase (current)) '(#\e)))
-                         (bump!)
-                         (let ((sign 1))
-                           (when (and (not (at-end?))
-                                      (memv (current) '(#\+ #\-)))
-                             (when (char=? (current) #\-) (set! sign -1))
-                             (bump!))
-                           (let ((es (pos))
-                                 (ev 0))
-                             (read-digits)
-                             (set! ev (string->number
-                                       (remove-underscores (substring source es pos))))
-                             (unless ev (ada-error "invalid exponent" line column))
-                             (set! exp (* sign ev)))))
-                       (if is-real
-                           (make-token 'real (exact->inexact (* value (expt base exp)))
-                                       line column)
-                           (make-token 'int (* value (expt base exp)) line column))))))))
+                     (when (and has-fraction
+                                (> (string-length frac-digits) 0))
+                       (let ((fv (string->number frac-digits base)))
+                         (unless fv
+                           (ada-error "invalid fractional digits" line column))
+                         (set! frac-value fv)))
+                     (let ((value (+ int-value
+                                     (if has-fraction
+                                         (/ frac-value
+                                            (expt base (string-length frac-digits)))
+                                         0))))
+                       (let ((exp 0))
+                         (when (and (not (at-end?))
+                                    (char=? (char-downcase (current)) #\e))
+                           (bump!)
+                           (let ((sign 1))
+                             (when (and (not (at-end?))
+                                        (memv (current) '(#\+ #\-)))
+                               (when (char=? (current) #\-) (set! sign -1))
+                               (bump!))
+                             (let ((es pos))
+                               (read-digits)
+                               (let ((ev (string->number
+                                          (remove-underscores
+                                           (substring source es pos)))))
+                                 (unless ev
+                                   (ada-error "invalid exponent" line column))
+                                 (set! exp (* sign ev))))))
+                         (let ((result (* value (expt base exp))))
+                           (if (or has-fraction (< exp 0))
+                               (make-token 'real (inexact result) line column)
+                               (make-token 'int result line column)))))))))
+            )
             ;; Ordinary decimal literal.
             (else
              (let ((is-real #f))
