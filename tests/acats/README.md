@@ -26,8 +26,8 @@ A minimal `Report` support package is provided under
 `tests/acats/support/`; the runner copies it into each test directory. Many
 ACATS tests still use features outside the supported subset, so expect early
 failures. A test is only meaningful once `docs/compiler.md` lists the features
-it needs. For example, `tools/run-acats.sh c32001a` currently stops at the
-unsupported fixed-point `digits` type.
+it needs. For example, `tools/run-acats.sh c32001a` currently stops at a
+constrained enumeration object initialisation.
 
 Known passes are tracked in `tests/acats/passing.txt`:
 
