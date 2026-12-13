@@ -46,7 +46,8 @@ silently doing something different.
 - Procedure calls (with and without parentheses).
 - `if` / `elsif` / `else`.
 - `case` with choices, ranges, `|`, and `others`.
-- `for ... in [reverse] L .. R loop`.
+- `for ... in [reverse] L .. R loop`, including enumeration types and
+  `T'Range` (`for C in Color loop`).
 - `while ... loop`, plain `loop`, and `exit [when ...]`.
 - `return` with or without a value.
 - `null;`.
