@@ -74,7 +74,8 @@ silently doing something different.
 - Function calls, type conversions (`Integer (X)`, `Float (X)`, ...) and
   qualified expressions (`T'(X)`, `T'(...)`).
 - Arithmetic `+ - * / **`, `mod`, `rem`, unary `-`, `abs`.
-- Comparisons `= /= < <= > >=`.
+- Comparisons `= /= < <= > >=`, and membership tests `X in T`,
+  `X not in T`, `X in L .. R`.
 - Boolean `and`, `or`, `xor`, `and then`, `or else`, `not`.
 - String/character concatenation with `&`.
 - Conditional expressions `(if Cond then A else B)`.
