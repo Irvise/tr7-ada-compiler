@@ -1531,6 +1531,8 @@
                (eval-expr-typed (cadr stmt) env *return-type*)
                (if #f #f))))
     ((null-stmt) 'normal)
+    ((raise-stmt)
+     (ada-internal-error "exceptions are not implemented"))
     ((block)
      (let ((frame (make-frame))
            (decls (cadr stmt))

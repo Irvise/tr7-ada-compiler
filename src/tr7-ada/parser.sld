@@ -531,9 +531,9 @@
     ((peek-keyword? 'declare) (parse-declare-block))
     ((peek-keyword? 'raise)
      (advance-token!)
-     (when (peek-ident?) (parse-name))
-     (expect-value! ";")
-     (list 'null-stmt))
+     (let ((exception (if (peek-ident?) (parse-name) #f)))
+       (expect-value! ";")
+       (list 'raise-stmt exception)))
     ((and (eq? (token-kind (peek-token)) 'op)
           (string=? (token-value (peek-token)) "<<"))
      ;; Statement label; skip it.

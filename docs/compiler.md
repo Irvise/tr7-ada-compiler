@@ -52,8 +52,8 @@ silently doing something different.
 - `return` with or without a value.
 - `null;`.
 - `declare ... begin ... end;` blocks.
-- `raise` is parsed and currently treated as `null` (exceptions are not
-  implemented).
+- `raise` is parsed but raises an explicit "exceptions are not implemented"
+  error instead of silently continuing.
 
 ## Expressions
 
