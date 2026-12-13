@@ -1,0 +1,8 @@
+/build/
+obj/
+bin/
+*.o
+*.ali
+*.a
+*.so
+*.exe

@@ -1,0 +1,4 @@
+[submodule "third_party/tr7"]
+	path = third_party/tr7
+	url = https://gitlab.com/jobol/tr7
+	branch = v2
