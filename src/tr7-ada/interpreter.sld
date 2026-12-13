@@ -2275,6 +2275,8 @@
             (base (resolve-type-spec (caddr decl) env))
             (low-expr (cadddr decl))
             (high-expr (car (cddddr decl)))
+            (digits-expr (cadr (cddddr decl)))
+            (delta-expr (caddr (cddddr decl)))
             (low (if low-expr (eval-expr low-expr env)
                      (if (scalar-type? base) (scalar-low base) #f)))
             (high (if high-expr (eval-expr high-expr env)
@@ -2296,8 +2298,12 @@
                             (or low (scalar-low base))
                             (or high (scalar-high base))
                             (scalar-base-low base) (scalar-base-high base)
-                            (scalar-digits base) (scalar-base-digits base)
-                            (scalar-delta base) (scalar-base-delta base))
+                            (or (and digits-expr (eval-expr digits-expr env))
+                                (scalar-digits base))
+                            (scalar-base-digits base)
+                            (or (and delta-expr (eval-expr delta-expr env))
+                                (scalar-delta base))
+                            (scalar-base-delta base))
                            env)
               (define-type! name
                            (make-scalar-type-constrained
