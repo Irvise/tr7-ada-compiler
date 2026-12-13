@@ -193,14 +193,21 @@
       ((keyword)
        (cond
          ((accept-keyword! 'null) (list 'null-literal))
-         ((accept-keyword! 'true) (list 'bool #t))
-         ((accept-keyword! 'false) (list 'bool #f))
+         ((accept-keyword! 'if) (parse-if-expression))
          (else (parse-error "expected an expression"))))
       ((delim)
        (if (peek-value? "(")
            (parse-parenthesized)
            (parse-error "expected an expression")))
       (else (parse-error "expected an expression")))))
+
+(define (parse-if-expression)
+  (let ((condition (parse-expression)))
+    (expect-keyword! 'then)
+    (let ((then-value (parse-expression)))
+      (expect-keyword! 'else)
+      (let ((else-value (parse-expression)))
+        (list 'if-expr condition then-value else-value)))))
 
 (define (parse-parenthesized)
   (expect-value! "(")

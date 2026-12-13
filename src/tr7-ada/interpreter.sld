@@ -662,6 +662,13 @@
         (eval-unary (cadr expr) (eval-expr (caddr expr) env)))
        ((binary)
         (eval-binary (cadr expr) (caddr expr) (cadddr expr) env))
+       ((if-expr)
+        (let ((condition (eval-expr (cadr expr) env)))
+          (if (not (boolean-value? condition))
+              (ada-internal-error "if expression condition is not Boolean")
+              (if condition
+                  (eval-expr-typed (caddr expr) env expected)
+                  (eval-expr-typed (cadddr expr) env expected)))))
        ((aggregate)
         (if expected
             (eval-aggregate (cadr expr) expected env)

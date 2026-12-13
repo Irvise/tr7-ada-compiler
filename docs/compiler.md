@@ -64,6 +64,7 @@ silently doing something different.
 - Comparisons `= /= < <= > >=`.
 - Boolean `and`, `or`, `xor`, `and then`, `or else`, `not`.
 - String/character concatenation with `&`.
+- Conditional expressions `(if Cond then A else B)`.
 - Array and record aggregates, including named components and `others`.
 - Ranges `L .. R` in loops, slices, and case choices.
 - Attributes:
