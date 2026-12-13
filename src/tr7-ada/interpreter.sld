@@ -1961,6 +1961,8 @@
                  (high (if reverse? raw-low raw-high))
                  (var-type (cond ((enum-value? raw-low)
                                   (enum-value-type raw-low))
+                                 ((boolean-value? raw-low)
+                                  (lookup-type 'boolean env))
                                  ((char? raw-low)
                                   (lookup-type 'character env))
                                  (else (lookup-type 'integer env))))
