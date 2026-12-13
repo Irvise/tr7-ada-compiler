@@ -8,7 +8,11 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 ACATS_DIR=${ACATS_DIR:-$ROOT/third_party/acats}
 [ -d "$ACATS_DIR" ] || { echo "ACATS not found; set ACATS_DIR" >&2; exit 2; }
-[ $# -gt 0 ] || { echo "usage: ACATS_DIR=... tools/run-acats.sh TEST..." >&2; exit 2; }
+if [ $# -eq 0 ]; then
+  [ -f "$ROOT/tests/acats/passing.txt" ] || {
+    echo "usage: ACATS_DIR=... tools/run-acats.sh TEST..." >&2; exit 2; }
+  set -- $(grep -v '^#' "$ROOT/tests/acats/passing.txt" | grep -v '^$')
+fi
 
 TMP=${TMPDIR:-/tmp}/tr7-ada-acats.$$
 mkdir -p "$TMP"
@@ -30,16 +34,31 @@ for test in "$@"; do
 
   files=$(find "$out" -maxdepth 1 -type f \
     \( -name '*.ada' -o -name '*.a' -o -name '*.ads' -o -name '*.adb' \) \
-    -print | sort)
+    -print | grep -v '/report\.\(ads\|adb\)$' | sort)
   if [ -z "$files" ]; then
-    echo "$test: SKIP (no Ada sources)"
+    echo "$test: SKIP (no test sources found)"
     continue
   fi
+  files="$files $out/report.ads $out/report.adb"
 
   # shellcheck disable=SC2086
+  # shellcheck disable=SC2086
   if "$ROOT/tools/tr7-ada" $files >"$TMP/$test.out" 2>&1; then
-    echo "$test: PASS"
-    pass=$((pass + 1))
+    if grep -q '^FAILED' "$TMP/$test.out"; then
+      echo "$test: FAIL (test reported FAILED)"
+      sed -n '1,8p' "$TMP/$test.out" | sed 's/^/  /'
+      fail=$((fail + 1))
+    elif grep -q '^PASSED' "$TMP/$test.out"; then
+      echo "$test: PASS"
+      pass=$((pass + 1))
+    elif grep -q '^NOT APPLICABLE' "$TMP/$test.out"; then
+      echo "$test: PASS (not applicable)"
+      pass=$((pass + 1))
+    else
+      echo "$test: FAIL (no PASSED/FAILED verdict)"
+      sed -n '1,8p' "$TMP/$test.out" | sed 's/^/  /'
+      fail=$((fail + 1))
+    fi
   else
     echo "$test: FAIL"
     sed -n '1,5p' "$TMP/$test.out" | sed 's/^/  /'

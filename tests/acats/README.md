@@ -17,7 +17,8 @@ directory and runs `tr7-ada` on them. It does not use GNAT to execute the
 test; GNAT may be used separately to confirm expected behaviour.
 
 ```sh
-tools/run-acats.sh c32001a c32108a
+make acats                       # run tests/acats/passing.txt
+tools/run-acats.sh c32001a       # run one test prefix
 ACATS_DIR=/path/to/acats tools/run-acats.sh c3a0010
 ```
 
@@ -27,6 +28,12 @@ ACATS tests still use features outside the supported subset, so expect early
 failures. A test is only meaningful once `docs/compiler.md` lists the features
 it needs. For example, `tools/run-acats.sh c32001a` currently stops at the
 unsupported fixed-point `digits` type.
+
+Known passes are tracked in `tests/acats/passing.txt`:
+
+```
+c34001a  c34001c  c34001d  c34001f  c34002c
+```
 
 ## Roadmap to ACATS
 

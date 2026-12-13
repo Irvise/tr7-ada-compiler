@@ -53,5 +53,14 @@ Covered by the differential suite:
 Tasking, generics, access types, exceptions, child units, and the full
 predefined library are not implemented. See `docs/compiler.md`.
 
-ACATS is the long-term conformance target. It is not vendored; see
-`tests/acats/README.md` and `tools/run-acats.sh` for the intended workflow.
+ACATS is vendored as `third_party/acats`. The current bootstrap passes a
+first small set of official tests (run `make acats`):
+
+```
+c34001a  c34001c  c34001d  c34001f  c34002c
+```
+
+These cover derived enumeration/Boolean/integer types, base-type ranges,
+`'First`/`'Last`/`'Base`/`'Val`/`'Value`/`'Width`, qualification and
+membership. `tests/acats/passing.txt` is the expected-pass list; see
+`tests/acats/README.md` for the workflow.

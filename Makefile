@@ -7,7 +7,7 @@ TR7_DIR := third_party/tr7
 BUILD   := build
 TR7I    := $(BUILD)/tr7i
 
-.PHONY: all host check-host test clean distclean
+.PHONY: all host check-host test acats clean distclean
 
 all: host
 
@@ -23,6 +23,9 @@ check-host: host
 
 test: host
 	tools/run-tests.sh
+
+acats: host
+	tools/run-acats.sh
 
 clean:
 	rm -rf $(BUILD)
