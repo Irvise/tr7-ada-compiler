@@ -32,8 +32,8 @@ authoritative feature matrix is `docs/compiler.md`.
 - Visibility rules for `use` are approximated (last-import-wins, no
   ambiguity diagnosis, no `use type`).
 - Named array aggregates are limited to one-dimensional integer indexes.
-- Multi-dimensional arrays are not implemented; array types and constraints
-  are one-dimensional.
+- Named multi-dimensional aggregate associations are not implemented;
+  positional/nested aggregates and `others` are.
 - `Ada.Text_IO` input/files and most of the predefined library are absent.
 - Extensions to `return` values, aggregates and numeric conversions can be
   more permissive than GNAT (for example mixed integer/float arithmetic).
@@ -42,7 +42,7 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## ACATS
 
-Twelve tests pass today (see `tests/acats/passing.txt`). Many tests still
+Twenty tests pass today (see `tests/acats/passing.txt`). Many tests still
 fail at unsupported declarations such as fixed-point subtype syntax, nested
 packages, discriminants, access types, generics and tasking. The harness is
 honest about this: `make acats` runs only the currently passing list.

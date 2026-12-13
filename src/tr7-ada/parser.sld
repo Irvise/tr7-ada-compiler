@@ -142,7 +142,11 @@
           (reverse (cons choice acc))))))
 
 (define (parse-relation-expression)
-  (let ((left (parse-simple-expression)))
+  (if (peek-keyword? 'not)
+      (begin
+        (advance-token!)
+        (list 'unary 'not (parse-relation-expression)))
+      (let ((left (parse-simple-expression)))
     (let loop ((l left))
       (let ((tok (peek-token)))
         (cond
@@ -158,7 +162,7 @@
                 (member (token-value tok) '("=" "/=" "<" "<=" ">" ">=")))
            (let ((op (string->symbol (token-value (advance-token!)))))
              (loop (list 'binary op l (parse-simple-expression)))))
-          (else l))))))
+          (else l)))))))
 
 (define (parse-simple-expression)
   (let ((left (parse-term-expression)))
@@ -204,9 +208,6 @@
     ((peek-op? "+")
      (advance-token!)
      (parse-factor-expression))
-    ((peek-keyword? 'not)
-     (advance-token!)
-     (list 'unary 'not (parse-unary-expression)))
     ((peek-keyword? 'abs)
      (advance-token!)
      (list 'unary 'abs (parse-factor-expression)))

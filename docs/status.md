@@ -60,7 +60,9 @@ first small set of official tests (run `make acats`):
 ```
 c34001a  c34001c  c34001d  c34001f
 c34002a  c34002c  c34003a  c34003c
-c34004a  c34004c  c34005a  c34006a
+c34004a  c34004c  c34005a  c34005c
+c34005d  c34005f  c34005g  c34005i
+c34005j  c34005l  c34005m  c34006a
 ```
 
 These cover derived enumeration/Boolean/integer types, base-type ranges,

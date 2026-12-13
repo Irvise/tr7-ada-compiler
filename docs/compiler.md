@@ -38,12 +38,15 @@ silently doing something different.
   - floating point `type T is digits D [range L .. R];`
   - fixed point `type T is delta D [range L .. R];` (modelled as a bounded
     floating type during execution).
-- Array types with one index:
-  - constrained: `type Vec is array (1 .. 5) of Integer;`
-  - unconstrained: `type Vec is array (Natural range <>) of Integer;`
+- Array types with one or more indexes:
+  - constrained: `type Matrix is array (1 .. 5, 1 .. 3) of Integer;`
+  - unconstrained: `type Matrix is array (Natural range <>, Natural range <>) of Integer;`
   - nominal index types and `Positive range ...`;
-  - array subtype/object constraints: `subtype Small is Vec (2 .. 4);`,
-    `V : Vec (1 .. 2) := ...`, and `T'Range`/`V'Range` constraints;
+  - array subtype/object constraints:
+    `subtype Small is Vec (2 .. 4);`, `V : Vec (1 .. 2) := ...`,
+    `M : Matrix (1 .. 2, 1 .. 3)`, and `T'Range`/`V'Range` constraints;
+  - nested and `others` aggregates, row-major indexing, per-dimension
+    attributes (`'First (N)`, `'Last (N)`, `'Length (N)`, `'Range (N)`);
   - anonymous `array (...)` types in object declarations.
 - Record types and record components, including per-component default
   expressions.
@@ -56,7 +59,11 @@ silently doing something different.
 ## Statements
 
 - Assignment to variables, array elements, array slices, record components
-  and string elements/slices.
+  and string elements/slices. Multi-dimensional elements use `A (I, J)`.
+- Logical operators on Boolean arrays (`and`, `or`, `xor`, `not`) and
+  lexicographic array comparisons.
+- Character arrays are compatible with string literals in contextual
+  positions (assignment, parameters, comparisons).
 - Procedure calls (with and without parentheses).
 - `if` / `elsif` / `else`.
 - `case` with choices, ranges, `|`, and `others`.
