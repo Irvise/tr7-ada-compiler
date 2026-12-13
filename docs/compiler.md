@@ -91,7 +91,11 @@ silently doing something different.
   be passed directly.
 - Integer `Integer` is 32-bit; arithmetic uses Scheme's exact integers
   internally, and assignment range checks reject values outside the declared
-  range.
+  range. Intermediate overflow is therefore not detected until a value is
+  assigned or returned through a bounded type.
+- Objects declared without an initialiser receive a default (`0`, `0.0`,
+  `False`, `NUL`, empty string, first enumeration literal) instead of Ada's
+  undefined-value semantics.
 - `Float` is IEEE `Long_Float` in Scheme; `'Image` formats output in the same
   scientific form GNAT uses (` 1.50000E+00`).
 - Modular types are modelled as scalar types with bounds `0 .. N-1`. Range
@@ -107,6 +111,7 @@ silently doing something different.
   compilation is not modelled).
 - Full visibility rules for `use` (ambiguity detection, local hiding,
   `use type`) are approximated by last-import-wins.
+- Package `private` sections are parsed but their visibility is not enforced.
 - Generic units and formal packages.
 - Tasking, protected objects, rendezvous.
 - Access types, allocators, controlled types.
@@ -115,6 +120,8 @@ silently doing something different.
 - Full Ada 2022 expression syntax (conditional expressions, quantified
   expressions, delta aggregates, target names `@`).
 - Wide/wide-wide characters and strings; source is treated as byte strings.
+- Named array aggregate choices such as `(2 => X, others => Y)`; record named
+  aggregates and positional aggregates are supported.
 - `Ada.Text_IO` input, files, and the full runtime library.
 
 These are tracked in the roadmap. The guiding rule is that an unsupported
