@@ -58,8 +58,10 @@ nodes:
 
 ## Semantic model
 
-Environments are lists of mutable frames. A frame holds separate namespaces
-for objects, types and subprograms, keyed by the normalised identifier.
+Environments are lists of mutable frames. For implementation convenience a
+frame keeps separate tables for objects, types and subprograms, keyed by the
+normalised identifier. (Ada itself forbids most same-name declarations in one
+region; this separation is a simplification, not a claim about Ada's rules.)
 
 - Type descriptors are tagged values: scalar, subtype, enumeration, array,
   record.

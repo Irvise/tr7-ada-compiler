@@ -47,9 +47,9 @@ Hello, Ada 2022 from Scheme!
 - **Host:** TR7, vendored in `third_party/tr7`.
 - **Front end:** hand-written lexer and recursive-descent parser producing an
   s-expression AST; identifiers are case-insensitive as required by Ada.
-- **Semantic analysis:** lexical scopes, separate namespaces for objects,
-  types and subprograms, type descriptors, subtype range checks. The
-  interpreter builds these environments as declarations are elaborated.
+- **Semantic analysis:** lexical scopes, object/type/subprogram bindings, type
+  descriptors, subtype range checks. The interpreter builds these
+  environments as declarations are elaborated.
 - **Execution:** a direct AST interpreter with explicit environments and
   assignable locations. Ada subprograms are closures over their declaration
   environment, so recursion, nested subprograms and `in out` aliasing work.
