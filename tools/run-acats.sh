@@ -6,8 +6,8 @@
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-ACATS_DIR=${ACATS_DIR:-}
-[ -n "$ACATS_DIR" ] || { echo "set ACATS_DIR to an ACATS checkout" >&2; exit 2; }
+ACATS_DIR=${ACATS_DIR:-$ROOT/third_party/acats}
+[ -d "$ACATS_DIR" ] || { echo "ACATS not found; set ACATS_DIR" >&2; exit 2; }
 [ $# -gt 0 ] || { echo "usage: ACATS_DIR=... tools/run-acats.sh TEST..." >&2; exit 2; }
 
 TMP=${TMPDIR:-/tmp}/tr7-ada-acats.$$
@@ -17,19 +17,17 @@ trap 'rm -rf "$TMP"' EXIT
 pass=0
 fail=0
 for test in "$@"; do
-  dir="$ACATS_DIR/$test"
-  if [ ! -d "$dir" ]; then
-    echo "$test: SKIP (not found under $ACATS_DIR)"
-    continue
-  fi
   out="$TMP/$test"
   mkdir -p "$out"
-  # ACATS sources are .ada/.ads/.adb, often accompanied by data files.
-  find "$dir" -maxdepth 1 -type f \( -name '*.ada' -o -name '*.ads' -o -name '*.adb' \) \
-    -exec cp {} "$out/" \;
+  # ACATS sources are .ada/.ads/.adb. TEST is a test prefix such as c32001a;
+  # all files beginning with that prefix are copied (multi-file tests).
+  find "$ACATS_DIR/tests" -type f -iname "$test*" \
+    \( -name '*.ada' -o -name '*.a' -o -name '*.ads' -o -name '*.adb' \) \
+    -exec cp {} "$out/" \; 2>/dev/null || true
 
   files=$(find "$out" -maxdepth 1 -type f \
-    \( -name '*.ada' -o -name '*.ads' -o -name '*.adb' \) -print | sort)
+    \( -name '*.ada' -o -name '*.a' -o -name '*.ads' -o -name '*.adb' \) \
+    -print | sort)
   if [ -z "$files" ]; then
     echo "$test: SKIP (no Ada sources)"
     continue

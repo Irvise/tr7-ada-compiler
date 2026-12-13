@@ -2,3 +2,7 @@
 	path = third_party/tr7
 	url = https://gitlab.com/jobol/tr7
 	branch = v2
+[submodule "third_party/acats"]
+	path = third_party/acats
+	url = https://github.com/simonjwright/ACATS.git
+	branch = master

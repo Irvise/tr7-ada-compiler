@@ -12,7 +12,8 @@
 ;;; mechanism and out/in-out parameters can alias caller locations.
 
 (define-library (tr7-ada interpreter)
-  (export interpret-program interpret-units check-program check-units)
+  (export interpret-program interpret-units check-program check-units
+          set-trace! call-stack)
   (import (scheme base)
           (scheme char)
           (scheme write)
@@ -25,6 +26,18 @@
 ;; ---------------------------------------------------------------------------
 
 (define *return-type* #f)
+(define *trace?* #f)
+(define *call-stack* '())
+
+(define (set-trace! value) (set! *trace?* value))
+(define (call-stack) *call-stack*)
+
+(define (trace-line label name depth)
+  (display (make-string (* 2 depth) #\space))
+  (display label)
+  (display " ")
+  (display name)
+  (newline))
 
 (define min-integer -2147483648)
 (define max-integer 2147483647)
@@ -1383,13 +1396,20 @@
 
 (define (call-closure proc arg-asts caller-env)
   (let ((frame (make-frame))
-        (saved-return-type *return-type*))
+        (saved-return-type *return-type*)
+        (saved-stack *call-stack*))
+    (when *trace?*
+      (trace-line "CALL" (procedure-name proc) (length saved-stack)))
+    (set! *call-stack* (cons (procedure-name proc) saved-stack))
     (bind-arguments! proc arg-asts caller-env frame)
     (let ((call-env (cons frame (procedure-env proc))))
       (exec-declarations (procedure-decls proc) call-env)
       (set! *return-type* (procedure-return proc))
       (let ((signal (execute-statements (procedure-body proc) call-env)))
         (set! *return-type* saved-return-type)
+        (set! *call-stack* saved-stack)
+        (when *trace?*
+          (trace-line "RET " (procedure-name proc) (length saved-stack)))
         (cond
           ((eq? signal 'normal)
            (if (procedure-return proc)

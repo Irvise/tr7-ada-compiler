@@ -19,6 +19,8 @@ make host                       # build build/tr7i from the TR7 submodule
 tools/tr7-ada examples/hello.adb
 tools/tr7-ada --check file.adb  # parse + structural checks only
 tools/tr7-ada --ast file.adb    # dump the parsed AST
+tools/tr7-ada --tokens file.adb # dump the token stream
+tools/tr7-ada --trace file.adb  # trace subprogram calls
 ```
 
 Example:
@@ -51,6 +53,8 @@ Hello, Ada 2022 from Scheme!
 - **Execution:** a direct AST interpreter with explicit environments and
   assignable locations. Ada subprograms are closures over their declaration
   environment, so recursion, nested subprograms and `in out` aliasing work.
+- **Diagnostics:** parse errors include a source line and caret; runtime
+  failures print a subprogram call chain; `--trace` logs calls and returns.
 - **Verification:** every test program is also compiled with GNAT and the
   outputs are compared. GNAT is a checker only.
 

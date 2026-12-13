@@ -8,19 +8,17 @@ predefined library).
 
 ## Current state
 
-ACATS is **not vendored** in this repository: it is large, and running it
-before the prerequisite language features exist would produce noise rather
-than actionable results. The differential tests under `tests/` are the
-day-to-day regression suite.
+ACATS is vendored as the `third_party/acats` submodule, using the
+GCC-customised mirror <https://github.com/simonjwright/ACATS>. The official
+ACAA baseline is linked from `docs/references.md`.
 
-When ACATS is available locally, `tools/run-acats.sh` gives a starting point.
-It copies a test's Ada sources into a temporary directory and runs `tr7-ada`
-on them. It does not use GNAT to execute the test; GNAT may be used separately
-to confirm the test's expected behaviour.
+`tools/run-acats.sh` copies all files for a test prefix into a temporary
+directory and runs `tr7-ada` on them. It does not use GNAT to execute the
+test; GNAT may be used separately to confirm expected behaviour.
 
 ```sh
-# Obtain ACATS separately, then:
-ACATS_DIR=/path/to/acats tools/run-acats.sh c3a0010 c3a0020
+tools/run-acats.sh c32001a c32108a
+ACATS_DIR=/path/to/acats tools/run-acats.sh c3a0010
 ```
 
 The ACATS `Report` package and many tests use features outside the supported

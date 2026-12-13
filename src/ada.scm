@@ -15,7 +15,7 @@
         (tr7-ada interpreter))
 
 (define (usage)
-  (display "usage: tr7i -1 src/ada.scm [--check|--ast|--tokens] FILE.adb")
+  (display "usage: tr7i -1 src/ada.scm [--check|--ast|--tokens|--trace] FILE...")
   (newline)
   (exit 1))
 
@@ -28,6 +28,33 @@
                    (list->string (reverse chars)))
             (loop (cons c chars)))))))
 
+(define *diag-source* "")
+
+(define (source-line-text source line)
+  (let ((current 1) (start 0) (i 0) (n (string-length source)))
+    (let loop ()
+      (cond
+        ((>= i n) (substring source start i))
+        ((char=? (string-ref source i) #\newline)
+         (if (= current line)
+             (substring source start i)
+             (begin (set! current (+ current 1))
+                    (set! start (+ i 1))
+                    (set! i (+ i 1))
+                    (loop))))
+        (else (set! i (+ i 1)) (loop))))))
+
+(define (report-call-stack)
+  (let ((stack (call-stack)))
+    (when (pair? stack)
+      (display "  in call chain:")
+      (newline)
+      (for-each (lambda (name)
+                  (display "    ")
+                  (display name)
+                  (newline))
+                stack))))
+
 (define (report-error e)
   (if (and (pair? e) (eq? (car e) 'ada-error))
       (let ((msg (cadr e)) (line (caddr e)) (col (cadddr e)))
@@ -39,7 +66,15 @@
               (display col)
               (display ": ")
               (display msg)
-              (newline))
+              (newline)
+              (let ((text (source-line-text *diag-source* line)))
+                (display "  ")
+                (display text)
+                (newline)
+                (display "  ")
+                (display (make-string (max 0 (- col 1)) #\space))
+                (display "^")
+                (newline)))
             (begin (display "error: ") (display msg) (newline))))
       (if (error-object? e)
           (begin
@@ -51,7 +86,8 @@
           (begin
             (display "error: ")
             (write e)
-            (newline)))))
+            (newline))))
+  (report-call-stack))
 
 (define (main)
   (let loop ((mode 'run) (files '()) (rest (cdr (command-line))))
@@ -63,6 +99,7 @@
       ((string=? (car rest) "--check") (loop 'check files (cdr rest)))
       ((string=? (car rest) "--ast") (loop 'ast files (cdr rest)))
       ((string=? (car rest) "--tokens") (loop 'tokens files (cdr rest)))
+      ((string=? (car rest) "--trace") (set-trace! #t) (loop mode files (cdr rest)))
       ((and (> (string-length (car rest)) 1)
             (char=? (string-ref (car rest) 0) #\-))
        (usage))
@@ -85,7 +122,9 @@
         files))
       (else
        (let ((units (map (lambda (path)
-                           (parse-source (read-file path)))
+                           (let ((source (read-file path)))
+                             (set! *diag-source* source)
+                             (parse-source source)))
                          files)))
          (cond
            ((eq? mode 'ast)
