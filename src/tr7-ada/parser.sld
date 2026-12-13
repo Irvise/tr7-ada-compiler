@@ -768,7 +768,7 @@
 
 (define (parse-return-statement)
   (expect-keyword! 'return)
-  (let ((expr (if (peek-value? ";") #f (parse-expression))))
+  (let ((expr (if (peek-value? ";") 'no-value (parse-expression))))
     (expect-value! ";")
     (list 'return expr)))
 

@@ -836,6 +836,12 @@
        64)
       ((address)
        0)
+      ((position)
+       0)
+      ((first_bit)
+       0)
+      ((last_bit)
+       (max 0 (- (value-size-bits base) 1)))
       ((pos)
              (let ((value (eval-expr-typed (cadr assoc) env
                                            (array-element-type type))))
@@ -995,6 +1001,12 @@
        64)
       ((address)
        0)
+      ((position)
+       0)
+      ((first_bit)
+       0)
+      ((last_bit)
+       (max 0 (- (value-size-bits base) 1)))
       ((pos)
              (if (>= next n)
                  (ada-internal-error "too many record aggregate components"))
@@ -1326,6 +1338,12 @@
        64)
       ((address)
        0)
+      ((position)
+       0)
+      ((first_bit)
+       0)
+      ((last_bit)
+       (max 0 (- (value-size-bits base) 1)))
       ((pos) (eval-expr (cadr assoc) env))
            ((named)
             (ada-internal-error "named association is not valid here"))
@@ -1405,6 +1423,27 @@
                 (enum-char-value type value))
                (else
                 (ada-internal-error "cannot convert to enumeration type"))))
+        ((record-type? type)
+         (if (not (record-value? value))
+             (ada-internal-error "cannot convert to record type")
+             (make-record-value
+              type
+              (map (lambda (field)
+                     (let ((source (assq (car field)
+                                         (record-value-fields value))))
+                       (if source
+                           (cons (car field)
+                                 (make-cell (cadr field) #t
+                                            (location-get (cdr source))))
+                           (ada-internal-error "record component mismatch"))))
+                   (record-fields type)))))
+        ((array-type? type)
+         (if (not (array-value? value))
+             (ada-internal-error "cannot convert to array type")
+             (make-array-value type
+                               (array-value-low value)
+                               (array-value-high value)
+                               (array-value-elems value))))
         (else (ada-internal-error "unsupported type conversion"))))))
 
 (define (eval-args-values args env)
@@ -1695,6 +1734,12 @@
        64)
       ((address)
        0)
+      ((position)
+       0)
+      ((first_bit)
+       0)
+      ((last_bit)
+       (max 0 (- (value-size-bits base) 1)))
       ((pos)
        (let ((value (attribute-argument base arg-exprs env)))
          (cond ((char? value) (char->integer value))
@@ -1778,6 +1823,32 @@
                (ada-internal-error "abs requires a number")))
     (else (ada-internal-error "unknown unary operator"))))
 
+(define (aggregate-expression? expr)
+  (and (pair? expr) (eq? (car expr) 'aggregate)))
+
+(define (value-type-descriptor value)
+  (cond ((array-value? value) (array-value-type value))
+        ((record-value? value) (record-value-type value))
+        ((enum-value? value) (enum-value-type value))
+        (else #f)))
+
+(define (binary-operands left-expr right-expr env)
+  (cond
+    ((and (aggregate-expression? left-expr)
+          (not (aggregate-expression? right-expr)))
+     (let ((right (eval-expr right-expr env)))
+       (list (eval-expr-typed left-expr env
+                              (value-type-descriptor right))
+             right)))
+    ((and (aggregate-expression? right-expr)
+          (not (aggregate-expression? left-expr)))
+     (let ((left (eval-expr left-expr env)))
+       (list left
+             (eval-expr-typed right-expr env
+                              (value-type-descriptor left)))))
+    (else (list (eval-expr left-expr env)
+                (eval-expr right-expr env)))))
+
 (define (eval-binary op left-expr right-expr env)
   (case op
     ((and-then)
@@ -1791,8 +1862,9 @@
            (ada-internal-error "or else requires booleans"))
        (if left #t (eval-expr right-expr env))))
     (else
-     (let* ((left0 (eval-expr left-expr env))
-            (right0 (eval-expr right-expr env))
+     (let* ((operands (binary-operands left-expr right-expr env))
+            (left0 (car operands))
+            (right0 (cadr operands))
             (left (if (and (char? left0) (enum-value? right0))
                       (enum-char-value (enum-value-type right0) left0)
                       left0))
@@ -2089,16 +2161,16 @@
                (if #f #f)))
           ((and (pair? signal) (eq? (car signal) 'return))
            (if (procedure-return proc)
-               (if (cadr signal)
-                   (require-type (procedure-return proc) (cadr signal)
-                                 "function result")
+               (if (eq? (cadr signal) 'no-value)
                    (ada-internal-error
                     (string-append "function "
                                    (symbol->string (procedure-name proc))
-                                   " returned without a value")))
-               (if (cadr signal)
-                   (ada-internal-error "procedure returned a value")
-                   (if #f #f))))
+                                   " returned without a value"))
+                   (require-type (procedure-return proc) (cadr signal)
+                                 "function result"))
+               (if (eq? (cadr signal) 'no-value)
+                   (if #f #f)
+                   (ada-internal-error "procedure returned a value"))))
           (else (ada-internal-error "invalid control signal in procedure")))))))
 
 ;; ---------------------------------------------------------------------------
@@ -2562,10 +2634,10 @@
            'normal
            (list 'exit (cadr stmt)))))
     ((return)
-     (list 'return
-           (if (cadr stmt)
-               (eval-expr-typed (cadr stmt) env *return-type*)
-               (if #f #f))))
+     (if (eq? (cadr stmt) 'no-value)
+         (list 'return 'no-value)
+         (list 'return
+               (eval-expr-typed (cadr stmt) env *return-type*))))
     ((null-stmt) 'normal)
     ((raise-stmt)
      (let ((exception (cadr stmt))

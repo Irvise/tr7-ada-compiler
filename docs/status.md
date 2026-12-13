@@ -16,7 +16,7 @@ stdout and exit status. GNAT is used only as an oracle.
 Latest result:
 
 ```
-47 passed, 0 failed, 0 skipped
+48 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -59,7 +59,7 @@ first small set of official tests (run `make acats`):
 ```
 c34001a  c34001c  c34001d  c34001f
 c34002a  c34002c  c34003a  c34003c
-c34004a  c34004c
+c34004a  c34004c  c34006a
 ```
 
 These cover derived enumeration/Boolean/integer types, base-type ranges,
