@@ -16,7 +16,7 @@ stdout and exit status. GNAT is used only as an oracle.
 Latest result:
 
 ```
-17 passed, 0 failed, 0 skipped
+34 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -40,8 +40,16 @@ Covered by the differential suite:
 | `pkg-demo` | package spec/body, package state, qualified names, package subprograms |
 | `pkg-use` | `use Pkg;` unqualified visibility |
 | `pkg-multi` | two dependent packages, body completion through a forward declaration |
+| `pkg-var` | assignment to a package-qualified variable |
+| `pkg-contextuse` | `with`/`use` context clauses on a package body |
+| `pkg-nesteduse` | `use` inside a `declare` block |
+| `regressions/*` | case ranges, based literals, bare return, record `others`, aggregate arguments, empty strings, enum subtypes, Boolean/Character ranges, exponent precedence |
+| `errors/*` | constant components, character/float subtype violations, string length changes, `raise`, undeclared names must fail |
 
 ## Not yet verified
 
 Tasking, generics, access types, exceptions, child units, and the full
 predefined library are not implemented. See `docs/compiler.md`.
+
+ACATS is the long-term conformance target. It is not vendored; see
+`tests/acats/README.md` and `tools/run-acats.sh` for the intended workflow.

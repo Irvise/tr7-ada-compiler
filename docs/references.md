@@ -21,6 +21,13 @@ repository keeps notes here so the rationale is available later.
 - Ada 2022 `declare` expressions are used to compile Scheme `begin` sequences
   into a single Ada expression.
 
+## ACATS
+
+- Ada Conformity Assessment Test Suite:
+  <https://www.adaic.org/ada-resources/acats/>
+- The suite is not vendored here; `tests/acats/README.md` documents the
+  intended partial-run workflow.
+
 ## TR7
 
 - Source: <https://gitlab.com/jobol/tr7>

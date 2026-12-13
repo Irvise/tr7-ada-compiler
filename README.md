@@ -62,7 +62,8 @@ Hello, Ada 2022 from Scheme!
 | `src/ada.scm`      | Driver / CLI (pure Scheme)                     |
 | `src/tr7-ada/`     | Compiler modules: util, lexer, parser, interpreter |
 | `examples/`        | Ada source examples                           |
-| `tests/`           | Differential tests (`cases/`, `packages/`)    |
+| `tests/`           | Differential tests (`cases/`, `regressions/`, `packages/`, `errors/`) |
+| `tests/acats/`     | ACATS workflow notes                          |
 | `tools/tr7-ada`    | Shell launcher for `tr7i -1 src/ada.scm`      |
 | `docs/`            | Architecture, supported subset, findings      |
 
@@ -83,6 +84,7 @@ Hello, Ada 2022 from Scheme!
 - [x] Package specs/bodies and multi-file compilation
 - [ ] Generics, tasking, access types, exceptions, separate-library compilation
 - [ ] Static type checker pass before execution
+- [ ] Run and triage ACATS by category (see `tests/acats/README.md`)
 - [ ] Constant folding and an internal "compiled" instruction form
 - [ ] Better diagnostics with source spans
 

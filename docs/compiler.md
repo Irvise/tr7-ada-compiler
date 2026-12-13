@@ -11,13 +11,17 @@ silently doing something different.
 ## Compilation units
 
 - A library-level `procedure` or `function` body is the main unit.
-- Context clauses `with` and `use` are accepted (currently informational).
+- Context clauses `with` and `use` are accepted. `use` imports names into
+  the current scope; `with` is currently informational because qualified
+  names are always visible.
+- Context clauses on package specs and bodies are applied, as are `use`
+  clauses in nested declarative parts.
 - Nested subprograms are supported, including forward declarations.
 - Package specs and bodies are supported. Pass all source files to the
   compiler; specs are elaborated before bodies, then the main subprogram runs.
   Members are reachable through qualified names (`Pkg.Item`).
-- All passed files share one compilation environment. Multiple main units are
-  not supported.
+- All passed files share one compilation environment. Multiple main units
+  are rejected.
 - `use Pkg;` imports package members into the current scope; qualified names
   always work.
 
@@ -35,7 +39,9 @@ silently doing something different.
   - `type Vec is array (Positive range 1 .. 5) of Integer;`
   - anonymous `array (...)` types in object declarations.
 - Record types and record components.
-- Derived scalar/enumeration/array/record types via `type T is new Base;`.
+- Derived scalar, enumeration, array and record types via
+  `type T is new Base;`. Derived enumerations accept their parent's literals
+  and support explicit conversion back to the parent.
 - Subprogram parameters with `in`, `out`, `in out`, and defaults.
 - `pragma` is skipped.
 
@@ -49,7 +55,7 @@ silently doing something different.
 - `for ... in [reverse] L .. R loop`, including enumeration types and
   `T'Range` (`for C in Color loop`).
 - `while ... loop`, plain `loop`, and `exit [when ...]`.
-- `return` with or without a value.
+- `return` with or without a value (bare `return;` in procedures).
 - `null;`.
 - `declare ... begin ... end;` blocks.
 - `raise` is parsed but raises an explicit "exceptions are not implemented"
@@ -66,6 +72,8 @@ silently doing something different.
 - String/character concatenation with `&`.
 - Conditional expressions `(if Cond then A else B)`.
 - Array and record aggregates, including named components and `others`.
+  Aggregates are accepted as subprogram actual parameters, object
+  initialisers and function results.
 - Ranges `L .. R` in loops, slices, and case choices.
 - Attributes:
   - `'Image`, `'Length`, `'First`, `'Last`, `'Range`
@@ -85,9 +93,11 @@ silently doing something different.
 ## Semantics
 
 - Identifiers are case-insensitive and normalised to lower case.
-- Objects are mutable locations. Record components and array elements are
-  assignable locations, including as `in out` arguments.
-- Assignment and parameter passing check the declared type and subtype range.
+- Objects are mutable locations. Record components, array elements and string
+  elements are assignable locations, including as `in out` arguments.
+  Components and elements of a `constant` are immutable.
+- Assignment and parameter passing check the declared type and subtype range,
+  including integer, float, character and enumeration subtypes.
 - Parameters of mode `in` are copied for scalars; arrays/records use value
   semantics through the interpreter's copy helper.
 - `out`/`in out` parameters alias the caller's location, so array elements can
@@ -107,7 +117,13 @@ silently doing something different.
   checks happen on assignment; intermediate modular arithmetic does not wrap
   automatically yet.
 - `Integer'Image` includes the leading space for non-negative values, matching
-  GNAT.
+  GNAT. `Character'Image` uses Ada names for control characters (`NUL`, `HT`,
+  `DEL`, `RESERVED_128`, ...).
+- A `String` object initialised from a literal is constrained to that
+  literal's length; later whole-string assignments must keep the same length.
+  Uninitialised `String` objects and `String` parameters remain unconstrained.
+- The main subprogram may not have parameters, and exactly one main unit must
+  be present.
 
 ## Not implemented
 
@@ -122,11 +138,14 @@ silently doing something different.
 - Access types, allocators, controlled types.
 - Tagged types, interfaces, class-wide programming.
 - Exceptions, `raise`, `begin ... exception ... end`.
-- Full Ada 2022 expression syntax (conditional expressions, quantified
-  expressions, delta aggregates, target names `@`).
+- Quantified expressions, delta aggregates, target names `@` and other newer
+  Ada 2022 expression forms. Conditional expressions are supported.
 - Wide/wide-wide characters and strings; source is treated as byte strings.
-- Named array aggregate choices such as `(2 => X, others => Y)`; record named
-  aggregates and positional aggregates are supported.
+  Character images above 127 follow TR7's UTF-8 output rather than GNAT's
+  Latin-1 byte output.
+- Named array aggregate choices such as `(2 => X, others => Y)`; positional
+  and `others` array aggregates, and named/positional/`others` record
+  aggregates are supported.
 - `Ada.Text_IO` input, files, and the full runtime library.
 
 These are tracked in the roadmap. The guiding rule is that an unsupported
