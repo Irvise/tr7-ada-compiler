@@ -90,8 +90,8 @@ silently doing something different.
 - Attributes:
   - `'Image`, `'Length`, `'First`, `'Last`, `'Range`
   - `'Pos`, `'Val`, `'Succ`, `'Pred`, `'Base`
-  - `'Size`, `'Alignment`, `'Component_Size`, `'Address` (approximate
-    implementation values)
+  - `'Size`, `'Alignment`, `'Component_Size`, `'Address`,
+    `'Position`, `'First_Bit`, `'Last_Bit` (approximate values)
   - `'Digits`, `'Machine_Emax`, `'Machine_Emin`, `'Machine_Mantissa`,
     `'Machine_Overflows`, `'Machine_Radix`, `'Machine_Rounds`
 - Predefined exceptions: `Constraint_Error`, `Program_Error`,
