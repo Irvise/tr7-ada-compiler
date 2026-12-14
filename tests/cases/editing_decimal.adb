@@ -13,4 +13,25 @@ begin
    Put_Line (Boolean'Image (Output.Valid (123.45, P)));
    Put_Line (Boolean'Image (Output.Valid (1234.0, Q)));
    Put_Line (Boolean'Image (Output.Valid (51234.0, Q)));
+   Put_Line ("[" & Output.Image (12.34, P) & "]");
+   Put_Line ("[" & Output.Image (1.0, Q) & "]");
+
+   declare
+      S : String (1 .. 5);
+   begin
+      Output.Put (S, 1.0, Q);
+      Put_Line ("[" & S & "]");
+   end;
+
+   begin
+      declare
+         S : String (1 .. 3);
+      begin
+         Output.Put (S, 1.0, Q);
+         Put_Line ("unexpected");
+      end;
+   exception
+      when Layout_Error =>
+         Put_Line ("layout error");
+   end;
 end Editing_Decimal;

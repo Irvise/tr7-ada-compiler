@@ -563,12 +563,18 @@
   (if (accept-value! ")")
       '()
       (let loop ((acc '()))
-        (let ((spec (parse-type-spec)))
+        (let ((actual
+               (if (and (peek-ident?)
+                        (token-is-value? (peek-token-n 1) "=>"))
+                   (let ((name (expect-ident!)))
+                     (expect-value! "=>")
+                     (list 'generic-actual name (parse-expression)))
+                   (parse-type-spec))))
           (if (accept-value! ",")
-              (loop (cons spec acc))
+              (loop (cons actual acc))
               (begin
                 (expect-value! ")")
-                (reverse (cons spec acc))))))))
+                (reverse (cons actual acc))))))))
 
 (define (paren-has-colon?)
   (let loop ((i 1) (depth 0))
@@ -1237,10 +1243,23 @@
       ((peek-keyword? 'use)
        (advance-token!)
        (let ((type-only (accept-keyword! 'type)))
-         (let ((n (parse-selected-name)))
-           (expect-value! ";")
-           (loop (cons (list (if type-only 'use-type-clause 'use-clause) n)
-                       acc)))))
+         (let loop-names ((names '()))
+           (let ((n (parse-selected-name)))
+             (if (accept-value! ",")
+                 (loop-names (cons n names))
+                 (begin
+                   (expect-value! ";")
+                   (if (= (length names) 0)
+                       (loop (cons (list (if type-only 'use-type-clause 'use-clause)
+                                         n)
+                                   acc))
+                       (loop (append
+                              (map (lambda (name)
+                                     (list (if type-only 'use-type-clause
+                                               'use-clause)
+                                           name))
+                                   (reverse (cons n names)))
+                              acc)))))))))
       ((peek-keyword? 'with)
        ;; Context clauses can appear inside a declarative part in nested
        ;; compilation units; accept and ignore them.
@@ -1497,9 +1516,17 @@
                                acc)))))))
       ((peek-keyword? 'use)
        (advance-token!)
-       (let ((name (parse-selected-name)))
-         (expect-value! ";")
-         (loop (cons (list 'use-clause name) acc))))
+       (let loop-names ((names '()))
+         (let ((name (parse-selected-name)))
+           (if (accept-value! ",")
+               (loop-names (cons name names))
+               (begin
+                 (expect-value! ";")
+                 (if (= (length names) 0)
+                     (loop (cons (list 'use-clause name) acc))
+                     (loop (cons (list 'use-clause
+                                       (reverse (cons name names)))
+                                 acc))))))))
       ((peek-keyword? 'pragma) (skip-pragma!) (loop acc))
       (else (reverse acc)))))
 

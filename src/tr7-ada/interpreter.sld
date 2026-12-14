@@ -1349,6 +1349,10 @@
      '(constraint_error program_error storage_error tasking_error
        status_error mode_error name_error use_error device_error end_error
        data_error layout_error))
+    (set! *layout-error* (predefined-exception 'layout_error))
+    (define-object! 'ada.text_io.layout_error
+                    (make-cell #f #f (predefined-exception 'layout_error))
+                    env)
     env))
 
 ;; ---------------------------------------------------------------------------
@@ -1385,6 +1389,7 @@
 (define *string-lower-bounds* '())
 (define *translation-error* #f)
 (define *picture-error* #f)
+(define *layout-error* #f)
 
 (define (editing-uppercase-string string)
   (list->string
@@ -1929,6 +1934,10 @@
                                (make-enum-value trim-end-type 1))
                     (list strings-frame))
     (define-object! 'both
+                    (make-cell trim-end-type #f
+                               (make-enum-value trim-end-type 2))
+                    (list strings-frame))
+    (define-object! 'error
                     (make-cell trim-end-type #f
                                (make-enum-value trim-end-type 2))
                     (list strings-frame))
@@ -6193,7 +6202,16 @@
                                  (char=? (string-ref text i) #\V)) i)
                             (else (loop (+ i 1))))))
              (prefix (if radix (substring text 0 radix) text))
-             (capacity
+             (sign-run
+              (let loop ((i 0) (acc '()))
+                (if (and (< i (string-length prefix))
+                         (memv (string-ref prefix i)
+                               '(#\+ #\- #\_ #\B #\0 #\/)))
+                    (loop (+ i 1)
+                          (if (memv (string-ref prefix i) '(#\+ #\-))
+                              (cons i acc) acc))
+                    (reverse acc))))
+             (digit-capacity
               (let loop ((i 0) (n 0))
                 (if (>= i (string-length prefix))
                     n
@@ -6201,6 +6219,10 @@
                           (if (memv (string-ref prefix i)
                                     '(#\9 #\Z #\* #\# #\$))
                               (+ n 1) n)))))
+             (capacity
+              (+ digit-capacity
+                 (if (> (length sign-run) 1)
+                     (length sign-run) 0)))
              (capacity (if (string-index-char prefix #\$ 0 0)
                            (max 0 (- capacity 1))
                            capacity))
@@ -6217,13 +6239,321 @@
              (or (= capacity 0)
                  (<= digits capacity))))))
 
-(define (install-decimal-output-instance! name num-type frame)
+(define (decimal-round-split value fraction-digits)
+  (let* ((factor (expt 10 fraction-digits))
+         (scaled (exact (floor (+ (* (abs value) factor) 0.5))))
+         (integer-part (quotient scaled factor))
+         (fraction-part (remainder scaled factor))
+         (integer-text (number->string integer-part))
+         (fraction-text (number->string fraction-part))
+         (fraction-text
+          (if (< (string-length fraction-text) fraction-digits)
+              (string-append
+               (make-string (- fraction-digits
+                               (string-length fraction-text))
+                            #\0)
+               fraction-text)
+              fraction-text)))
+    (list integer-text fraction-text)))
+
+(define (decimal-image-string item picture currency fill separator radix-mark)
+  (let* ((chars (list->vector
+                 (string->list
+                  (editing-uppercase-string (picture-value-string picture)))))
+         (original (list->vector (vector->list chars)))
+         (n (vector-length chars))
+         (bracket (and (>= n 2)
+                       (char=? (vector-ref chars 0) #\<)
+                       (char=? (vector-ref chars (- n 1)) #\>)))
+         (negative (< item 0))
+         (radix-position
+          (let loop ((i 0))
+            (cond ((>= i n) n)
+                  ((or (char=? (vector-ref chars i) #\.)
+                       (char=? (vector-ref chars i) #\V)) i)
+                  (else (loop (+ i 1))))))
+         (fraction-positions
+          (let loop ((i (+ radix-position 1)) (acc '()))
+            (if (>= i n) (reverse acc)
+                (loop (+ i 1)
+                      (if (memv (vector-ref chars i) '(#\9 #\Z #\* #\# #\$))
+                          (cons i acc) acc)))))
+         (fraction-digits (length fraction-positions))
+         (parts (decimal-round-split item fraction-digits))
+         (integer-digits (car parts))
+         (fraction-digits-text (cadr parts))
+         (start (if bracket 1 0))
+         (sign-positions
+          (let loop ((i start) (acc '()))
+            (if (and (< i n)
+                     (memv (vector-ref chars i)
+                           '(#\+ #\- #\_ #\B #\0 #\/)))
+                (loop (+ i 1)
+                      (if (memv (vector-ref chars i) '(#\+ #\-))
+                          (cons i acc) acc))
+                (reverse acc))))
+         (floating-sign (> (length sign-positions) 1))
+         ;; fixed leading sign
+         (fixed-sign
+          (and (not floating-sign) (pair? sign-positions)
+               (car sign-positions))))
+    (when fixed-sign
+      (let ((c (vector-ref chars fixed-sign)))
+        (vector-set! chars fixed-sign
+                     (if negative
+                         (if (char=? c #\+) #\+ #\-)
+                         (if (char=? c #\+) #\+ #\space)))))
+    ;; trailing sign
+    (let ((trailing
+           (and (not bracket)
+                (> n 0)
+                (memv (vector-ref chars (- n 1)) '(#\+ #\-))
+                (or (not fixed-sign)
+                    (< fixed-sign (- n 1))))))
+      (when trailing
+        (vector-set! chars (- n 1)
+                     (if negative
+                         (if (char=? (vector-ref chars (- n 1)) #\+)
+                             #\- #\-)
+                         (if (char=? (vector-ref chars (- n 1)) #\+)
+                             #\+ #\space)))))
+    (let* ((sign-group-end
+            (let loop ((i start))
+              (if (and (< i n)
+                       (memv (vector-ref chars i)
+                             '(#\+ #\- #\_ #\B #\0 #\/)))
+                  (loop (+ i 1)) i)))
+           (integer-positions
+            (append
+             (if floating-sign
+                 (let loop ((i start) (acc '()))
+                   (if (>= i sign-group-end)
+                       (reverse acc)
+                       (loop (+ i 1)
+                             (if (memv (vector-ref chars i)
+                                       '(#\_ #\B #\0 #\/))
+                                 acc (cons i acc)))))
+                 '())
+             (let loop ((i (if floating-sign start sign-group-end))
+                        (acc '()))
+               (if (>= i radix-position)
+                   (reverse acc)
+                   (loop (+ i 1)
+                         (if (memv (vector-ref chars i)
+                                   '(#\9 #\Z #\* #\# #\$))
+                             (cons i acc) acc))))))
+           (has-nine
+            (let loop ((i 0))
+              (and (< i radix-position)
+                   (or (char=? (vector-ref chars i) #\9)
+                       (loop (+ i 1))))))
+           (suppress-integer-zero
+            (and (not has-nine) (string=? integer-digits "0")))
+           (integer-text (if suppress-integer-zero "" integer-digits))
+           (filled (make-vector n #f))
+           (integer-index (- (length integer-positions) 1))
+           (digit-index (- (string-length integer-text) 1)))
+      ;; fill integer digits from right to left
+      (let loop ()
+        (when (and (>= digit-index 0) (>= integer-index 0))
+          (vector-set! filled (list-ref integer-positions integer-index) #t)
+          (vector-set! chars (list-ref integer-positions integer-index)
+                       (string-ref integer-text digit-index))
+          (set! digit-index (- digit-index 1))
+          (set! integer-index (- integer-index 1))
+          (loop)))
+      ;; fill fraction digits left to right
+      (let loop ((positions fraction-positions) (i 0))
+        (when (and (pair? positions)
+                   (< i (string-length fraction-digits-text)))
+          (vector-set! filled (car positions) #t)
+          (vector-set! chars (car positions)
+                       (string-ref fraction-digits-text i))
+          (loop (cdr positions) (+ i 1))))
+      (let* ((first-digit
+              (let loop ((i start))
+                (cond ((>= i n) #f)
+                      ((vector-ref filled i) i)
+                      (else (loop (+ i 1))))))
+             (currency-positions
+              (let loop ((i start) (acc '()))
+                (if (>= i radix-position)
+                    (reverse acc)
+                    (loop (+ i 1)
+                          (if (memv (vector-ref original i) '(#\# #\$))
+                              (cons i acc) acc)))))
+             (currency-start (and (pair? currency-positions)
+                                  (apply min currency-positions)))
+             (currency-end (and (pair? currency-positions)
+                                (apply max currency-positions)))
+             (currency-field
+              (and currency-start
+                   (let loop ((i currency-start) (acc '()))
+                     (if (> i currency-end) (reverse acc)
+                         (loop (+ i 1)
+                               (if (memv (vector-ref original i)
+                                         '(#\9 #\Z #\*))
+                                   acc (cons i acc)))))))
+             (blank-zero
+              (and (= (abs item) 0) (not has-nine))))
+        (if blank-zero
+            (make-string n #\space)
+            (let ((out (make-vector n #\space)))
+              ;; initial rendering
+              (let loop ((i 0))
+                (when (< i n)
+                  (let ((c (vector-ref chars i)))
+                    (cond
+                      ((and bracket (or (= i 0) (= i (- n 1))))
+                       (vector-set! out i
+                                    (cond ((= i 0)
+                                           (if negative #\( #\space))
+                                          (else
+                                           (if negative #\) #\space)))))
+                      ((vector-ref filled i)
+                       (vector-set! out i c))
+                      ((char=? c #\9) (vector-set! out i #\0))
+                      ((char=? c #\Z) (vector-set! out i #\space))
+                      ((char=? c #\*) (vector-set! out i fill))
+                      ((char=? c #\B) (vector-set! out i #\space))
+                      ((memv c '(#\_ #\/))
+                       (let ((left (let loop ((j start))
+                                     (and (< j i)
+                                          (or (vector-ref filled j)
+                                              (loop (+ j 1))))))
+                             (right (let loop ((j (+ i 1)))
+                                      (and (< j radix-position)
+                                           (or (vector-ref filled j)
+                                               (loop (+ j 1)))))))
+                         (vector-set! out i
+                                      (cond ((and left right) separator)
+                                            ((and first-digit
+                                                  (< i first-digit)
+                                                  (let loop ((j start))
+                                                    (and (< j i)
+                                                         (or (char=?
+                                                              (vector-ref chars j)
+                                                              #\*)
+                                                             (loop (+ j 1))))))
+                                             fill)
+                                            (else #\space)))))
+                      ((memv c '(#\# #\$))
+                       (vector-set! out i #\space))
+                      ((or (char=? c #\.) (char=? c #\V))
+                       (vector-set! out i radix-mark))
+                      (else (vector-set! out i c))))
+                  (loop (+ i 1))))
+              ;; floating sign
+              (when floating-sign
+                (for-each (lambda (i)
+                            (unless (vector-ref filled i)
+                              (vector-set! out i #\space)))
+                          sign-positions)
+                (when (and negative first-digit)
+                  (vector-set! out (- first-digit 1) #\-)))
+              ;; currency insertion
+              (when (and currency-field first-digit)
+                (let ((candidates
+                       (let loop ((cs currency-field) (acc '()))
+                         (cond ((null? cs) (reverse acc))
+                               ((and (< (car cs) first-digit)
+                                     (not (vector-ref filled (car cs))))
+                                (loop (cdr cs) (cons (car cs) acc)))
+                               (else (loop (cdr cs) acc))))))
+                  (when (pair? candidates)
+                    (let* ((end (apply max candidates))
+                           (st (- end (- (string-length currency) 1))))
+                      (for-each
+                       (lambda (i)
+                         (unless (vector-ref filled i)
+                           (let ((left (let loop ((j start))
+                                         (and (< j i)
+                                              (or (vector-ref filled j)
+                                                  (loop (+ j 1))))))
+                                 (right (let loop ((j (+ i 1)))
+                                          (and (< j radix-position)
+                                               (or (vector-ref filled j)
+                                                   (loop (+ j 1)))))))
+                             (unless (and (memv (vector-ref original i)
+                                                '(#\_ #\/))
+                                          left right)
+                               (vector-set! out i #\space)))))
+                       currency-field)
+                      (let loop ((k 0))
+                        (when (< k (string-length currency))
+                          (let ((pos (+ st k)))
+                            (when (and (>= pos start)
+                                       (not (vector-ref filled pos)))
+                              (vector-set! out pos (string-ref currency k))))
+                          (loop (+ k 1))))))))
+              ;; all digits suppressed but currency field exists
+              (when (and currency-field (not first-digit))
+                (let* ((end (apply max currency-field))
+                       (st (- end (- (string-length currency) 1))))
+                  (for-each
+                   (lambda (i)
+                     (unless (vector-ref filled i)
+                       (vector-set! out i #\space)))
+                   currency-field)
+                  (let loop ((k 0))
+                    (when (< k (string-length currency))
+                      (let ((pos (+ st k)))
+                        (when (and (>= pos start)
+                                   (not (vector-ref filled pos)))
+                          (vector-set! out pos (string-ref currency k))))
+                      (loop (+ k 1))))))
+              (list->string
+               (let loop ((i 0) (acc '()))
+                 (if (>= i n)
+                     (reverse acc)
+                     (let ((c (vector-ref out i)))
+                       (loop (+ i 1)
+                             (if (char=? c #\V) acc (cons c acc)))))))))))))
+
+(define (decimal-output-actual-named? actual name)
+  (and (pair? actual) (eq? (car actual) 'generic-actual)
+       (eq? (cadr actual) name)))
+
+(define (decimal-output-num-actual actuals)
+  (let loop ((as actuals))
+    (cond ((null? as) #f)
+          ((decimal-output-actual-named? (car as) 'num) (car as))
+          ((eq? (car (car as)) 'generic-actual) (loop (cdr as)))
+          (else (car as)))))
+
+(define (resolve-decimal-num-type actual env)
+  (cond
+    ((not actual)
+     (ada-internal-error "Decimal_Output needs a numeric type actual"))
+    ((eq? (car actual) 'generic-actual)
+     (let* ((expr (caddr actual))
+            (name (cond ((and (pair? expr) (eq? (car expr) 'name))
+                         (cadr expr))
+                        ((and (pair? expr)
+                              (memq (car expr) '(name select)))
+                         (dotted-name expr))
+                        (else #f))))
+       (if name
+           (or (lookup-type name env)
+               (ada-internal-error "unknown decimal type actual"))
+           (ada-internal-error "invalid decimal type actual"))))
+    (else (resolve-type-spec actual env))))
+
+(define (decimal-output-option actuals name default env)
+  (let loop ((as actuals))
+    (cond ((null? as) default)
+          ((decimal-output-actual-named? (car as) name)
+           (eval-expr (caddr (car as)) env))
+          (else (loop (cdr as))))))
+
+(define (install-decimal-output-instance! name num-type frame default-currency default-fill default-separator default-radix)
   (define-proc!
    'length
    (builtin "decimal_output.length"
             (lambda (args)
               (let* ((pic (car args))
-                     (currency (if (>= (length args) 2) (cadr args) "$"))
+                     (currency (if (>= (length args) 2)
+                                   (cadr args) default-currency))
                      (text (picture-value-string pic))
                      (currency-adjust
                       (if (string-index-char text #\$ 0 0)
@@ -6241,8 +6571,69 @@
             (lambda (args)
               (let ((item (car args))
                     (pic (cadr args))
-                    (currency (if (>= (length args) 3) (caddr args) "$")))
+                    (currency (if (>= (length args) 3)
+                                   (caddr args) default-currency)))
                 (decimal-valid-picture-value? item pic currency))))
+   (list frame))
+  (define-proc!
+   'image
+   (builtin "decimal_output.image"
+            (lambda (args)
+              (let ((item (car args))
+                    (pic (cadr args))
+                    (currency (if (>= (length args) 3)
+                                   (caddr args) default-currency))
+                    (fill (if (>= (length args) 4)
+                              (cadddr args) default-fill))
+                    (separator (if (>= (length args) 5)
+                                   (car (cddddr args)) default-separator))
+                    (radix-mark (if (>= (length args) 6)
+                                    (cadr (cddddr args)) default-radix)))
+                (if (not (decimal-valid-picture-value?
+                          item pic currency))
+                    (raise (list 'ada-exception *layout-error*
+                                 "edited output does not fit")))
+                (decimal-image-string item pic currency fill separator
+                                      radix-mark))))
+   (list frame))
+  (define-proc!
+   'put
+   (builtin "decimal_output.put"
+            (lambda (args)
+              (let* ((target (and (pair? args) (string? (car args)) (car args)))
+                     (rest (if target (cdr args) args))
+                     (item (car rest))
+                     (pic (cadr rest))
+                     (currency (if (>= (length rest) 3)
+                                   (caddr rest) default-currency))
+                     (fill (if (>= (length rest) 4)
+                               (cadddr rest) default-fill))
+                     (separator (if (>= (length rest) 5)
+                                    (car (cddddr rest)) default-separator))
+                     (radix-mark (if (>= (length rest) 6)
+                                     (cadr (cddddr rest)) default-radix))
+                     (result (decimal-image-string item pic currency fill
+                                                   separator radix-mark)))
+                (if target
+                    (begin
+                      (if (> (string-length result) (string-length target))
+                          (raise (list 'ada-exception *layout-error*
+                                       "edited output does not fit")))
+                      (let ((start (- (string-length target)
+                                      (string-length result))))
+                        (let loop ((i 0))
+                          (when (< i (string-length target))
+                            (string-set! target i #\space)
+                            (loop (+ i 1))))
+                        (let loop ((i 0))
+                          (when (< i (string-length result))
+                            (string-set! target (+ start i)
+                                         (string-ref result i))
+                            (loop (+ i 1)))))
+                      #f)
+                    (begin
+                      (display result)
+                      #f)))))
    (list frame))
   frame)
 
@@ -6871,8 +7262,19 @@
                (eq? target 'ada.text_io.editing.decimal_output)
                (eq? target 'decimal_output))
            (let* ((frame (make-frame))
-                  (num-type (resolve-type-spec (car actual-specs) env)))
-             (install-decimal-output-instance! name num-type frame)
+                  (num-type
+                   (resolve-decimal-num-type
+                    (decimal-output-num-actual actual-specs) env))
+                  (currency (decimal-output-option
+                             actual-specs 'default_currency "$" env))
+                  (fill (decimal-output-option
+                         actual-specs 'default_fill #\* env))
+                  (separator (decimal-output-option
+                              actual-specs 'default_separator #\, env))
+                  (radix (decimal-output-option
+                          actual-specs 'default_radix_mark #\. env)))
+             (install-decimal-output-instance! name num-type frame
+                                               currency fill separator radix)
              (register-package-frame! name frame)
              (mirror-package! name frame env))
      (let* ((template (or (find-generic-package-template target)
@@ -6968,7 +7370,8 @@
                  (ada-internal-error
                   "invalid control signal in package body")))))))
     ((use-clause)
-     (import-package! (cadr decl) (car env) env))
+     (for-each (lambda (name) (import-package! name (car env) env))
+               (cdr decl)))
     ((use-type-clause) (if #f #f))
     ((with-clause) (if #f #f))
     (else (ada-internal-error "unknown declaration"))))
@@ -6993,6 +7396,7 @@
 (define (dispatch-exception condition handlers env
                               saved-return-type saved-stack)
   (let ((exception (cadr condition)))
+
     (let loop ((rest handlers))
       (if (null? rest)
           (raise condition)
