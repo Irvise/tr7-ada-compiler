@@ -49,7 +49,7 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## ACATS
 
-Sixty-seven tests pass today (see `tests/acats/passing.txt`). Many tests still
+Sixty-eight tests pass today (see `tests/acats/passing.txt`). Many tests still
 fail at unsupported declarations such as fixed-point subtype syntax, nested
 packages, advanced tasking and controlled types. The harness is
 honest about this: `make acats` runs only the currently passing list.
