@@ -71,7 +71,7 @@ Hello, Ada 2022 from Scheme!
 | `src/ada.scm`      | CLI dispatcher (pure Scheme)                  |
 | `src/ada-run.scm`  | Full driver with semantic interpreter          |
 | `src/ada-syntax.scm` | Front-end-only driver (`--check`/`--ast`/`--tokens`) |
-| `src/tr7-ada/`     | Compiler modules: util, lexer, parser modules, state, values, env, interpreter |
+| `src/tr7-ada/`     | Compiler modules: util, lexer, parser modules, state, values, types, env, interpreter |
 | `examples/`        | Ada source examples                           |
 | `tests/`           | Differential tests (`cases/`, `regressions/`, `packages/`, `errors/`) |
 | `tests/acats/`     | ACATS harness support and workflow notes      |

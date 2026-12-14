@@ -25,10 +25,12 @@ The pipeline lives in standard Scheme libraries under `src/tr7-ada/`:
 - `parser-unit.sld` -- declarations, statements and compilation units
 - `parser.sld` -- public parser facade
 - `state.sld` -- mutable per-run runtime state shared by interpreter modules
-- `values.sld` -- locations, shared type/value helpers, procedure/builtin
-  descriptors and overload-set representation
-- `env.sld` -- frames, namespaces, lookup, visibility helpers, package aliases
-  and definition helpers
+- `values.sld` -- core predicates, exception helpers, locations,
+  procedure/builtin descriptors, overload sets and type-name accessors
+- `types.sld` -- type and value descriptors, constructors/accessors, enum/
+  array/access/record helpers and discrete-position utilities
+- `env.sld` -- frames, namespaces, lookup, visibility helpers, package frames/
+  aliases/mirroring, `use` import logic and definition helpers
 - `interpreter.sld` -- semantic packages, evaluator and execution (remaining
   systems are being split into predefined-package and evaluator modules)
 

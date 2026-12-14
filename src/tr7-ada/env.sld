@@ -26,7 +26,17 @@
     define-proc!
     global-lookup-object
     global-lookup-proc
-    global-lookup-type)
+    global-lookup-type
+    find-package-frame
+    register-package-frame!
+    remove-qualified-bindings!
+    mirror-package!
+    package-parent-name
+    package-scope-env
+    visible-procedure-binding
+    import-visible-binding!
+    import-package!
+    apply-use-clauses!)
   (import (scheme base)
           (scheme char)
           (tr7-ada util)
@@ -263,5 +273,129 @@
 (define (global-lookup-object name env) (lookup-object name env))
 (define (global-lookup-proc name env) (lookup-proc name env))
 (define (global-lookup-type name env) (lookup-type name env))
+
+
+(define (find-package-frame name)
+  (let ((entry (assq name *package-frames*)))
+    (and entry (cdr entry))))
+
+(define (register-package-frame! name frame)
+  (set! *package-frames* (cons (cons name frame) *package-frames*)))
+
+(define (remove-qualified-bindings! frame prefix)
+  (let ((text (string-append (symbol->string prefix) ".")))
+    (let loop ((namespace 0))
+      (when (< namespace 3)
+        (frame-set-slot!
+         frame namespace
+         (let loop ((s (frame-slot frame namespace)) (acc '()))
+           (cond ((null? s) (reverse acc))
+                 ((and (symbol? (caar s))
+                       (string-prefix? text (symbol->string (caar s))))
+                  (loop (cdr s) acc))
+                 (else (loop (cdr s) (cons (car s) acc))))))
+        (loop (+ namespace 1))))))
+
+(define (mirror-package! package-name frame env)
+  (let loop ((namespace 0))
+    (when (< namespace 3)
+      (for-each
+       (lambda (entry)
+         (when (and (= namespace 1)
+                    (not (assq (cdr entry) *type-qualified-names*)))
+           (set! *type-qualified-names*
+                 (cons (cons (cdr entry)
+                             (symbol->string
+                              (symbol-append package-name "." (car entry))))
+                       *type-qualified-names*)))
+         (import-visible-binding!
+          (car env) namespace
+          (symbol-append package-name "." (car entry))
+          (cdr entry) frame))
+       (reverse (frame-slot frame namespace)))
+      (loop (+ namespace 1)))))
+
+(define (package-parent-name name)
+  (let ((text (symbol->string name)))
+    (let loop ((i (- (string-length text) 1)))
+      (cond ((< i 0) #f)
+            ((char=? (string-ref text i) #\.)
+             (string->symbol (substring text 0 i)))
+            (else (loop (- i 1)))))))
+
+(define (package-scope-env frame name env)
+  (let ((parent (package-parent-name name)))
+    (if parent
+        (let ((parent-frame (find-package-frame parent)))
+          (if parent-frame
+              (cons frame (cons parent-frame env))
+              (cons frame env)))
+        (cons frame env))))
+
+(define (visible-procedure-binding value)
+  (if (overload-set? value)
+      (let ((visible
+             (let loop ((ps (overload-set-procs value)) (acc '()))
+               (cond ((null? ps) (reverse acc))
+                     ((procedure-hidden? (car ps)) (loop (cdr ps) acc))
+                     (else (loop (cdr ps) (cons (car ps) acc)))))))
+        (cond ((null? visible) #f)
+              ((null? (cdr visible)) (car visible))
+              (else (make-overload-set visible))))
+      (and (not (procedure-hidden? value)) value)))
+
+(define (import-visible-binding! target-frame namespace name value source-frame
+                                 . combine-builtins)
+  (if (hidden-name? source-frame namespace name)
+      #f
+      (let ((visible (if (= namespace 2)
+                         (visible-procedure-binding value)
+                         value)))
+        (when visible
+          (if (and (pair? combine-builtins) (car combine-builtins)
+                   (= namespace 2)
+                   (builtin? visible))
+              (let ((entry (assq name (frame-slot target-frame namespace))))
+                (if (and entry
+                         (or (builtin? (cdr entry))
+                             (overload-set? (cdr entry))))
+                    (let* ((old (cdr entry))
+                           (procs (append
+                                   (if (overload-set? old)
+                                       (overload-set-procs old)
+                                       (list old))
+                                   (list visible))))
+                      (define-in-frame! target-frame namespace name
+                                        (make-overload-set procs)))
+                    (define-in-frame! target-frame namespace name visible)))
+              (define-in-frame! target-frame namespace name visible))))))
+
+(define (import-package! package-name target-frame env)
+  (let ((source-frame (find-package-frame package-name)))
+    (cond
+      ((not source-frame)
+       (if (not (or (string-prefix? "ada." (symbol->string package-name))
+                    (eq? package-name 'system)
+                    (eq? package-name 'ada)))
+           (ada-internal-error
+            (string-append "use of unknown package "
+                           (symbol->string package-name)))))
+      (else
+       (let loop ((namespace 0))
+         (when (< namespace 3)
+           (for-each
+            (lambda (entry)
+              (import-visible-binding! target-frame namespace
+                                      (car entry) (cdr entry)
+                                      source-frame #t))
+            (reverse (frame-slot source-frame namespace)))
+           (loop (+ namespace 1))))))))
+
+(define (apply-use-clauses! clauses target-frame env)
+  (for-each
+   (lambda (clause)
+     (when (eq? (car clause) 'use-clause)
+       (import-package! (cadr clause) target-frame env)))
+   clauses))
 
 ))

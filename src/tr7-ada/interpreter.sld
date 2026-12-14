@@ -23,6 +23,7 @@
           (tr7-ada util)
           (tr7-ada state)
           (tr7-ada values)
+          (tr7-ada types)
           (tr7-ada env)
           (tr7-ada parser))
   (begin
@@ -36,155 +37,12 @@
 (define (call-stack) *call-stack*)
 
 
-(define (predefined-exception name)
-  (let ((entry (assq name *predefined-exceptions*)))
-    (and entry (cdr entry))))
-
-(define (raise-constraint! message)
-  (raise (list 'ada-exception
-               (predefined-exception 'constraint_error)
-               message)))
-
-(define (raise-program-error! message)
-  (raise (list 'ada-exception
-               (predefined-exception 'program_error)
-               message)))
-
-(define (raise-argument-error! message)
-  (raise (list 'ada-exception
-               *argument-error*
-               message)))
-
-(define (make-exception-object name) (vector 'exception name))
-(define (exception-object? value)
-  (and (vector? value) (eq? (vector-ref value 0) 'exception)))
-(define (exception-object-name value) (vector-ref value 1))
-(define (ada-exception-condition? value)
-  (and (pair? value) (eq? (car value) 'ada-exception)))
-
 (define (trace-line label name depth)
   (display (make-string (* 2 depth) #\space))
   (display label)
   (display " ")
   (display name)
   (newline))
-
-(define min-integer -2147483648)
-(define max-integer 2147483647)
-
-(define (symbol-append . parts)
-  (string->symbol
-   (apply string-append
-          (map (lambda (p) (if (symbol? p) (symbol->string p) p)) parts))))
-
-(define (boolean-value? v) (or (eq? v #t) (eq? v #f)))
-
-(define (exact-integer-value? v)
-  (and (integer? v) (exact? v)))
-
-(define (flonum-value? v)
-  (and (real? v) (inexact? v)))
-
-(define (number-value? v) (or (exact-integer-value? v) (flonum-value? v)))
-
-(define (any pred list)
-  (cond ((null? list) #f)
-        ((pred (car list)) #t)
-        (else (any pred (cdr list)))))
-
-(define (iota n)
-  (let loop ((i (- n 1)) (acc '()))
-    (if (< i 0) acc (loop (- i 1) (cons i acc)))))
-
-;; ---------------------------------------------------------------------------
-;;; Type descriptors
-;; ---------------------------------------------------------------------------
-
-;; scalar:  (scalar name base low high)
-;; enum:    (enum name (literal ...))
-;; array:   (array name index-name low high element-type)
-;; record:  (record name ((field type) ...))
-;; string:  (string name low high)
-
-(define (scalar-type? t) (and (pair? t) (eq? (car t) 'scalar)))
-(define (enum-type? t) (and (pair? t) (eq? (car t) 'enum)))
-(define (array-type? t) (and (pair? t) (eq? (car t) 'array)))
-(define (record-type? t) (and (pair? t) (eq? (car t) 'record)))
-(define (string-type? t) (and (pair? t) (eq? (car t) 'string)))
-(define (access-type? t) (and (pair? t) (eq? (car t) 'access)))
-(define (access-type-designated t) (caddr t))
-
-(define (make-scalar-type name base low high)
-  (list 'scalar name base low high low high #f #f #f #f))
-(define (make-scalar-type-constrained name base low high base-low base-high)
-  (list 'scalar name base low high base-low base-high #f #f #f #f))
-(define (make-scalar-float-type name low high digits)
-  (list 'scalar name 'float low high low high digits digits #f #f))
-(define (make-scalar-float-type-base name low high digits base-digits
-                                     delta base-delta)
-  (list 'scalar name 'float low high low high digits base-digits
-        delta base-delta))
-(define (make-scalar-float-full name low high base-low base-high
-                                digits base-digits delta base-delta)
-  (list 'scalar name 'float low high base-low base-high
-        digits base-digits delta base-delta))
-(define (make-fixed-type name low high digits delta base-delta)
-  (list 'scalar name 'float low high low high digits digits delta base-delta))
-(define (make-enum-type name literals) (list 'enum name literals))
-(define (make-enum-subtype name literals low high base-name)
-  (list 'enum name literals low high base-name))
-(define (make-array-type name index-name low high elem)
-  (list 'array name index-name low high elem name
-        (list (list index-name low high))))
-(define (make-array-type-base name index-name low high elem base-name)
-  (list 'array name index-name low high elem base-name
-        (list (list index-name low high))))
-(define (make-array-type-dims name index-name low high elem base-name dims)
-  (list 'array name index-name low high elem base-name dims))
-(define (make-record-type name fields)
-  (list 'record name fields '() #f '()))
-(define (make-discriminated-record-type name fields discriminants variants)
-  (list 'record name fields discriminants variants '()))
-(define (make-specialized-record-type name fields constraints)
-  (list 'record name fields '() #f constraints))
-(define (make-record-full name fields discriminants variants constraints)
-  (list 'record name fields discriminants variants constraints))
-(define (make-private-type name) (list 'private name))
-(define (private-type? t) (and (pair? t) (eq? (car t) 'private)))
-(define (make-string-type name low high) (list 'string name low high))
-(define (make-access-type name designated) (list 'access name designated))
-(define (make-task-type name entries) (list 'task-type name entries))
-(define (task-type? t) (and (pair? t) (eq? (car t) 'task-type)))
-(define (task-type-entries t) (caddr t))
-(define (make-task-value type) (vector 'task type #f #f #f))
-(define (task-value? v) (and (vector? v) (eq? (vector-ref v 0) 'task)))
-(define (task-value-type v) (vector-ref v 1))
-(define (task-value-resume v) (vector-ref v 2))
-(define (task-value-done? v) (vector-ref v 3))
-(define (task-value-frame v) (vector-ref v 4))
-(define (task-value-set-resume! v k) (vector-set! v 2 k))
-(define (task-value-set-done! v flag) (vector-set! v 3 flag))
-(define (task-value-set-frame! v frame) (vector-set! v 4 frame))
-
-(define (make-protected-type name discriminants ops components env
-                            bindings template)
-  (list 'protected-type name discriminants ops components env
-        bindings template))
-(define (protected-type? t)
-  (and (pair? t) (eq? (car t) 'protected-type)))
-(define (protected-type-discriminants t) (caddr t))
-(define (protected-type-ops t) (cadddr t))
-(define (protected-type-components t) (car (cddddr t)))
-(define (protected-type-env t) (cadr (cddddr t)))
-(define (protected-type-bindings t) (caddr (cddddr t)))
-(define (protected-type-template t) (cadddr (cddddr t)))
-
-(define (make-protected-value type frame)
-  (vector 'protected-value type frame))
-(define (protected-value? v)
-  (and (vector? v) (eq? (vector-ref v 0) 'protected-value)))
-(define (protected-value-type v) (vector-ref v 1))
-(define (protected-value-frame v) (vector-ref v 2))
 
 ;; ---------------------------------------------------------------------------
 ;;; Random number generator values
@@ -1012,61 +870,6 @@
           ((eq? (car rest) item) (loop (cdr rest) acc))
           (else (loop (cdr rest) (cons (car rest) acc))))))
 
-(define (make-class-wide-type name base) (list 'class-wide name base))
-(define (class-wide-type? t) (and (pair? t) (eq? (car t) 'class-wide)))
-(define (class-wide-base t) (caddr t))
-
-(define (scalar-base t) (caddr t))
-(define (scalar-low t) (cadddr t))
-(define (scalar-high t) (car (cddddr t)))
-(define (scalar-base-low t)
-  (if (>= (length t) 7) (list-ref t 5) (scalar-low t)))
-(define (scalar-base-high t)
-  (if (>= (length t) 7) (list-ref t 6) (scalar-high t)))
-(define (scalar-digits t)
-  (if (>= (length t) 8) (list-ref t 7) #f))
-(define (scalar-base-digits t)
-  (if (>= (length t) 9) (list-ref t 8) (scalar-digits t)))
-(define (scalar-delta t)
-  (if (>= (length t) 10) (list-ref t 9) #f))
-(define (scalar-base-delta t)
-  (if (>= (length t) 11) (list-ref t 10) (scalar-delta t)))
-(define (enum-literals t) (caddr t))
-(define (enum-low t)
-  (if (>= (length t) 5) (list-ref t 3) 0))
-(define (enum-high t)
-  (if (>= (length t) 6) (list-ref t 4) (- (length (enum-literals t)) 1)))
-(define (enum-base-name t)
-  (if (>= (length t) 6) (list-ref t 5) (type-name t)))
-(define (array-low t) (cadddr t))
-(define (array-high t) (car (cddddr t)))
-(define (array-element-type t) (cadr (cddddr t)))
-(define (array-index-name t) (caddr t))
-(define (array-base-name t)
-  (if (>= (length t) 7) (list-ref t 6) (type-name t)))
-(define (array-type-dims t)
-  (if (and (>= (length t) 8) (list-ref t 7))
-      (list-ref t 7)
-      (list (list (array-index-name t) (array-low t) (array-high t)))))
-(define (array-type-rank t) (length (array-type-dims t)))
-(define (dims-length dims)
-  (let loop ((dims dims) (n 1))
-    (if (null? dims) n
-        (let ((lo (discrete-position (cadr (car dims))))
-              (hi (discrete-position (caddr (car dims)))))
-          (loop (cdr dims) (* n (max 0 (+ (- hi lo) 1))))))))
-(define (dims->type-dims name dims)
-  (map (lambda (d) (list name (cadr d) (caddr d))) dims))
-(define (record-fields t) (caddr t))
-(define (record-discriminants t)
-  (if (>= (length t) 4) (cadddr t) '()))
-(define (record-variants t)
-  (if (>= (length t) 5) (car (cddddr t)) #f))
-(define (record-constraints t)
-  (if (>= (length t) 6) (cadr (cddddr t)) '()))
-(define (discriminated-record-type? t)
-  (and (record-type? t) (pair? (record-discriminants t))))
-
 (define (extend-env env)
   (cons (make-frame) env))
 
@@ -1128,128 +931,6 @@
                      (record-variant-fields variants dname dvalue env)))
               '())))
     (append fixed variant-fields)))
-
-(define (string-low t) (caddr t))
-(define (string-high t) (cadddr t))
-
-(define (make-enum-value type index)
-  (vector 'enum type index))
-
-(define (enum-char-index type character)
-  (let loop ((literals (enum-literals type)) (index 0))
-    (cond ((null? literals) #f)
-          ((and (char? (car literals)) (char=? (car literals) character))
-           index)
-          (else (loop (cdr literals) (+ index 1))))))
-
-(define (enum-char-value type character)
-  (let ((index (enum-char-index type character)))
-    (if index
-        (make-enum-value type index)
-        (ada-internal-error
-         (string-append "character "
-                        (string character)
-                        " is not an enumeration literal of "
-                        (symbol->string (type-name type)))))))
-
-(define (enum-value? v)
-  (and (vector? v) (eq? (vector-ref v 0) 'enum)))
-(define (enum-value-type v) (vector-ref v 1))
-(define (enum-value-index v) (vector-ref v 2))
-
-(define (make-array-value type low high elems)
-  (make-array-value-dims type (list (list 'index low high)) elems))
-(define (make-array-value-dims type dims elems)
-  (vector 'array type
-          (cadr (car dims)) (caddr (car dims)) elems dims))
-(define (array-value-dims v)
-  (if (>= (vector-length v) 6)
-      (vector-ref v 5)
-      (list (list 'index (array-value-low v) (array-value-high v)))))
-(define (array-value-total v)
-  (vector-length (array-value-elems v)))
-
-(define (character-array-type? type)
-  (and (array-type? type)
-       (let ((elem (array-element-type type)))
-         (and (scalar-type? elem) (eq? (scalar-base elem) 'character)))))
-
-(define (string->character-array type text)
-  (let* ((dims (array-type-dims type))
-         (n (string-length text))
-         (usable-dims
-          (if (and (not (any (lambda (d)
-                               (or (not (cadr d)) (not (caddr d))))
-                             dims))
-                   (= (dims-length dims) n))
-              dims
-              (list (list (array-index-name type) 1 n))))
-         (elems (make-vector n)))
-    (let loop ((i 0))
-      (when (< i n)
-        (vector-set! elems i (string-ref text i))
-        (loop (+ i 1))))
-    (make-array-value-dims type usable-dims elems)))
-
-(define (coerce-value-to-type type value)
-  (cond
-    ((and (character-array-type? type) (string? value))
-     (string->character-array type value))
-    (else value)))
-(define (array-value? v)
-  (and (vector? v) (eq? (vector-ref v 0) 'array)))
-(define (array-value-type v) (vector-ref v 1))
-(define (array-value-low v) (vector-ref v 2))
-(define (array-value-high v) (vector-ref v 3))
-(define (array-value-elems v) (vector-ref v 4))
-
-(define (make-access-value type cell)
-  (vector 'access type cell))
-(define (access-value? v)
-  (and (vector? v) (eq? (vector-ref v 0) 'access)))
-(define (access-value-type v) (vector-ref v 1))
-(define (access-value-cell v) (vector-ref v 2))
-(define (null-access) (make-access-value #f #f))
-(define (null-access? v)
-  (and (access-value? v) (not (access-value-cell v))))
-(define (dereference-access value)
-  (if (null-access? value)
-      (raise-constraint! "dereference of null access")
-      (location-get (access-value-cell value))))
-(define (access-designated-type v)
-  (let ((type (access-value-type v)))
-    (and type (access-type-designated type))))
-
-(define (record-type-constrained? type)
-  (or (pair? (record-constraints type))
-      (and (memq (type-name type) *constrained-record-types*) #t)))
-
-(define (make-record-value type fields)
-  (vector 'record type fields (record-type-constrained? type) type))
-(define (make-record-value-with-constrained type fields constrained?)
-  (vector 'record type fields constrained? type))
-(define (record-value? v)
-  (and (vector? v) (eq? (vector-ref v 0) 'record)))
-(define (record-value-type v) (vector-ref v 1))
-(define (record-value-fields v) (vector-ref v 2))
-(define (record-value-constrained? v)
-  (and (>= (vector-length v) 4) (vector-ref v 3)))
-(define (record-value-set-constrained! v flag)
-  (if (>= (vector-length v) 4) (vector-set! v 3 flag)))
-(define (record-value-tag v)
-  (if (>= (vector-length v) 5) (vector-ref v 4) (record-value-type v)))
-(define (record-value-set-tag! v type)
-  (if (>= (vector-length v) 5) (vector-set! v 4 type)))
-(define (record-field-location record field)
-  (let ((entry (assq field (record-value-fields record))))
-    (if entry
-        (cdr entry)
-        (ada-internal-error (string-append "no record component "
-                                          (symbol->string field))))))
-
-;; ---------------------------------------------------------------------------
-;;; Type checking
-;; ---------------------------------------------------------------------------
 
 (define (within-int-range? n low high)
   (and (or (not low) (>= n low))
@@ -7012,13 +6693,6 @@
                                   (default-value (cadr field))))))
            (record-fields type))))
     (else (ada-internal-error (string-append "cannot default this type: " (display-to-string type))))))
-
-(define (discrete-position value)
-  (cond ((enum-value? value) (enum-value-index value))
-        ((exact-integer-value? value) value)
-        ((char? value) (char->integer value))
-        ((boolean? value) (if value 1 0))
-        (else value)))
 
 (define (dim-count d)
   (max 0 (+ (- (discrete-position (caddr d))
@@ -13095,63 +12769,6 @@
           (cons (cons name template) *generic-package-templates*))
     template))
 
-(define (find-package-frame name)
-  (let ((entry (assq name *package-frames*)))
-    (and entry (cdr entry))))
-
-(define (register-package-frame! name frame)
-  (set! *package-frames* (cons (cons name frame) *package-frames*)))
-
-(define (remove-qualified-bindings! frame prefix)
-  (let ((text (string-append (symbol->string prefix) ".")))
-    (let loop ((namespace 0))
-      (when (< namespace 3)
-        (frame-set-slot!
-         frame namespace
-         (let loop ((s (frame-slot frame namespace)) (acc '()))
-           (cond ((null? s) (reverse acc))
-                 ((and (symbol? (caar s))
-                       (string-prefix? text (symbol->string (caar s))))
-                  (loop (cdr s) acc))
-                 (else (loop (cdr s) (cons (car s) acc))))))
-        (loop (+ namespace 1))))))
-
-(define (mirror-package! package-name frame env)
-  (let loop ((namespace 0))
-    (when (< namespace 3)
-      (for-each
-       (lambda (entry)
-         (when (and (= namespace 1)
-                    (not (assq (cdr entry) *type-qualified-names*)))
-           (set! *type-qualified-names*
-                 (cons (cons (cdr entry)
-                             (symbol->string
-                              (symbol-append package-name "." (car entry))))
-                       *type-qualified-names*)))
-         (import-visible-binding!
-          (car env) namespace
-          (symbol-append package-name "." (car entry))
-          (cdr entry) frame))
-       (reverse (frame-slot frame namespace)))
-      (loop (+ namespace 1)))))
-
-(define (package-parent-name name)
-  (let ((text (symbol->string name)))
-    (let loop ((i (- (string-length text) 1)))
-      (cond ((< i 0) #f)
-            ((char=? (string-ref text i) #\.)
-             (string->symbol (substring text 0 i)))
-            (else (loop (- i 1)))))))
-
-(define (package-scope-env frame name env)
-  (let ((parent (package-parent-name name)))
-    (if parent
-        (let ((parent-frame (find-package-frame parent)))
-          (if parent-frame
-              (cons frame (cons parent-frame env))
-              (cons frame env)))
-        (cons frame env))))
-
 (define (run-package-spec! unit env)
   (let* ((name (cadr unit))
          (decls (caddr unit))
@@ -13182,72 +12799,6 @@
     (let ((signal (execute-body stmts penv)))
       (when (not (eq? signal 'normal))
         (ada-internal-error "invalid control signal in package body")))))
-
-(define (visible-procedure-binding value)
-  (if (overload-set? value)
-      (let ((visible
-             (let loop ((ps (overload-set-procs value)) (acc '()))
-               (cond ((null? ps) (reverse acc))
-                     ((procedure-hidden? (car ps)) (loop (cdr ps) acc))
-                     (else (loop (cdr ps) (cons (car ps) acc)))))))
-        (cond ((null? visible) #f)
-              ((null? (cdr visible)) (car visible))
-              (else (make-overload-set visible))))
-      (and (not (procedure-hidden? value)) value)))
-
-(define (import-visible-binding! target-frame namespace name value source-frame
-                                 . combine-builtins)
-  (if (hidden-name? source-frame namespace name)
-      #f
-      (let ((visible (if (= namespace 2)
-                         (visible-procedure-binding value)
-                         value)))
-        (when visible
-          (if (and (pair? combine-builtins) (car combine-builtins)
-                   (= namespace 2)
-                   (builtin? visible))
-              (let ((entry (assq name (frame-slot target-frame namespace))))
-                (if (and entry
-                         (or (builtin? (cdr entry))
-                             (overload-set? (cdr entry))))
-                    (let* ((old (cdr entry))
-                           (procs (append
-                                   (if (overload-set? old)
-                                       (overload-set-procs old)
-                                       (list old))
-                                   (list visible))))
-                      (define-in-frame! target-frame namespace name
-                                        (make-overload-set procs)))
-                    (define-in-frame! target-frame namespace name visible)))
-              (define-in-frame! target-frame namespace name visible))))))
-
-(define (import-package! package-name target-frame env)
-  (let ((source-frame (find-package-frame package-name)))
-    (cond
-      ((not source-frame)
-       (if (not (or (string-prefix? "ada." (symbol->string package-name))
-                    (eq? package-name 'system)
-                    (eq? package-name 'ada)))
-           (ada-internal-error
-            (string-append "use of unknown package "
-                           (symbol->string package-name)))))
-      (else
-       (let loop ((namespace 0))
-         (when (< namespace 3)
-           (for-each
-            (lambda (entry)
-              (import-visible-binding! target-frame namespace
-                                      (car entry) (cdr entry)
-                                      source-frame #t))
-            (reverse (frame-slot source-frame namespace)))
-           (loop (+ namespace 1))))))))
-
-(define (apply-use-clauses! clauses target-frame env)
-  (for-each
-   (lambda (clause)
-     (when (eq? (car clause) 'use-clause)
-       (import-package! (cadr clause) target-frame env)))
-   clauses))
 
 (define (activate-all-package-tasks!)
   (for-each (lambda (entry) (activate-tasks-in-frame! (cdr entry)))

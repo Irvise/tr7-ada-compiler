@@ -37,12 +37,82 @@
     same-builtin-data?
     register-builtin-bounded-max!
     builtin-bounded-max
-    same-procedure-binding?)
+    same-procedure-binding?
+    predefined-exception
+    raise-constraint!
+    raise-program-error!
+    raise-argument-error!
+    make-exception-object
+    exception-object?
+    exception-object-name
+    ada-exception-condition?
+    min-integer
+    max-integer
+    symbol-append
+    boolean-value?
+    exact-integer-value?
+    flonum-value?
+    number-value?
+    any
+    iota)
   (import (scheme base)
           (scheme char)
           (tr7-ada util)
           (tr7-ada state))
   (begin
+
+(define (predefined-exception name)
+  (let ((entry (assq name *predefined-exceptions*)))
+    (and entry (cdr entry))))
+
+(define (raise-constraint! message)
+  (raise (list 'ada-exception
+               (predefined-exception 'constraint_error)
+               message)))
+
+(define (raise-program-error! message)
+  (raise (list 'ada-exception
+               (predefined-exception 'program_error)
+               message)))
+
+(define (raise-argument-error! message)
+  (raise (list 'ada-exception
+               *argument-error*
+               message)))
+
+(define (make-exception-object name) (vector 'exception name))
+(define (exception-object? value)
+  (and (vector? value) (eq? (vector-ref value 0) 'exception)))
+(define (exception-object-name value) (vector-ref value 1))
+(define (ada-exception-condition? value)
+  (and (pair? value) (eq? (car value) 'ada-exception)))
+
+(define min-integer -2147483648)
+(define max-integer 2147483647)
+
+(define (symbol-append . parts)
+  (string->symbol
+   (apply string-append
+          (map (lambda (p) (if (symbol? p) (symbol->string p) p)) parts))))
+
+(define (boolean-value? v) (or (eq? v #t) (eq? v #f)))
+
+(define (exact-integer-value? v)
+  (and (integer? v) (exact? v)))
+
+(define (flonum-value? v)
+  (and (real? v) (inexact? v)))
+
+(define (number-value? v) (or (exact-integer-value? v) (flonum-value? v)))
+
+(define (any pred list)
+  (cond ((null? list) #f)
+        ((pred (car list)) #t)
+        (else (any pred (cdr list)))))
+
+(define (iota n)
+  (let loop ((i (- n 1)) (acc '()))
+    (if (< i 0) acc (loop (- i 1) (cons i acc)))))
 
 (define (make-location type mutable? getter setter)
   (vector 'loc type mutable? getter setter))
