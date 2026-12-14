@@ -19,10 +19,11 @@ authoritative feature matrix is `docs/compiler.md`.
   GNAT emits Latin-1 bytes for `Character'Image`. ASCII behaviour matches.
 - `'Address`, `'Size`, `'Alignment`, `'Position`, `'First_Bit` and
   `'Last_Bit` are approximations, not a real target layout.
-- Fixed-point conversion/assignment now quantizes to `Small` and enforces
-  `Delta`/decimal `Digits` bounds, but fixed-point arithmetic is still
-  evaluated through bounded floating values; exact typed multiplication and
-  division scaling is not implemented.
+- Fixed-point conversion/assignment and typed fixed-point arithmetic in
+  assignment/initialisation/parameter/return contexts now quantize to
+  `Small` and enforce `Delta`/decimal `Digits` bounds. Fixed-point
+  comparisons and context-free intermediate expressions still use ordinary
+  floating evaluation.
 
 ## Language / runtime
 

@@ -1237,7 +1237,8 @@
           (cond ((>= m 10.0) (loop (/ m 10.0) (+ e 1)))
                 ((< m 1.0) (loop (* m 10.0) (- e 1)))
                 (else
-                 (let* ((scaled (round (* m 100000)))
+                 (let* ((scaled
+                         (exact (floor (+ (* m 100000) 0.5))))
                         (scaled (if (>= scaled 1000000)
                                     (begin (set! e (+ e 1)) 100000)
                                     scaled))
@@ -7170,6 +7171,36 @@
        assocs)
       (make-record-value type cells))))
 
+(define (fixed-scalar-type? type)
+  (and (scalar-type? type)
+       (eq? (scalar-base type) 'float)
+       (scalar-delta type)))
+
+(define (fixed-operand-value expr env type)
+  (if (and (pair? expr)
+           (eq? (car expr) 'binary)
+           (memq (cadr expr) '(+ - * /))
+           (fixed-scalar-type? type))
+      (eval-expr-typed expr env type)
+      (eval-expr expr env)))
+
+(define (eval-fixed-binary op left-expr right-expr env type)
+  (let ((left (fixed-operand-value left-expr env type))
+        (right (fixed-operand-value right-expr env type)))
+    (if (not (and (number-value? left) (number-value? right)))
+        (ada-internal-error "fixed-point arithmetic requires numeric operands"))
+    (let ((result
+           (case op
+             ((+) (+ (inexact left) (inexact right)))
+             ((-) (- (inexact left) (inexact right)))
+             ((*) (* (inexact left) (inexact right)))
+             ((/)
+              (if (= (inexact right) 0.0)
+                  (raise-constraint! "fixed-point division by zero")
+                  (/ (inexact left) (inexact right))))
+             (else (ada-internal-error "unsupported fixed-point operator")))))
+      (require-type type result "fixed-point arithmetic"))))
+
 (define (eval-expr expr env) (eval-expr-typed expr env #f))
 
 (define (eval-expr-typed expr env expected)
@@ -7277,7 +7308,12 @@
        ((unary)
         (eval-unary (cadr expr) (eval-expr (caddr expr) env)))
        ((binary)
-        (eval-binary (cadr expr) (caddr expr) (cadddr expr) env))
+        (let ((op (cadr expr)))
+          (if (and expected (fixed-scalar-type? expected)
+                   (memq op '(+ - * /)))
+              (eval-fixed-binary op (caddr expr) (cadddr expr)
+                                 env expected)
+              (eval-binary op (caddr expr) (cadddr expr) env))))
        ((membership)
         (let* ((choices (cadddr expr))
                (negated (caddr expr))

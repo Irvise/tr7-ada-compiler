@@ -330,8 +330,11 @@ documented below and in `docs/known-issues.md`.
   decimal bounds. Conversion and assignment quantize to `Small` using
   truncation toward zero and enforce range checks; ordinary fixed types use
   the largest power of two not exceeding `Delta` for `Small`, while decimal
-  fixed types use `Delta`. Intermediate fixed-point multiplication/division
-  scaling and typed fixed-point expression semantics remain incomplete.
+  fixed types use `Delta`. In typed contexts (assignments, initialisations,
+  parameters and returns), fixed-point `+ - * /` expressions are evaluated
+  and quantized with the target fixed type's `Small`, including nested
+  expressions. Fixed-point comparisons and context-free expressions still use
+  ordinary floating evaluation.
 - `Integer'Image` includes the leading space for non-negative values, matching
   GNAT. `Character'Image` uses Ada names for control characters (`NUL`, `HT`,
   `DEL`, `RESERVED_128`, ...).
