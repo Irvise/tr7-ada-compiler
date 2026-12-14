@@ -39,6 +39,7 @@
     builtin-bounded-max
     same-procedure-binding?
     find-raw-entry
+    raise-encoding-error!
     predefined-exception
     raise-constraint!
     raise-program-error!
@@ -264,5 +265,9 @@
                 (= (caar es) key))
            (car es))
           (else (loop (cdr es))))))
+
+
+(define (raise-encoding-error! message)
+  (raise (list 'ada-exception *encoding-error* message)))
 
 ))
