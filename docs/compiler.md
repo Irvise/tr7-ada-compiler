@@ -111,6 +111,14 @@ documented below and in `docs/known-issues.md`.
 - `Ada.Characters.Latin_1` constants and `Ada.Characters.Handling`
   classification, case conversion, basic-letter mapping and ISO-646
   conversion for Character/String and Wide_Character/Wide_String.
+- `Ada.Numerics` constants (`Pi`, `e`) and `Argument_Error`.
+- `Ada.Numerics.Elementary_Functions` and generic
+  `Ada.Numerics.Generic_Elementary_Functions`: `Sqrt`, `Log` (natural and
+  explicit base), `Exp`, `"**"`, `Sin`, `Cos`, `Tan`, `Cot`, `Arcsin`,
+  `Arccos`, `Arctan`, `Arccot`, `Sinh`, `Cosh`, `Tanh`, `Coth`,
+  `Arcsinh`, `Arccosh`, `Arctanh`, and `Arccoth`, including named
+  parameters, default arguments, cycle scaling, and `Argument_Error` /
+  `Constraint_Error` argument checks.
 - `Ada.Numerics.Float_Random` and generic
   `Ada.Numerics.Discrete_Random`: `Generator`/`State`, `Random` and
   `Uniform` generation, bounded `Random (Gen, First, Last)` for discrete
@@ -246,6 +254,12 @@ documented below and in `docs/known-issues.md`.
   instantiation. Formatted Put supports width/base, Fore/Aft/Exp, and output
   to strings; numeric Get reads from a file, a source string, or the current
   input stream (`Set_Input`).
+- `Ada.Numerics`: `Pi`, `e`, and `Argument_Error`.
+- `Ada.Numerics.Elementary_Functions` and generic
+  `Ada.Numerics.Generic_Elementary_Functions`: `Sqrt`, `Log`, `Exp`, `"**"`,
+  `Sin`, `Cos`, `Tan`, `Cot`, `Arcsin`, `Arccos`, `Arctan`, `Arccot`,
+  `Sinh`, `Cosh`, `Tanh`, `Coth`, `Arcsinh`, `Arccosh`, `Arctanh`, and
+  `Arccoth`.
 - `Ada.Numerics.Float_Random`: `Generator`, `State`,
   `Uniformly_Distributed`, `Max_Image_Width`, `Random`, `Uniform`, `Reset`,
   `Save`, `Restore`, `Image`, and `Value`.
@@ -322,9 +336,9 @@ documented below and in `docs/known-issues.md`.
   queries. Exception propagation across tasking or abort is still partial.
 - Quantified expressions, delta aggregates, target names `@` and other newer
   Ada 2022 expression forms. Conditional expressions are supported.
-- Broader Text_IO child packages, `Ada.Numerics.Elementary_Functions` and
-  other numerics beyond random generators, containers and other remaining
-  predefined library packages.
+- Broader Text_IO child packages, complex numerics, matrices/vectors and
+  other numerics beyond scalar elementary functions and random generators,
+  containers and other remaining predefined library packages.
 - Full Unicode tables for wide/wide-wide case conversion; classification and
   conversion cover ASCII, Latin-1, Greek, Cyrillic and common punctuation.
   Source is read as byte-oriented Latin-1 text.

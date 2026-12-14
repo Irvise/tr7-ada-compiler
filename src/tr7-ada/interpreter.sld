@@ -18,6 +18,7 @@
           (scheme char)
           (scheme write)
           (scheme file)
+          (scheme inexact)
           (srfi 69)
           (tr7-ada util)
           (tr7-ada parser))
@@ -37,6 +38,7 @@
 (define *current-exception* #f)
 (define *current-stmt* #f)
 (define *predefined-exceptions* '())
+(define *argument-error* #f)
 
 (define (predefined-exception name)
   (let ((entry (assq name *predefined-exceptions*)))
@@ -50,6 +52,11 @@
 (define (raise-program-error! message)
   (raise (list 'ada-exception
                (predefined-exception 'program_error)
+               message)))
+
+(define (raise-argument-error! message)
+  (raise (list 'ada-exception
+               *argument-error*
                message)))
 
 (define (make-exception-object name) (vector 'exception name))
@@ -1733,6 +1740,369 @@
     (register-package-frame! 'ada.exceptions frame)
     (mirror-package! 'ada.exceptions frame env)))
 
+(define math-pi
+  3.14159265358979323846264338327950288419716939937511)
+(define math-e
+  2.71828182845904523536028747135266249775724709369996)
+(define math-two-pi (* 2.0 math-pi))
+
+(define (install-numerics-package! env)
+  (let ((frame (make-frame))
+        (float-type (lookup-type 'float env)))
+    (define-object! 'pi (make-cell float-type #f math-pi) (list frame))
+    (define-object! 'e (make-cell float-type #f math-e) (list frame))
+    (let ((error (make-exception-object 'ada.numerics.argument_error)))
+      (set! *argument-error* error)
+      (define-object! 'argument_error (make-cell #f #f error)
+                      (list frame)))
+    (register-package-frame! 'ada.numerics frame)
+    (register-package-frame! 'numerics frame)
+    (mirror-package! 'ada.numerics frame env)
+    (mirror-package! 'numerics frame env)))
+
+(define (math-num value where)
+  (if (number-value? value)
+      (inexact value)
+      (ada-internal-error
+       (string-append where " requires a numeric argument"))))
+
+(define (math-param-entry entries name position)
+  (or (find-raw-entry entries name)
+      (find-raw-entry entries position)))
+
+(define (math-param entries name position default)
+  (let ((entry (math-param-entry entries name position)))
+    (if entry (cdr entry) default)))
+
+(define (math-near? a b)
+  (< (abs (- a b)) 1.0e-12))
+
+(define (math-cycle-fraction x cycle where)
+  (if (<= cycle 0.0)
+      (raise-argument-error!
+       (string-append where ": Cycle must be positive")))
+  (let* ((q (/ x cycle))
+         (fraction (- q (floor q))))
+    (if (or (math-near? fraction 0.0)
+            (math-near? fraction 1.0))
+        0.0
+        fraction)))
+
+(define (math-sqrt-value value)
+  (let ((x (math-num value "Sqrt")))
+    (cond ((< x 0.0)
+           (raise-argument-error! "Sqrt argument is negative"))
+          ((= x 0.0) 0.0)
+          ((= x 1.0) 1.0)
+          (else (sqrt x)))))
+
+(define (math-log-value entries)
+  (let* ((x (math-num (math-param entries 'x 0 #f) "Log"))
+         (base-entry (math-param-entry entries 'base 1)))
+    (cond
+      ((< x 0.0) (raise-argument-error! "Log argument is negative"))
+      ((= x 0.0) (raise-constraint! "Log argument is zero"))
+      ((not base-entry)
+       (if (= x 1.0) 0.0 (log x)))
+      (else
+       (let ((base (math-num (cdr base-entry) "Log")))
+         (cond ((or (<= base 0.0) (= base 1.0))
+                (raise-argument-error! "invalid Log base"))
+               ((= x 1.0) 0.0)
+               ((= base math-e) (log x))
+               (else (/ (log x) (log base)))))))))
+
+(define (math-exp-value value)
+  (let ((x (math-num value "Exp")))
+    (if (= x 0.0) 1.0 (exp x))))
+
+(define (math-pow left right)
+  (let ((left (inexact left))
+        (right (inexact right)))
+    (cond
+      ((< left 0.0)
+       (raise-argument-error! "negative left operand of **"))
+      ((and (= left 0.0) (= right 0.0))
+       (raise-argument-error! "zero ** zero"))
+      ((and (= left 0.0) (< right 0.0))
+       (raise-constraint! "zero ** negative exponent"))
+      ((= right 0.0) 1.0)
+      ((= right 1.0) left)
+      ((= left 1.0) 1.0)
+      ((= left 0.0) 0.0)
+      (else (expt left right)))))
+
+(define (math-sin-value entries)
+  (let* ((x (math-num (math-param entries 'x 0 #f) "Sin"))
+         (cycle-entry (math-param-entry entries 'cycle 1)))
+    (if cycle-entry
+        (let ((f (math-cycle-fraction
+                  x (math-num (cdr cycle-entry) "Sin") "Sin")))
+          (cond
+            ((math-near? f 0.0) 0.0)
+            ((math-near? f 0.25) 1.0)
+            ((math-near? f 0.5) 0.0)
+            ((math-near? f 0.75) -1.0)
+            (else (sin (* math-two-pi f)))))
+        (if (= x 0.0) 0.0 (sin x)))))
+
+(define (math-cos-value entries)
+  (let* ((x (math-num (math-param entries 'x 0 #f) "Cos"))
+         (cycle-entry (math-param-entry entries 'cycle 1)))
+    (if cycle-entry
+        (let ((f (math-cycle-fraction
+                  x (math-num (cdr cycle-entry) "Cos") "Cos")))
+          (cond
+            ((math-near? f 0.0) 1.0)
+            ((math-near? f 0.25) 0.0)
+            ((math-near? f 0.5) -1.0)
+            ((math-near? f 0.75) 0.0)
+            (else (cos (* math-two-pi f)))))
+        (if (= x 0.0) 1.0 (cos x)))))
+
+(define (math-tan-value entries)
+  (let* ((x (math-num (math-param entries 'x 0 #f) "Tan"))
+         (cycle-entry (math-param-entry entries 'cycle 1)))
+    (if cycle-entry
+        (let ((f (math-cycle-fraction
+                  x (math-num (cdr cycle-entry) "Tan") "Tan")))
+          (cond
+            ((or (math-near? f 0.25) (math-near? f 0.75))
+             (raise-constraint! "Tan is undefined at this cycle point"))
+            ((or (math-near? f 0.0) (math-near? f 0.5)) 0.0)
+            (else (tan (* math-two-pi f)))))
+        (if (= x 0.0) 0.0 (tan x)))))
+
+(define (math-cot-value entries)
+  (let* ((x (math-num (math-param entries 'x 0 #f) "Cot"))
+         (cycle-entry (math-param-entry entries 'cycle 1)))
+    (if cycle-entry
+        (let ((f (math-cycle-fraction
+                  x (math-num (cdr cycle-entry) "Cot") "Cot")))
+          (cond
+            ((or (math-near? f 0.0) (math-near? f 0.5))
+             (raise-constraint! "Cot is undefined at this cycle point"))
+            ((or (math-near? f 0.25) (math-near? f 0.75)) 0.0)
+            (else
+             (let ((angle (* math-two-pi f)))
+               (/ (cos angle) (sin angle))))))
+        (if (= x 0.0)
+            (raise-constraint! "Cot is undefined at zero")
+            (/ (cos x) (sin x))))))
+
+(define (math-arcsin-value entries)
+  (let* ((x (math-num (math-param entries 'x 0 #f) "Arcsin"))
+         (cycle-entry (math-param-entry entries 'cycle 1)))
+    (when cycle-entry
+      (math-cycle-fraction x (math-num (cdr cycle-entry) "Arcsin")
+                           "Arcsin"))
+    (if (> (abs x) 1.0)
+        (raise-argument-error! "Arcsin argument outside -1 .. 1"))
+    (let ((result (if (= x 0.0) 0.0 (asin x))))
+      (if cycle-entry
+          (* result (/ (inexact (cdr cycle-entry)) math-two-pi))
+          result))))
+
+(define (math-arccos-value entries)
+  (let* ((x (math-num (math-param entries 'x 0 #f) "Arccos"))
+         (cycle-entry (math-param-entry entries 'cycle 1)))
+    (when cycle-entry
+      (math-cycle-fraction x (math-num (cdr cycle-entry) "Arccos")
+                           "Arccos"))
+    (if (> (abs x) 1.0)
+        (raise-argument-error! "Arccos argument outside -1 .. 1"))
+    (let ((result (if (= x 1.0) 0.0 (acos x))))
+      (if cycle-entry
+          (* result (/ (inexact (cdr cycle-entry)) math-two-pi))
+          result))))
+
+(define (math-arctan-value entries)
+  (let* ((y (math-num (math-param entries 'y 0 #f) "Arctan"))
+         (x (math-num (math-param entries 'x 1 1.0) "Arctan"))
+         (cycle-entry (math-param-entry entries 'cycle 2)))
+    (if (and (= y 0.0) (= x 0.0))
+        (raise-argument-error! "Arctan(0.0, 0.0) is undefined"))
+    (when cycle-entry
+      (math-cycle-fraction y (math-num (cdr cycle-entry) "Arctan")
+                           "Arctan"))
+    (let ((result (if (and (= y 0.0) (> x 0.0)) 0.0 (atan y x))))
+      (if cycle-entry
+          (* result (/ (inexact (cdr cycle-entry)) math-two-pi))
+          result))))
+
+(define (math-arccot-value entries)
+  (let* ((x (math-num (math-param entries 'x 0 #f) "Arccot"))
+         (y (math-num (math-param entries 'y 1 1.0) "Arccot"))
+         (cycle-entry (math-param-entry entries 'cycle 2)))
+    (if (and (= x 0.0) (= y 0.0))
+        (raise-argument-error! "Arccot(0.0, 0.0) is undefined"))
+    (when cycle-entry
+      (math-cycle-fraction x (math-num (cdr cycle-entry) "Arccot")
+                           "Arccot"))
+    (let ((result (if (and (= y 0.0) (> x 0.0)) 0.0 (atan y x))))
+      (if cycle-entry
+          (* result (/ (inexact (cdr cycle-entry)) math-two-pi))
+          result))))
+
+(define (math-sinh-value value)
+  (let ((x (math-num value "Sinh")))
+    (cond ((= x 0.0) 0.0)
+          ((> x 40.0) (* 0.5 (exp x)))
+          ((< x -40.0) (* -0.5 (exp (- x))))
+          (else (/ (- (exp x) (exp (- x))) 2.0)))))
+
+(define (math-cosh-value value)
+  (let ((x (math-num value "Cosh")))
+    (cond ((= x 0.0) 1.0)
+          ((> x 40.0) (* 0.5 (exp x)))
+          ((< x -40.0) (* 0.5 (exp (- x))))
+          (else (/ (+ (exp x) (exp (- x))) 2.0)))))
+
+(define (math-tanh-value value)
+  (let ((x (math-num value "Tanh")))
+    (cond ((= x 0.0) 0.0)
+          ((> x 20.0) 1.0)
+          ((< x -20.0) -1.0)
+          (else
+           (let ((e (exp (* 2.0 x))))
+             (/ (- e 1.0) (+ e 1.0)))))))
+
+(define (math-coth-value value)
+  (let ((x (math-num value "Coth")))
+    (cond ((= x 0.0) (raise-constraint! "Coth is undefined at zero"))
+          ((> x 20.0) 1.0)
+          ((< x -20.0) -1.0)
+          (else (/ (math-cosh-value x) (math-sinh-value x))))))
+
+(define (math-arcsinh-value value)
+  (let ((x (math-num value "Arcsinh")))
+    (cond ((= x 0.0) 0.0)
+          ((< x 0.0) (- (math-arcsinh-value (- x))))
+          ((> x 1.0e150) (log (* 2.0 x)))
+          (else (log (+ x (sqrt (+ (* x x) 1.0))))))))
+
+(define (math-arccosh-value value)
+  (let ((x (math-num value "Arccosh")))
+    (cond ((< x 1.0)
+           (raise-argument-error! "Arccosh argument is less than one"))
+          ((= x 1.0) 0.0)
+          ((> x 1.0e150) (log (* 2.0 x)))
+          (else (log (+ x (sqrt (* (- x 1.0) (+ x 1.0)))))))))
+
+(define (math-arctanh-value value)
+  (let ((x (math-num value "Arctanh"))
+        (ax (abs (inexact value))))
+    (cond ((> ax 1.0)
+           (raise-argument-error! "Arctanh argument magnitude exceeds one"))
+          ((= ax 1.0)
+           (raise-constraint! "Arctanh is undefined at +/-1"))
+          ((= x 0.0) 0.0)
+          (else (* 0.5 (log (/ (+ 1.0 x) (- 1.0 x))))))))
+
+(define (math-arccoth-value value)
+  (let ((x (math-num value "Arccoth"))
+        (ax (abs (inexact value))))
+    (cond ((< ax 1.0)
+           (raise-argument-error! "Arccoth argument magnitude is below one"))
+          ((= ax 1.0)
+           (raise-constraint! "Arccoth is undefined at +/-1"))
+          (else (* 0.5 (log (/ (+ x 1.0) (- x 1.0))))))))
+
+(define (execute-math-builtin proc args env)
+  (let* ((op (cadr (builtin-data proc)))
+         (entries (evaluate-raw-args args env)))
+    (case op
+      ((sqrt)
+       (math-sqrt-value (math-param entries 'x 0 #f)))
+      ((log) (math-log-value entries))
+      ((exp)
+       (math-exp-value (math-param entries 'x 0 #f)))
+      ((**)
+       (math-pow (math-num (math-param entries 'left 0 #f) "**")
+                 (math-num (math-param entries 'right 1 #f) "**")))
+      ((sin) (math-sin-value entries))
+      ((cos) (math-cos-value entries))
+      ((tan) (math-tan-value entries))
+      ((cot) (math-cot-value entries))
+      ((arcsin) (math-arcsin-value entries))
+      ((arccos) (math-arccos-value entries))
+      ((arctan) (math-arctan-value entries))
+      ((arccot) (math-arccot-value entries))
+      ((sinh)
+       (math-sinh-value (math-param entries 'x 0 #f)))
+      ((cosh)
+       (math-cosh-value (math-param entries 'x 0 #f)))
+      ((tanh)
+       (math-tanh-value (math-param entries 'x 0 #f)))
+      ((coth)
+       (math-coth-value (math-param entries 'x 0 #f)))
+      ((arcsinh)
+       (math-arcsinh-value (math-param entries 'x 0 #f)))
+      ((arccosh)
+       (math-arccosh-value (math-param entries 'x 0 #f)))
+      ((arctanh)
+       (math-arctanh-value (math-param entries 'x 0 #f)))
+      ((arccoth)
+       (math-arccoth-value (math-param entries 'x 0 #f)))
+      (else (ada-internal-error "unknown elementary function")))))
+
+(define (install-elementary-functions-instance! tag frame env)
+  (for-each
+   (lambda (op)
+     (define-proc!
+      op
+      (builtin (string-append "math." (symbol->string tag) "."
+                              (symbol->string op))
+               (lambda (args) #f)
+               (list 'math op))
+      (list frame)))
+   '(sqrt log exp ** sin cos tan cot arcsin arccos arctan arccot
+     sinh cosh tanh coth arcsinh arccosh arctanh arccoth)))
+
+(define (install-elementary-functions-package! env)
+  (let ((frame (make-frame)))
+    (install-elementary-functions-instance! 'elementary_functions frame env)
+    (register-package-frame! 'ada.numerics.elementary_functions frame)
+    (register-package-frame! 'elementary_functions frame)
+    (mirror-package! 'ada.numerics.elementary_functions frame env)
+    (mirror-package! 'elementary_functions frame env)))
+
+(define (resolve-generic-float-actual actuals env)
+  (let ((actual (let loop ((as actuals) (fallback #f))
+                  (cond
+                    ((null? as) fallback)
+                    ((and (pair? (car as))
+                          (eq? (car (car as)) 'generic-actual)
+                          (eq? (cadr (car as)) 'float_type))
+                     (car as))
+                    ((and (pair? (car as))
+                          (eq? (car (car as)) 'generic-actual))
+                     (car as))
+                    ((not fallback) (loop (cdr as) (car as)))
+                    (else (loop (cdr as) fallback))))))
+    (or (cond
+         ((not actual) #f)
+         ((eq? (car actual) 'generic-actual)
+          (let* ((expr (caddr actual))
+                 (name (cond
+                         ((and (pair? expr) (eq? (car expr) 'name))
+                          (cadr expr))
+                         ((and (pair? expr)
+                               (memq (car expr) '(name select)))
+                          (dotted-name expr))
+                         (else #f))))
+            (and name (lookup-type name env))))
+         (else (resolve-type-spec actual env)))
+        (ada-internal-error
+         "Generic_Elementary_Functions needs a floating type actual"))))
+
+(define (install-generic-elementary-functions-package! name result-type
+                                                        frame env)
+  (define-type! 'float_type result-type (list frame))
+  (install-elementary-functions-instance! name frame env)
+  (register-package-frame! name frame)
+  (mirror-package! name frame env))
+
 (define (make-global-environment)
   (set! *predefined-exceptions* '())
   (let ((env (list (make-frame))))
@@ -1776,6 +2146,8 @@
     (install-wide-wide-package! env)
     (install-utf-encoding-package! env)
     (install-characters-handling! env)
+    (install-numerics-package! env)
+    (install-elementary-functions-package! env)
     (install-float-random-package! env)
     (let ((address-type (make-scalar-type 'address 'integer 0 2305843009213693951)))
       (define-type! 'address address-type env)
@@ -8435,6 +8807,12 @@
     ((builtin? proc)
      (let ((saved-statement-call *statement-call*))
        (cond
+         ((and (builtin-data proc)
+               (eq? (car (builtin-data proc)) 'math))
+          (set! *statement-call* #f)
+          (let ((result (execute-math-builtin proc args env)))
+            (set! *statement-call* saved-statement-call)
+            result))
          ((member (builtin-name proc)
                   '("ada.integer_text_io.get" "integer_io.get"
                     "ada.float_text_io.get" "float_io.get"
@@ -9348,7 +9726,9 @@
   (cond ((and (exact-integer-value? a) (exact-integer-value? b) (>= b 0))
          (expt a b))
         ((and (number-value? a) (number-value? b))
-         (expt (inexact a) (inexact b)))
+         (if (or (flonum-value? a) (flonum-value? b))
+             (math-pow (inexact a) (inexact b))
+             (expt (inexact a) (inexact b))))
         (else (ada-internal-error "** requires numbers"))))
 (define (arith-mod a b)
   (if (and (exact-integer-value? a) (exact-integer-value? b))
@@ -11860,6 +12240,14 @@
                                                currency fill separator radix)
              (register-package-frame! name frame)
              (mirror-package! name frame env)))
+        ((or (eq? resolved 'generic_elementary_functions)
+             (eq? (symbol-last-suffix resolved)
+                  'generic_elementary_functions))
+         (let* ((frame (make-frame))
+                (result-type
+                 (resolve-generic-float-actual actual-specs env)))
+           (install-generic-elementary-functions-package!
+            name result-type frame env)))
         ((or (eq? resolved 'discrete_random)
              (eq? (symbol-last-suffix resolved) 'discrete_random))
          (let* ((frame (make-frame))
