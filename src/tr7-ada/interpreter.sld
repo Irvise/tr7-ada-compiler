@@ -3381,7 +3381,9 @@
       (register-package-frame! 'ada.strings.wide_unbounded wide-frame)
       (mirror-package! 'ada.strings.wide_unbounded wide-frame env))
     (register-package-frame! 'ada.strings.unbounded frame)
-    (mirror-package! 'ada.strings.unbounded frame env)))
+    (mirror-package! 'ada.strings.unbounded frame env)
+    (register-package-frame! 'unbounded frame)
+    (mirror-package! 'unbounded frame env)))
 
 (define (install-strings-package! env)
   (let* ((strings-frame (make-frame))
@@ -3459,6 +3461,9 @@
     (define-type! 'character_sequence sequence-type (list maps-frame))
     (define-type! 'character_set set-type (list maps-frame))
     (define-type! 'character_mapping mapping-type (list maps-frame))
+    (define-type! 'character_mapping_function
+                 (make-access-type 'character_mapping_function #f)
+                 (list maps-frame))
     (let* ((range-type
             (make-record-type
              'character_range
@@ -3668,13 +3673,16 @@
                               #f)
                             trimmed))
                       (let* ((side (strings-trim-side (cadr args)))
-                             (justify (if (>= (length args) 3)
-                                          (strings-justify-kind
-                                           (caddr args) 'left)
+                             (third (if (>= (length args) 3)
+                                        (caddr args) #f))
+                             (justify (if (and third (enum-value? third))
+                                          (strings-justify-kind third 'left)
                                           'left))
-                             (pad (if (>= (length args) 4)
-                                      (cadddr args)
-                                      #\space))
+                             (pad (cond ((and (>= (length args) 4)
+                                              (char? (cadddr args)))
+                                         (cadddr args))
+                                        ((and third (char? third)) third)
+                                        (else #\space)))
                              (trimmed (strings-trim source side)))
                         (if *statement-call*
                             (begin
@@ -4028,6 +4036,8 @@
     (mirror-package! 'ada.strings.maps maps-frame env)
     (mirror-package! 'maps maps-frame env)
     (mirror-package! 'ada.strings.fixed fixed-frame env)
+    (register-package-frame! 'fixed fixed-frame)
+    (mirror-package! 'fixed fixed-frame env)
     (let ((constants-frame (find-package-frame 'ada.strings.maps.constants)))
       (when constants-frame
         (mirror-package! 'ada.strings.maps.constants constants-frame env)))
@@ -5019,7 +5029,7 @@
       ((access)
        (let* ((raw (eval-attribute-base base-expr env))
               (value (or (sole-procedure-value raw) raw)))
-         (if (not (procedure-value? value))
+         (if (not (or (procedure-value? value) (builtin? value)))
              (ada-internal-error "'Access requires a subprogram"))
          (make-access-value
           (make-access-type (fresh-anonymous-type-name) #f)
@@ -6141,7 +6151,7 @@
       ((access)
        (let* ((raw (eval-attribute-base base-expr env))
               (value (or (sole-procedure-value raw) raw)))
-         (if (not (procedure-value? value))
+         (if (not (or (procedure-value? value) (builtin? value)))
              (ada-internal-error "'Access requires a subprogram"))
          (make-access-value
           (make-access-type (fresh-anonymous-type-name) #f)
@@ -6732,6 +6742,7 @@
 
 (define (sole-procedure-value value)
   (cond ((procedure-value? value) value)
+        ((builtin? value) value)
         ((and (overload-set? value)
               (pair? (overload-set-procs value))
               (null? (cdr (overload-set-procs value))))
@@ -6969,7 +6980,7 @@
       ((access)
        (let* ((raw (eval-attribute-base base-expr env))
               (value (or (sole-procedure-value raw) raw)))
-         (if (not (procedure-value? value))
+         (if (not (or (procedure-value? value) (builtin? value)))
              (ada-internal-error "'Access requires a subprogram"))
          (make-access-value
           (make-access-type (fresh-anonymous-type-name) #f)
