@@ -1024,9 +1024,11 @@
       ((peek-keyword? 'pragma) (skip-pragma!) (loop acc))
       ((peek-keyword? 'use)
        (advance-token!)
-       (let ((n (parse-selected-name)))
-         (expect-value! ";")
-         (loop (cons (list 'use-clause n) acc))))
+       (let ((type-only (accept-keyword! 'type)))
+         (let ((n (parse-selected-name)))
+           (expect-value! ";")
+           (loop (cons (list (if type-only 'use-type-clause 'use-clause) n)
+                       acc)))))
       ((peek-keyword? 'with)
        ;; Context clauses can appear inside a declarative part in nested
        ;; compilation units; accept and ignore them.

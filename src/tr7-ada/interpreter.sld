@@ -2360,30 +2360,41 @@
    (frame-slot frame 0)))
 
 (define (find-primitive-operation name type env)
-  (let ((proc (lookup-proc name env)))
-    (if (not proc) #f
-        (let* ((candidates
-                (if (overload-set? proc) (overload-set-procs proc)
-                    (list proc)))
-               (matching
-                (let loop ((ps candidates) (best #f) (best-distance 1000))
-                  (cond
-                    ((null? ps) best)
-                    ((and (procedure-value? (car ps))
-                          (pair? (procedure-params (car ps)))
-                          (record-type? (caddr (car (procedure-params (car ps)))))
-                          (record-descendant-of?
-                           type (type-name (caddr (car (procedure-params
-                                                        (car ps)))))))
-                     (let ((distance (tagged-distance
-                                      type (type-name (caddr (car
-                                                              (procedure-params
-                                                               (car ps))))))))
-                       (if (and distance (< distance best-distance))
-                           (loop (cdr ps) (car ps) distance)
-                           (loop (cdr ps) best best-distance))))
-                    (else (loop (cdr ps) best best-distance))))))
-          matching))))
+  (let* ((visible (lookup-proc name env))
+         (procs (append
+                 (if visible
+                     (if (overload-set? visible)
+                         (overload-set-procs visible)
+                         (list visible))
+                     '())
+                 (let loop ((frames (append env (map cdr *package-frames*)))
+                            (acc '()))
+                   (cond
+                     ((null? frames) (reverse acc))
+                     (else
+                      (let ((entry (assq name (frame-slot (car frames) 2))))
+                        (if entry
+                            (let ((value (cdr entry)))
+                              (loop (cdr frames)
+                                    (append acc
+                                            (if (overload-set? value)
+                                                (overload-set-procs value)
+                                                (list value)))))
+                            (loop (cdr frames) acc)))))))))
+    (let loop ((ps procs) (best #f) (best-distance 1000))
+      (cond
+        ((null? ps) best)
+        ((and (procedure-value? (car ps))
+              (pair? (procedure-params (car ps)))
+              (record-type? (caddr (car (procedure-params (car ps)))))
+              (record-descendant-of?
+               type (type-name (caddr (car (procedure-params (car ps)))))))
+         (let ((distance (tagged-distance
+                          type (type-name (caddr (car (procedure-params (car ps))))))))
+           (if (and distance (< distance best-distance))
+               (loop (cdr ps) (car ps) distance)
+               (loop (cdr ps) best best-distance))))
+        (else (loop (cdr ps) best best-distance))))))
 
 (define (call-controlled-operation! name type object-name env)
   (let ((proc (find-primitive-operation name type env)))
@@ -2391,6 +2402,60 @@
       (call-closure proc
                     (list (list 'pos (list 'name object-name)))
                     env))))
+
+(define (adjustable-controlled-type? type)
+  (and (record-type? type)
+       (record-descendant-of? type 'controlled)))
+
+(define (call-primitive-on-location! name type location env)
+  (let ((proc (find-primitive-operation name type env)))
+    (when proc
+      (let* ((params (procedure-params proc))
+             (frame (make-frame))
+             (call-env (cons frame (procedure-env proc)))
+             (saved-return *return-type*)
+             (saved-stack *call-stack*))
+        (when (pair? params)
+          (define-object! (car (car params)) location (list frame)))
+        (set! *call-stack* (cons (procedure-name proc) saved-stack))
+        (exec-declarations (procedure-decls proc) call-env)
+        (set! *return-type* (procedure-return proc))
+        (let ((signal (execute-body (procedure-body proc) call-env)))
+          (set! *return-type* saved-return)
+          (set! *call-stack* saved-stack)
+          (if (not (eq? signal 'normal))
+              (ada-internal-error "invalid control signal in controlled op")))))))
+
+(define (controlled-tree-operation! operation type location env)
+  (let ((value (location-get location)))
+    (cond
+      ((and (record-type? type) (record-value? value))
+       (for-each
+        (lambda (field)
+          (let* ((name (car field))
+                 (ftype (cadr field))
+                 (entry (assq name (record-value-fields value))))
+            (when entry
+              (controlled-tree-operation! operation ftype (cdr entry) env))))
+        (record-fields type))
+       (when (and (controlled-type? type)
+                  (or (not (eq? operation 'adjust))
+                      (adjustable-controlled-type? type)))
+         (call-primitive-on-location! operation type location env)))
+      ((and (array-type? type) (array-value? value))
+       (let* ((elems (array-value-elems value))
+              (elem-type (array-element-type type))
+              (n (vector-length elems)))
+         (let loop ((i 0))
+           (when (< i n)
+             (let ((element-location
+                    (make-location
+                     elem-type #t
+                     (lambda () (vector-ref elems i))
+                     (lambda (v) (vector-set! elems i v)))))
+               (controlled-tree-operation! operation elem-type
+                                           element-location env))
+             (loop (+ i 1)))))))))
 
 (define (finalize-controlled-objects!)
   (for-each
@@ -4226,9 +4291,10 @@
               (set! *controlled-objects*
                     (cons (list object-type name env)
                           *controlled-objects*))
-              (call-controlled-operation!
-               (if init 'adjust 'initialize)
-               object-type name env))))
+              (let ((location (lookup-object name env)))
+                (controlled-tree-operation!
+                 (if init 'adjust 'initialize)
+                 object-type location env)))))
         names)))
     ((exception-decl)
      (for-each
@@ -4704,6 +4770,7 @@
                   "invalid control signal in package body")))))))
     ((use-clause)
      (import-package! (cadr decl) (car env) env))
+    ((use-type-clause) (if #f #f))
     ((with-clause) (if #f #f))
     (else (ada-internal-error "unknown declaration"))))
 
@@ -4772,10 +4839,13 @@
      (let* ((target (eval-lvalue (cadr stmt) env))
             (type (location-type target))
             (value (eval-expr-typed (caddr stmt) env type)))
+       (if (controlled-type? type)
+           (controlled-tree-operation! 'finalize type target env))
        (location-set! target
                       (copy-value
                        (coerce-record-assignment
                         type (require-type type value "assignment"))))
+       (controlled-tree-operation! 'adjust type target env)
        'normal))
     ((call-stmt)
      (eval-expr (cadr stmt) env)

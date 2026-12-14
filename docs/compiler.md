@@ -70,9 +70,10 @@ silently doing something different.
   nested multi-dimensional and enum-indexed arrays.
 - Expression functions (`function F return T is (Expr);`) and extended
   returns without a `do` part.
-- Initial controlled-type support: `Ada.Finalization.Controlled`, derived
-  controlled records, object `Initialize`/`Adjust` calls, and `Finalize`
-  calls for package-level controlled objects at program completion.
+- Controlled-type support: `Ada.Finalization.Controlled`, derived controlled
+  records, recursive controlled-component initialization/finalization,
+  `Initialize` on default initialization, `Adjust` on initial values and
+  assignment, and `Finalize` before assignment and at program completion.
 - Tasking support: task/task type declarations and bodies, entries and
   entry families, `accept` statements, `select` alternatives with
   `terminate`/delay branches, and resumable cooperative task execution via
