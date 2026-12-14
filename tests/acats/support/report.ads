@@ -10,6 +10,8 @@ package Report is
    function Ident_Bool (X : Boolean) return Boolean;
    function Ident_Char (X : Character) return Character;
    function Ident_Str (X : String) return String;
+   function Ident_Wide_Char (X : Wide_Character) return Wide_Character;
+   function Ident_Wide_Str (X : Wide_String) return Wide_String;
    function Equal (X, Y : Integer) return Boolean;
    function Legal_File_Name (N : Integer) return String;
 end Report;

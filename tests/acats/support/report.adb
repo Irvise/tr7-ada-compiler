@@ -67,6 +67,16 @@ package body Report is
       return X;
    end Ident_Str;
 
+   function Ident_Wide_Char (X : Wide_Character) return Wide_Character is
+   begin
+      return X;
+   end Ident_Wide_Char;
+
+   function Ident_Wide_Str (X : Wide_String) return Wide_String is
+   begin
+      return X;
+   end Ident_Wide_Str;
+
    function Equal (X, Y : Integer) return Boolean is
    begin
       return X = Y;

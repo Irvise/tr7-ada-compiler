@@ -846,8 +846,10 @@
     ((string)
      (and (string? value)
           (or (not (string-high type))
-              (= (string-length value)
-                 (+ (- (string-high type) (or (string-low type) 1)) 1)))))
+              (let ((low (or (string-low type) 1))
+                    (high (string-high type)))
+                (or (and (< high low) (= (string-length value) 0))
+                    (= (string-length value) (+ (- high low) 1)))))))
     ((array)
      (and (array-value? value)
           (let ((target-element (array-element-type type))
@@ -945,7 +947,14 @@
      (make-bounded-value (bounded-max value)
                          (string-copy (bounded-text value))))
     ((text-file? value) value)
-    ((string? value) (string-copy value))
+    ((string? value)
+     (let* ((copy (string-copy value))
+            (low (string-lower-bound value))
+            (high (string-upper-bound value)))
+       (register-string-lower-bound! copy low)
+       (when (not (= high (+ low (string-length copy) -1)))
+         (register-string-upper-bound! copy high))
+       copy))
     ((array-value? value)
      (let* ((elems (array-value-elems value))
             (n (vector-length elems))
@@ -1011,8 +1020,15 @@
                        (loop (+ i 1))))))))
     ((and (bounded-value? a) (bounded-value? b))
      (string=? (bounded-text a) (bounded-text b)))
+    ((or (and (bounded-value? a) (string? b))
+         (and (string? a) (bounded-value? b)))
+     (string=? (bounded-as-text a) (bounded-as-text b)))
     ((and (unbounded-value? a) (unbounded-value? b))
      (string=? (unbounded-text a) (unbounded-text b)))
+    ((or (and (unbounded-value? a) (string? b))
+         (and (string? a) (unbounded-value? b)))
+     (string=? (if (unbounded-value? a) (unbounded-text a) a)
+               (if (unbounded-value? b) (unbounded-text b) b)))
     ((and (tag-value? a) (tag-value? b))
      (string-ci=? (tag-value-name a) (tag-value-name b)))
     ((and (record-value? a) (record-value? b))
@@ -1108,6 +1124,13 @@
 (define (builtin? v) (and (vector? v) (eq? (vector-ref v 0) 'builtin)))
 (define (builtin-name v) (vector-ref v 1))
 (define (builtin-function v) (vector-ref v 2))
+
+(define *builtin-bounded-max* '())
+(define (register-builtin-bounded-max! proc max)
+  (set! *builtin-bounded-max* (cons (cons proc max) *builtin-bounded-max*)))
+(define (builtin-bounded-max proc)
+  (let ((entry (assq proc *builtin-bounded-max*)))
+    (and entry (cdr entry))))
 
 (define (display-value value)
   (cond
@@ -1337,6 +1360,61 @@
     (register-package-frame! 'ada.tags frame)
     (mirror-package! 'ada.tags frame env)))
 
+(define (install-exceptions-package! env)
+  (let* ((frame (make-frame))
+         (occurrence-type (list 'exception-occurrence
+                                'ada.exceptions.exception_occurrence)))
+    (define-type! 'exception_occurrence occurrence-type (list frame))
+    (define-proc!
+     'exception_name
+     (builtin "ada.exceptions.exception_name"
+              (lambda (args)
+                (let ((value (car args)))
+                  (if (ada-exception-condition? value)
+                      (string-upcase
+                       (symbol->string
+                        (exception-object-name (cadr value))))
+                      ""))))
+     (list frame))
+    (define-proc!
+     'exception_message
+     (builtin "ada.exceptions.exception_message"
+              (lambda (args)
+                (let ((value (car args)))
+                  (if (and (ada-exception-condition? value)
+                           (caddr value)
+                           (string? (caddr value)))
+                      (caddr value)
+                      ""))))
+     (list frame))
+    (define-proc!
+     'exception_information
+     (builtin "ada.exceptions.exception_information"
+              (lambda (args)
+                (let ((value (car args)))
+                  (if (ada-exception-condition? value)
+                      (string-append
+                       (string-upcase
+                        (symbol->string
+                         (exception-object-name (cadr value))))
+                       ": "
+                       (if (and (caddr value) (string? (caddr value)))
+                           (caddr value) ""))
+                      ""))))
+     (list frame))
+    (define-proc!
+     'reraise_occurrence
+     (builtin "ada.exceptions.reraise_occurrence"
+              (lambda (args)
+                (let ((value (car args)))
+                  (if (ada-exception-condition? value)
+                      (raise value)
+                      (ada-internal-error
+                       "Reraise_Occurrence needs an exception occurrence")))))
+     (list frame))
+    (register-package-frame! 'ada.exceptions frame)
+    (mirror-package! 'ada.exceptions frame env)))
+
 (define (make-global-environment)
   (set! *predefined-exceptions* '())
   (let ((env (list (make-frame))))
@@ -1370,6 +1448,7 @@
       (mirror-package! 'ada.finalization finalization-frame env))
     (install-calendar-package! env)
     (install-tags-package! env)
+    (install-exceptions-package! env)
     (install-strings-package! env)
     (install-unbounded-package! env)
     (install-editing-package! env)
@@ -1444,6 +1523,7 @@
 (define *tag-registry* '())
 (define *ada-tag-error* #f)
 (define *string-lower-bounds* '())
+(define *string-upper-bounds* '())
 (define *translation-error* #f)
 (define *picture-error* #f)
 (define *layout-error* #f)
@@ -1780,6 +1860,22 @@
       (define-object! 'upper_case_map
                       (make-cell mapping-type #f upper)
                       (list constants-frame))
+      (define-object! 'control_set
+                      (make-cell set-type #f
+                                 (make-character-set-from-predicate
+                                  set-type
+                                  (lambda (ch)
+                                    (let ((code (char->integer ch)))
+                                      (or (< code 32) (= code 127))))))
+                      (list constants-frame))
+      (define-object! 'graphic_set
+                      (make-cell set-type #f
+                                 (make-character-set-from-predicate
+                                  set-type
+                                  (lambda (ch)
+                                    (let ((code (char->integer ch)))
+                                      (and (>= code 32) (not (= code 127)))))))
+                      (list constants-frame))
       (register-package-frame! 'ada.strings.wide_maps.wide_constants
                                constants-frame)
       (mirror-package! 'ada.strings.wide_maps.wide_constants
@@ -1789,7 +1885,8 @@
        (let ((proc (lookup-proc (symbol-append 'ada.strings.maps. proc-name)
                                 env)))
          (when proc (define-proc! proc-name proc (list wm-frame)))))
-     '(to_set to_sequence to_mapping value is_in is_subset or and xor not))
+     '(to_set to_sequence to_mapping value is_in is_subset to_domain to_range
+       or and xor not))
     (define-proc!
      'to_set
      (builtin "ada.strings.wide_maps.to_set"
@@ -2221,6 +2318,7 @@
     (register-package-frame! 'ada.characters.latin_1 latin-frame)
     (register-package-frame! 'latin_1 latin-frame)
     (mirror-package! 'ada.characters.handling frame env)
+    (mirror-package! 'handling frame env)
     (mirror-package! 'ada.characters characters-frame env)
     (mirror-package! 'ada.characters.latin_1 latin-frame env)
     (mirror-package! 'latin_1 latin-frame env)))
@@ -2298,6 +2396,16 @@
               (lambda (args)
                 (vector-ref (array-value-elems (car args))
                             (char->integer (cadr args)))))
+     (list wm-frame))
+    (define-proc!
+     'to_domain
+     (builtin "ada.strings.wide_wide_maps.to_domain"
+              (lambda (args) (mapping-domain (car args))))
+     (list wm-frame))
+    (define-proc!
+     'to_range
+     (builtin "ada.strings.wide_wide_maps.to_range"
+              (lambda (args) (mapping-range (car args))))
      (list wm-frame))
     (define-proc!
      'to_mapping
@@ -2466,11 +2574,31 @@
 
 (define (register-string-lower-bound! string low)
   (set! *string-lower-bounds*
-        (cons (cons string low) *string-lower-bounds*)))
+        (cons (cons string low) *string-lower-bounds*))
+  (register-string-upper-bound! string (+ low (string-length string) -1)))
+
+(define (register-string-upper-bound! string high)
+  (set! *string-upper-bounds*
+        (cons (cons string high) *string-upper-bounds*)))
 
 (define (string-lower-bound string)
   (let loop ((entries *string-lower-bounds*))
     (cond ((null? entries) 1)
+          ((eq? (car (car entries)) string) (cdr (car entries)))
+          (else (loop (cdr entries))))))
+
+(define (string-bounds-default? string)
+  (and (= (string-lower-bound string) 1)
+       (= (string-upper-bound string) (string-length string))))
+
+(define (string-bounds-registered? string)
+  (or (assq string *string-lower-bounds*)
+      (assq string *string-upper-bounds*)))
+
+(define (string-upper-bound string)
+  (let loop ((entries *string-upper-bounds*))
+    (cond ((null? entries) (+ (string-lower-bound string)
+                              (string-length string) -1))
           ((eq? (car (car entries)) string) (cdr (car entries)))
           (else (loop (cdr entries))))))
 
@@ -2555,6 +2683,16 @@
                     n)))
     (substring source left right)))
 
+(define (make-character-set-from-predicate set-type predicate)
+  (let* ((dims (array-type-dims set-type))
+         (elems (make-vector (character-set-size dims) #f)))
+    (let loop ((i 0))
+      (when (< i (vector-length elems))
+        (when (predicate (integer->char i))
+          (vector-set! elems i #t))
+        (loop (+ i 1))))
+    (make-array-value-dims set-type dims elems)))
+
 (define (character-set-size dims)
   (+ (- (discrete-position (caddr (car dims)))
         (discrete-position (cadr (car dims)))) 1))
@@ -2611,6 +2749,8 @@
                        ((or) (or (vector-ref a i) (vector-ref b i)))
                        ((and) (and (vector-ref a i) (vector-ref b i)))
                        ((xor) (not (eq? (vector-ref a i) (vector-ref b i))))
+                       ((difference)
+                        (and (vector-ref a i) (not (vector-ref b i))))
                        (else #f)))
         (loop (+ i 1))))
     (make-array-value-dims (array-value-type left)
@@ -2794,6 +2934,31 @@
         (loop (+ i 1))))
     result))
 
+(define (mapping-selected-chars mapping pick)
+  (let* ((elems (array-value-elems mapping))
+         (n (vector-length elems))
+         (chars '()))
+    (let loop ((i 0))
+      (when (< i n)
+        (let ((target (vector-ref elems i)))
+          (when (and (char? target)
+                     (not (char=? target (integer->char i))))
+            (set! chars
+                  (cons (if (eq? pick 'domain)
+                            (integer->char i)
+                            target)
+                        chars))))
+        (loop (+ i 1))))
+    (let ((result (list->string (reverse chars))))
+      (register-string-lower-bound! result 1)
+      result)))
+
+(define (mapping-domain mapping)
+  (mapping-selected-chars mapping 'domain))
+
+(define (mapping-range mapping)
+  (mapping-selected-chars mapping 'range))
+
 (define (make-unbounded-type name) (list 'unbounded-string name))
 (define (unbounded-type? t)
   (and (pair? t) (eq? (car t) 'unbounded-string)))
@@ -2801,6 +2966,10 @@
 (define (unbounded-value? v)
   (and (vector? v) (eq? (vector-ref v 0) 'unbounded)))
 (define (unbounded-text v) (vector-ref v 1))
+(define (unbounded-as-text value)
+  (cond ((unbounded-value? value) (unbounded-text value))
+        ((char? value) (string value))
+        (else value)))
 
 (define (string-apply-character-mapping text mapping)
   (let ((elems (array-value-elems mapping))
@@ -2826,14 +2995,20 @@
               (lambda (args)
                 (let ((value (car args)))
                   (make-unbounded
-                   (if (unbounded-value? value)
-                       (unbounded-text value)
-                       value)))))
+                   (cond ((unbounded-value? value)
+                          (unbounded-text value))
+                         ((exact-integer-value? value)
+                          (make-string value #\space))
+                         (else value))))))
      (list frame))
     (define-proc!
      'to_string
      (builtin "ada.strings.unbounded.to_string"
-              (lambda (args) (unbounded-text (car args))))
+              (lambda (args)
+                (let* ((text (unbounded-text (car args)))
+                       (result (string-copy text)))
+                  (register-string-lower-bound! result 1)
+                  result)))
      (list frame))
     (define-proc!
      'length
@@ -2845,9 +3020,46 @@
      (builtin "ada.strings.unbounded.slice"
               (lambda (args)
                 (let* ((text (unbounded-text (car args)))
+                       (n (string-length text))
                        (low (cadr args))
                        (high (caddr args)))
-                  (substring text (- low 1) high))))
+                  (if (or (< low 1) (> low (+ n 1))
+                          (< high 0) (> high n))
+                      (raise (list 'ada-exception *strings-index-error*
+                                   "Slice index out of range")))
+                  (let* ((start (min (- low 1) n))
+                         (limit (min high n))
+                         (end (if (< limit start) start limit))
+                         (result (substring text start end)))
+                    (register-string-lower-bound! result low)
+                    (when (not (= high (+ low (string-length result) -1)))
+                      (register-string-upper-bound! result high))
+                    result))))
+     (list frame))
+    (define-proc!
+     'unbounded_slice
+     (builtin "ada.strings.unbounded.unbounded_slice"
+              (lambda (args)
+                (let* ((source (car args))
+                       (text (unbounded-text source))
+                       (n (string-length text))
+                       (procedure? (and (>= (length args) 4)
+                                        (unbounded-value? (cadr args))))
+                       (target (and procedure? (cadr args)))
+                       (low (if procedure? (caddr args) (cadr args)))
+                       (high (if procedure? (cadddr args) (caddr args))))
+                  (if (or (< low 1) (> low (+ n 1))
+                          (< high 0) (> high n))
+                      (raise (list 'ada-exception *strings-index-error*
+                                   "Unbounded_Slice index out of range")))
+                  (let* ((start (min (- low 1) n))
+                         (end (max start (min high n)))
+                         (result (substring text start end)))
+                    (if procedure?
+                        (begin
+                          (vector-set! target 1 result)
+                          #f)
+                        (make-unbounded result))))))
      (list frame))
     (define-proc!
      'index
@@ -2968,6 +3180,28 @@
                 (let ((text (unbounded-text (car args))))
                   (string-set! text (- (cadr args) 1) (caddr args))
                   #f)))
+     (list frame))
+    (define-proc!
+     'append
+     (builtin "ada.strings.unbounded.append"
+              (lambda (args)
+                (let* ((source (car args))
+                       (text (string-append (unbounded-text source)
+                                            (unbounded-as-text (cadr args)))))
+                  (if *statement-call*
+                      (begin (vector-set! source 1 text) #f)
+                      (make-unbounded text)))))
+     (list frame))
+    (define-proc!
+     'prepend
+     (builtin "ada.strings.unbounded.prepend"
+              (lambda (args)
+                (let* ((source (car args))
+                       (text (string-append (unbounded-as-text (cadr args))
+                                            (unbounded-text source))))
+                  (if *statement-call*
+                      (begin (vector-set! source 1 text) #f)
+                      (make-unbounded text)))))
      (list frame))
     (define-proc!
      'insert
@@ -3303,6 +3537,16 @@
                     mapping))))
      (list maps-frame))
     (define-proc!
+     'to_domain
+     (builtin "ada.strings.maps.to_domain"
+              (lambda (args) (mapping-domain (car args))))
+     (list maps-frame))
+    (define-proc!
+     'to_range
+     (builtin "ada.strings.maps.to_range"
+              (lambda (args) (mapping-range (car args))))
+     (list maps-frame))
+    (define-proc!
      'or
      (builtin "ada.strings.maps.or"
               (lambda (args) (character-set-binary 'or (car args) (cadr args))))
@@ -3357,11 +3601,18 @@
                               #f)
                             trimmed))
                       (let* ((side (strings-trim-side (cadr args)))
+                             (justify (if (>= (length args) 3)
+                                          (strings-justify-kind
+                                           (caddr args) 'left)
+                                          'left))
+                             (pad (if (>= (length args) 4)
+                                      (cadddr args)
+                                      #\space))
                              (trimmed (strings-trim source side)))
                         (if *statement-call*
                             (begin
                               (string-move-value trimmed source 'right
-                                                 'left #\space)
+                                                 justify pad)
                               #f)
                             trimmed))))))
      (list fixed-frame))
@@ -3494,17 +3745,49 @@
      'head
      (builtin "ada.strings.fixed.head"
               (lambda (args)
-                (if (>= (length args) 3)
-                    (string-head (car args) (cadr args) (caddr args))
-                    (string-head (car args) (cadr args)))))
+                (let ((source (car args))
+                      (count (cadr args)))
+                  (if *statement-call*
+                      (let* ((third (if (>= (length args) 3)
+                                        (caddr args) #f))
+                             (justify (if (and third (enum-value? third))
+                                          (strings-justify-kind third 'left)
+                                          'left))
+                             (pad (cond ((and (>= (length args) 4)
+                                              (char? (cadddr args)))
+                                         (cadddr args))
+                                        ((and third (char? third)) third)
+                                        (else #\space)))
+                             (text (string-head source count pad)))
+                        (string-move-value text source 'right justify pad)
+                        #f)
+                      (if (>= (length args) 3)
+                          (string-head source count (caddr args))
+                          (string-head source count))))))
      (list fixed-frame))
     (define-proc!
      'tail
      (builtin "ada.strings.fixed.tail"
               (lambda (args)
-                (if (>= (length args) 3)
-                    (string-tail (car args) (cadr args) (caddr args))
-                    (string-tail (car args) (cadr args)))))
+                (let ((source (car args))
+                      (count (cadr args)))
+                  (if *statement-call*
+                      (let* ((third (if (>= (length args) 3)
+                                        (caddr args) #f))
+                             (justify (if (and third (enum-value? third))
+                                          (strings-justify-kind third 'left)
+                                          'left))
+                             (pad (cond ((and (>= (length args) 4)
+                                              (char? (cadddr args)))
+                                         (cadddr args))
+                                        ((and third (char? third)) third)
+                                        (else #\space)))
+                             (text (string-tail source count pad)))
+                        (string-move-value text source 'right justify pad)
+                        #f)
+                      (if (>= (length args) 3)
+                          (string-tail source count (caddr args))
+                          (string-tail source count))))))
      (list fixed-frame))
     (define-proc!
      'delete
@@ -3653,6 +3936,22 @@
                       (list constants-frame))
       (define-object! 'upper_case_map
                       (make-cell mapping-type #f upper)
+                      (list constants-frame))
+      (define-object! 'control_set
+                      (make-cell set-type #f
+                                 (make-character-set-from-predicate
+                                  set-type
+                                  (lambda (ch)
+                                    (let ((code (char->integer ch)))
+                                      (or (< code 32) (= code 127))))))
+                      (list constants-frame))
+      (define-object! 'graphic_set
+                      (make-cell set-type #f
+                                 (make-character-set-from-predicate
+                                  set-type
+                                  (lambda (ch)
+                                    (let ((code (char->integer ch)))
+                                      (and (>= code 32) (not (= code 127)))))))
                       (list constants-frame))
       (register-package-frame! 'ada.strings.maps.constants constants-frame))
     (register-package-frame! 'ada.strings.fixed fixed-frame)
@@ -4090,8 +4389,13 @@
     ((task-type) (make-task-value type))
     ((string)
      (if (string-high type)
-         (make-string (+ (- (string-high type) (or (string-low type) 1)) 1)
-                      #\space)
+         (let* ((low (or (string-low type) 1))
+                (high (string-high type))
+                (count (max 0 (+ (- high low) 1)))
+                (result (make-string count #\space)))
+           (register-string-lower-bound! result low)
+           (register-string-upper-bound! result high)
+           result)
          ""))
     ((array)
      (let ((dims (array-type-dims type)))
@@ -6068,6 +6372,8 @@
               'outside 'inside))
          (start-location (eval-lvalue (assoc-value-expr (list-ref args 3)) env))
          (stop-location (eval-lvalue (assoc-value-expr (list-ref args 4)) env)))
+    (when (<= (string-lower-bound source) 0)
+      (raise-constraint! "Find_Token Source'First must be positive"))
     (call-with-values
      (lambda () (string-token-range source set membership))
      (lambda (start stop)
@@ -6115,6 +6421,34 @@
        (location-set! stop-location stop)))
     #f))
 
+(define (choose-builtin-overload procs args env)
+  (let* ((first-ast (and (pair? args) (assoc-value-expr (car args))))
+         (first (and first-ast (maybe-eval-for-overload first-ast env))))
+    (cond
+      ((bounded-value? first)
+       (let ((max (bounded-max first)))
+         (or (let loop ((ps procs))
+               (cond ((null? ps) #f)
+                     ((and (builtin? (car ps))
+                           (equal? (builtin-bounded-max (car ps)) max))
+                      (car ps))
+                     (else (loop (cdr ps)))))
+             (car procs))))
+      ((or (string? first) (char? first))
+       (let ((length (if (char? first) 1 (string-length first))))
+         (let loop ((ps procs) (best #f) (best-max #f))
+           (cond
+             ((null? ps)
+              (or best (car procs)))
+             ((and (builtin? (car ps))
+                   (builtin-bounded-max (car ps))
+                   (>= (builtin-bounded-max (car ps)) length)
+                   (or (not best-max)
+                       (< (builtin-bounded-max (car ps)) best-max)))
+              (loop (cdr ps) (car ps) (builtin-bounded-max (car ps))))
+             (else (loop (cdr ps) best best-max))))))
+      (else (car procs)))))
+
 (define (eval-procedure-call proc args env)
   (cond
     ((builtin? proc)
@@ -6150,10 +6484,9 @@
            (cond ((null? ps) #t)
                  ((builtin? (car ps)) (loop (cdr ps)))
                  (else #f)))
-         (let loop ((ps (overload-set-procs proc)))
-           (if (builtin? (car ps))
-               (eval-procedure-call (car ps) args env)
-               (loop (cdr ps))))
+         (eval-procedure-call
+          (choose-builtin-overload (overload-set-procs proc) args env)
+          args env)
      (let* ((first-proc
              (let loop ((ps (overload-set-procs proc)))
                (cond ((null? ps) #f)
@@ -6393,7 +6726,7 @@
       ((last)
        (let ((dimension (attribute-dimension arg-exprs env)))
          (cond ((string? base)
-                (+ (string-lower-bound base) (string-length base) -1))
+                (string-upper-bound base))
                ((string-type? base) (or (string-high base)
                                         (ada-internal-error
                                          "unconstrained string has no 'Last")))
@@ -6911,7 +7244,10 @@
                          (else right0))))
        (case op
          ((+) (arith-add left right))
-         ((-) (arith-sub left right))
+         ((-) (if (and (character-set-value? left)
+                       (character-set-value? right))
+                  (character-set-binary 'difference left right)
+                  (arith-sub left right)))
          ((*)
           (cond ((and (number-value? left) (not (number-value? right)))
                  (replicate-value left right))
@@ -7125,8 +7461,18 @@
                         (else (loop (+ i 1))))))))))
         ((and (bounded-value? a) (bounded-value? b))
          (compare-values (bounded-text a) (bounded-text b) op))
-    ((and (unbounded-value? a) (unbounded-value? b))
+        ((and (unbounded-value? a) (unbounded-value? b))
          (compare-values (unbounded-text a) (unbounded-text b) op))
+        ((or (bounded-value? a) (bounded-value? b)
+             (unbounded-value? a) (unbounded-value? b))
+         (compare-values
+          (cond ((bounded-value? a) (bounded-text a))
+                ((unbounded-value? a) (unbounded-text a))
+                (else a))
+          (cond ((bounded-value? b) (bounded-text b))
+                ((unbounded-value? b) (unbounded-text b))
+                (else b))
+          op))
         ((and (string? a) (string? b))
          (cond ((eq? op <) (string<? a b))
                ((eq? op >) (string>? a b))
@@ -7770,8 +8116,9 @@
 ;; ---------------------------------------------------------------------------
 
 (define (register-string-bound-for-type! type value)
-  (when (and (string? value) (string-type? type) (string-low type))
-    (register-string-lower-bound! value (string-low type)))
+  (when (and (string? value) (string-type? type) (string-high type))
+    (register-string-lower-bound! value (or (string-low type) 1))
+    (register-string-upper-bound! value (string-high type)))
   value)
 
 (define (eval-object-init init type env name)
@@ -8279,8 +8626,9 @@
                 (loop-right (- right 1))
                 (substring text left right)))))))
 
-(define (install-bounded-package! name max frame env)
-  (let* ((type (list 'bounded-string 'bounded_string max))
+(define (install-bounded-package! name max frame env . wide-arg)
+  (let* ((wide (and (pair? wide-arg) (car wide-arg)))
+         (type (list 'bounded-string 'bounded_string max))
          (integer-type (lookup-type 'integer env)))
     (define-type! 'bounded_string type (list frame))
     (define-object! 'max_length (make-cell integer-type #f max) (list frame))
@@ -8311,8 +8659,21 @@
      (builtin "bounded.slice"
               (lambda (args)
                 (let* ((text (bounded-text (car args)))
-                       (low (cadr args)) (high (caddr args)))
-                  (substring text (- low 1) high))))
+                       (n (string-length text))
+                       (low (cadr args))
+                       (high (caddr args)))
+                  (if (or (< low 1) (> low (+ n 1))
+                          (< high 0) (> high n))
+                      (raise (list 'ada-exception *strings-index-error*
+                                   "Slice index out of range")))
+                  (let* ((start (min (- low 1) n))
+                         (limit (min high n))
+                         (end (if (< limit start) start limit))
+                         (result (substring text start end)))
+                    (register-string-lower-bound! result low)
+                    (when (not (= high (+ low (string-length result) -1)))
+                      (register-string-upper-bound! result high))
+                    result))))
      (list frame))
     (define-proc!
      'element
@@ -8335,36 +8696,45 @@
      'head
      (builtin "bounded.head"
               (lambda (args)
-                (let* ((text (bounded-text (car args)))
+                (let* ((source (car args))
+                       (text (bounded-text source))
                        (count (cadr args))
                        (pad (if (>= (length args) 3) (caddr args) #\space))
                        (drop (if (>= (length args) 4) (cadddr args) #f))
                        (raw (string-head text count pad)))
-                  (make-bounded-value
-                   max (bounded-truncate max raw drop env)))))
+                  (let ((result (bounded-truncate max raw drop env)))
+                    (if *statement-call*
+                        (begin (bounded-set-text! source result) source)
+                        (make-bounded-value max result))))))
      (list frame))
     (define-proc!
      'tail
      (builtin "bounded.tail"
               (lambda (args)
-                (let* ((text (bounded-text (car args)))
+                (let* ((source (car args))
+                       (text (bounded-text source))
                        (count (cadr args))
                        (pad (if (>= (length args) 3) (caddr args) #\space))
                        (drop (if (>= (length args) 4) (cadddr args) #f))
                        (raw (string-tail text count pad)))
-                  (make-bounded-value
-                   max (bounded-truncate max raw drop env)))))
+                  (let ((result (bounded-truncate max raw drop env)))
+                    (if *statement-call*
+                        (begin (bounded-set-text! source result) source)
+                        (make-bounded-value max result))))))
      (list frame))
     (define-proc!
      'append
      (builtin "bounded.append"
               (lambda (args)
-                (let* ((left (bounded-as-text (car args)))
+                (let* ((source (car args))
+                       (left (bounded-as-text source))
                        (right (bounded-as-text (cadr args)))
                        (drop (if (>= (length args) 3) (caddr args) #f))
-                       (text (bounded-truncate
-                              max (string-append left right) drop env)))
-                  (make-bounded-value max text))))
+                       (combined (string-append left right)))
+                  (let ((text (bounded-truncate max combined drop env)))
+                    (if *statement-call*
+                        (begin (bounded-set-text! source text) source)
+                        (make-bounded-value max text))))))
      (list frame))
     (define-proc!
      '*
@@ -8503,6 +8873,31 @@
                         (if found (+ found 1) 0))))))
      (list frame))
     (define-proc!
+     'bounded_slice
+     (builtin "bounded.bounded_slice"
+              (lambda (args)
+                (let* ((source (car args))
+                       (text (bounded-text source))
+                       (n (string-length text))
+                       (procedure? (and (>= (length args) 4)
+                                        (bounded-value? (cadr args))))
+                       (target (and procedure? (cadr args)))
+                       (low (if procedure? (caddr args) (cadr args)))
+                       (high (if procedure? (cadddr args) (caddr args))))
+                  (if (or (< low 1) (> low (+ n 1))
+                          (< high 0) (> high n))
+                      (raise (list 'ada-exception *strings-index-error*
+                                   "Bounded_Slice index out of range")))
+                  (let* ((start (min (- low 1) n))
+                         (limit (min high n))
+                         (end (if (< limit start) start limit))
+                         (result (bounded-truncate
+                                  max (substring text start end) #f env)))
+                    (if procedure?
+                        (begin (bounded-set-text! target result) #f)
+                        (make-bounded-value max result))))))
+     (list frame))
+    (define-proc!
      'find_token
      (builtin "bounded.find_token" (lambda (args) #f))
      (list frame))
@@ -8637,6 +9032,24 @@
                       (begin (bounded-set-text! source text) source)
                       (make-bounded-value max text)))))
      (list frame))
+    (when wide
+      (let* ((bounded-type (lookup-type 'bounded_string (list frame)))
+             (null-location (lookup-object 'null_bounded_string
+                                           (list frame)))
+             (to-bounded (lookup-proc 'to_bounded_string (list frame)))
+             (to-string (lookup-proc 'to_string (list frame))))
+        (define-type! 'bounded_wide_string bounded-type (list frame))
+        (define-object!
+         'null_bounded_wide_string
+         (make-cell bounded-type #f (location-get null-location))
+         (list frame))
+        (define-proc! 'to_bounded_wide_string to-bounded (list frame))
+        (define-proc! 'to_wide_string to-string (list frame))))
+    (for-each
+     (lambda (entry)
+       (when (builtin? (cdr entry))
+         (register-builtin-bounded-max! (cdr entry) max)))
+     (frame-slot frame 2))
     (register-package-frame! name frame)
     (mirror-package! name frame env)))
 
@@ -8866,7 +9279,8 @@
                  (object-type
                   (if (and (string-type? type)
                            (string? value)
-                           (not (string-high type)))
+                           (not (string-high type))
+                           (string-bounds-default? value))
                       (make-string-type (type-name type)
                                         (string-low type)
                                         (string-length value))
@@ -9372,25 +9786,11 @@
        (cond
         ((eq? (symbol-last-suffix resolved) 'generic_bounded_length)
          (let* ((frame (make-frame))
-                (max (bounded-length-actual actual-specs env)))
-           (install-bounded-package! name max frame env)
-           (when (memq resolved
-                       '(ada.strings.wide_bounded.generic_bounded_length
-                         wide_bounded.generic_bounded_length))
-             (let* ((bounded-type (lookup-type 'bounded_string (list frame)))
-                    (null-cell (lookup-object 'null_bounded_string
-                                              (list frame)))
-                    (to-bounded (lookup-proc 'to_bounded_string (list frame)))
-                    (to-string (lookup-proc 'to_string (list frame))))
-               (define-type! 'bounded_wide_string bounded-type (list frame))
-               (define-object!
-                'null_bounded_wide_string
-                (make-cell bounded-type #f (location-get null-cell))
-                (list frame))
-               (define-proc! 'to_bounded_wide_string to-bounded (list frame))
-               (define-proc! 'to_wide_string to-string (list frame))))
-           (register-package-frame! name frame)
-           (mirror-package! name frame env)))
+                (max (bounded-length-actual actual-specs env))
+                (wide? (memq resolved
+                             '(ada.strings.wide_bounded.generic_bounded_length
+                               wide_bounded.generic_bounded_length))))
+           (install-bounded-package! name max frame env wide?)))
         ((or (eq? target 'editing.decimal_output)
              (eq? target 'ada.text_io.editing.decimal_output)
              (eq? target 'decimal_output))
@@ -9516,7 +9916,20 @@
     ((use-clause)
      (for-each (lambda (name) (import-package! name (car env) env))
                (cdr decl)))
-    ((use-type-clause) (if #f #f))
+    ((use-type-clause)
+     (let* ((name (cadr decl))
+            (pkg (package-parent-name name))
+            (pkg (or (and pkg (expand-package-alias pkg)) pkg))
+            (frame (and pkg (find-package-frame pkg)))
+            (operators '(= /= < <= > >= + - * / ** & and or xor not abs mod rem)))
+       (when frame
+         (for-each
+          (lambda (entry)
+            (when (and (memq (car entry) operators)
+                       (builtin? (cdr entry)))
+              (import-visible-binding! (car env) 2 (car entry)
+                                       (cdr entry) frame)))
+          (reverse (frame-slot frame 2))))))
     ((with-clause) (if #f #f))
     (else (ada-internal-error "unknown declaration"))))
 
@@ -9547,6 +9960,7 @@
           (let* ((handler (car rest))
                  (choices (car handler))
                  (body (cadr handler))
+                 (param (if (>= (length handler) 3) (caddr handler) #f))
                  (matches (or (memq 'others choices)
                               (any (lambda (name)
                                      (let ((value (eval-name name env)))
@@ -9554,11 +9968,19 @@
                                             (eq? value exception))))
                                    choices))))
             (if matches
-                (let ((saved-exception *current-exception*))
+                (let ((saved-exception *current-exception*)
+                      (handler-env
+                       (if param
+                           (let ((frame (make-frame)))
+                             (define-object! param
+                                             (make-cell #f #f condition)
+                                             (list frame))
+                             (cons frame env))
+                           env)))
                   (set! *return-type* saved-return-type)
                   (set! *call-stack* saved-stack)
                   (set! *current-exception* condition)
-                  (let ((result (execute-body body env)))
+                  (let ((result (execute-body body handler-env)))
                     (set! *current-exception* saved-exception)
                     result))
                 (loop (cdr rest))))))))
@@ -9986,14 +10408,31 @@
               (else (make-overload-set visible))))
       (and (not (procedure-hidden? value)) value)))
 
-(define (import-visible-binding! target-frame namespace name value source-frame)
+(define (import-visible-binding! target-frame namespace name value source-frame
+                                 . combine-builtins)
   (if (hidden-name? source-frame namespace name)
       #f
       (let ((visible (if (= namespace 2)
                          (visible-procedure-binding value)
                          value)))
         (when visible
-          (define-in-frame! target-frame namespace name visible)))))
+          (if (and (pair? combine-builtins) (car combine-builtins)
+                   (= namespace 2)
+                   (builtin? visible))
+              (let ((entry (assq name (frame-slot target-frame namespace))))
+                (if (and entry
+                         (or (builtin? (cdr entry))
+                             (overload-set? (cdr entry))))
+                    (let* ((old (cdr entry))
+                           (procs (append
+                                   (if (overload-set? old)
+                                       (overload-set-procs old)
+                                       (list old))
+                                   (list visible))))
+                      (define-in-frame! target-frame namespace name
+                                        (make-overload-set procs)))
+                    (define-in-frame! target-frame namespace name visible)))
+              (define-in-frame! target-frame namespace name visible))))))
 
 (define (import-package! package-name target-frame env)
   (let ((source-frame (find-package-frame package-name)))
@@ -10012,7 +10451,7 @@
             (lambda (entry)
               (import-visible-binding! target-frame namespace
                                       (car entry) (cdr entry)
-                                      source-frame))
+                                      source-frame #t))
             (reverse (frame-slot source-frame namespace)))
            (loop (+ namespace 1))))))))
 

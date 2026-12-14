@@ -286,8 +286,9 @@ silently doing something different.
 - Some remaining run-time checks and arithmetic overflow are ordinary
   interpreter diagnostics rather than catchable Ada exceptions. Subtype
   range, division by zero and index/slice bounds are catchable.
-- Exception propagation across tasking or abort (explicit `raise` and
-  handlers are supported).
+- Exception handlers support named occurrence parameters
+  (`when E : others =>`) and `Ada.Exceptions` name/message/information
+  queries. Exception propagation across tasking or abort is still partial.
 - Quantified expressions, delta aggregates, target names `@` and other newer
   Ada 2022 expression forms. Conditional expressions are supported.
 - Host-filesystem I/O and the remaining predefined library packages
