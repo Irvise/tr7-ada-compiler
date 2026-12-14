@@ -90,6 +90,9 @@ silently doing something different.
   `Initialize` on default initialization, `Adjust` on initial values,
   allocation and assignment, `Finalize` before assignment and per-scope
   finalization at block/subprogram exit.
+- A minimal `Ada.Tags` package: `Tag`, `External_Tag`, `Expanded_Name`,
+  `Internal_Tag`, tag equality and `Tag_Error`, with `'Tag` and
+  `'External_Tag` attributes for tagged types and values.
 - A minimal `Ada.Calendar` package: `Time`, `Time_Of`, `Clock`, `Year`,
   `Month`, `Day`, `Seconds`, calendar `"+"`/`"-"`, and task-safe use of
   calendar values.

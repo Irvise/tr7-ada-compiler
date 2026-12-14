@@ -591,10 +591,21 @@
         chosen)))
 
 (define (resolve-record-field field env)
-  (let* ((type (resolve-type-spec (cadr field) env))
+  (let* ((spec (cadr field))
+         (type (if (and (pair? spec)
+                        (memq (car spec)
+                              '(scalar enum array record string access
+                                      task-type protected-type class-wide
+                                      tag-type)))
+                   spec
+                   (resolve-type-spec spec env)))
          (default
           (if (and (>= (length field) 3) (caddr field))
-              (eval-expr-typed (caddr field) env type)
+              (let ((spec (caddr field)))
+                (if (and (vector? spec)
+                         (eq? (vector-ref spec 0) 'field-default))
+                    (field-default-value spec)
+                    (eval-expr-typed spec env type)))
               (default-value type))))
     (list (car field) type default)))
 
@@ -710,9 +721,9 @@
       (and (memq (type-name type) *constrained-record-types*) #t)))
 
 (define (make-record-value type fields)
-  (vector 'record type fields (record-type-constrained? type)))
+  (vector 'record type fields (record-type-constrained? type) type))
 (define (make-record-value-with-constrained type fields constrained?)
-  (vector 'record type fields constrained?))
+  (vector 'record type fields constrained? type))
 (define (record-value? v)
   (and (vector? v) (eq? (vector-ref v 0) 'record)))
 (define (record-value-type v) (vector-ref v 1))
@@ -721,6 +732,10 @@
   (and (>= (vector-length v) 4) (vector-ref v 3)))
 (define (record-value-set-constrained! v flag)
   (if (>= (vector-length v) 4) (vector-set! v 3 flag)))
+(define (record-value-tag v)
+  (if (>= (vector-length v) 5) (vector-ref v 4) (record-value-type v)))
+(define (record-value-set-tag! v type)
+  (if (>= (vector-length v) 5) (vector-set! v 4 type)))
 (define (record-field-location record field)
   (let ((entry (assq field (record-value-fields record))))
     (if entry
@@ -836,6 +851,8 @@
                     (type-accepts? designated
                                    (location-get
                                     (access-value-cell value))))))))
+    ((tag-type)
+     (tag-value? value))
     ((protected-type)
      (and (protected-value? value)
           (eq? (type-name (protected-value-type value))
@@ -865,10 +882,13 @@
 
 (define (coerce-record-assignment type value)
   (if (and (record-type? type) (record-value? value))
-      (make-record-value-with-constrained
-       type (record-value-fields value)
-       (or (record-type-constrained? type)
-           (record-value-constrained? value)))
+      (let ((result
+             (make-record-value-with-constrained
+              type (record-value-fields value)
+              (or (record-type-constrained? type)
+                  (record-value-constrained? value)))))
+        (record-value-set-tag! result (record-value-tag value))
+        result)
       value))
 
 (define (copy-value value)
@@ -892,9 +912,12 @@
                                             (location-mutable? (cdr entry))
                                             (copy-value (location-get (cdr entry))))))
                          (record-value-fields value))))
-       (make-record-value-with-constrained
-        (record-value-type value) factors
-        (record-value-constrained? value))))
+       (let ((result
+              (make-record-value-with-constrained
+               (record-value-type value) factors
+               (record-value-constrained? value))))
+         (record-value-set-tag! result (record-value-tag value))
+         result)))
     (else value)))
 
 (define (comparison-value value)
@@ -934,6 +957,8 @@
               (or (>= i (vector-length ea))
                   (and (value-equal? (vector-ref ea i) (vector-ref eb i))
                        (loop (+ i 1))))))))
+    ((and (tag-value? a) (tag-value? b))
+     (string-ci=? (tag-value-name a) (tag-value-name b)))
     ((and (record-value? a) (record-value? b))
      (let loop ((fa (record-value-fields a)))
        (cond
@@ -1170,6 +1195,63 @@
     (register-package-frame! 'ada.calendar frame)
     (mirror-package! 'ada.calendar frame env)))
 
+(define (install-tags-package! env)
+  (let ((frame (make-frame))
+        (tag-type (list 'tag-type 'ada.tags.tag)))
+    (define-type! 'tag tag-type (list frame))
+    (let ((error (make-exception-object 'ada.tags.tag_error)))
+      (set! *ada-tag-error* error)
+      (define-object! 'tag_error (make-cell #f #f error) (list frame)))
+    (define-proc!
+     'external_tag
+     (builtin "ada.tags.external_tag"
+              (lambda (args)
+                (if (or (null? args) (not (tag-value? (car args))))
+                    (ada-internal-error "External_Tag needs a tag")
+                    (tag-value-name (car args)))))
+     (list frame))
+    (define-proc!
+     'expanded_name
+     (builtin "ada.tags.expanded_name"
+              (lambda (args)
+                (if (or (null? args) (not (tag-value? (car args))))
+                    (ada-internal-error "Expanded_Name needs a tag")
+                    (tag-value-name (car args)))))
+     (list frame))
+    (define-proc!
+     'internal_tag
+     (builtin "ada.tags.internal_tag"
+              (lambda (args)
+                (if (or (null? args) (not (string? (car args))))
+                    (ada-internal-error "Internal_Tag needs a string")
+                    (or (lookup-tag-name (car args))
+                        (raise-tag-error!
+                         (string-append "unknown tag "
+                                        (car args)))))))
+     (list frame))
+    (define-proc!
+     '=
+     (builtin "ada.tags.="
+              (lambda (args)
+                (and (= (length args) 2)
+                     (tag-value? (car args))
+                     (tag-value? (cadr args))
+                     (string-ci=? (tag-value-name (car args))
+                                  (tag-value-name (cadr args))))))
+     (list frame))
+    (define-proc!
+     '/=
+     (builtin "ada.tags./="
+              (lambda (args)
+                (not (and (= (length args) 2)
+                          (tag-value? (car args))
+                          (tag-value? (cadr args))
+                          (string-ci=? (tag-value-name (car args))
+                                       (tag-value-name (cadr args)))))))
+     (list frame))
+    (register-package-frame! 'ada.tags frame)
+    (mirror-package! 'ada.tags frame env)))
+
 (define (make-global-environment)
   (set! *predefined-exceptions* '())
   (let ((env (list (make-frame))))
@@ -1202,6 +1284,7 @@
       (register-package-frame! 'ada.finalization finalization-frame)
       (mirror-package! 'ada.finalization finalization-frame env))
     (install-calendar-package! env)
+    (install-tags-package! env)
     (let ((address-type (make-scalar-type 'address 'integer 0 2305843009213693951)))
       (define-type! 'address address-type env)
       (define-type! 'system.address address-type env)
@@ -1259,6 +1342,79 @@
 (define *constrained-record-types* '())
 (define *type-default-values* '())
 (define *modular-types* '())
+(define *type-qualified-names* '())
+(define *record-type-envs* '())
+(define *record-specialized-from* '())
+(define *tag-registry* '())
+(define *ada-tag-error* #f)
+
+(define (make-tag type name)
+  (vector 'ada-tag type name))
+(define (tag-value? v)
+  (and (vector? v) (eq? (vector-ref v 0) 'ada-tag)))
+(define (tag-value-name v) (vector-ref v 2))
+(define (tag-type? t) (and (pair? t) (eq? (car t) 'tag-type)))
+
+(define (tag-origin-name type)
+  (let loop ((entries *record-specialized-from*))
+    (cond
+      ((null? entries) #f)
+      ((eq? (car (car entries)) type)
+       (let* ((base (cdr (car entries)))
+              (entry (and base (assq base *type-qualified-names*))))
+         (or (and entry (cdr entry))
+             (and base (tag-origin-name base)))))
+      (else (loop (cdr entries))))))
+
+(define (tag-name-for-type type)
+  (let* ((entry (and type (assq type *type-qualified-names*)))
+         (same-name
+          (and type
+               (let loop ((all *type-qualified-names*) (best #f))
+                 (cond
+                   ((null? all) best)
+                   ((eq? (type-name (car (car all))) (type-name type))
+                    (let ((candidate (cdr (car all))))
+                      (loop (cdr all)
+                            (if (or (not best)
+                                    (< (string-length candidate)
+                                       (string-length best)))
+                                candidate
+                                best))))
+                   (else (loop (cdr all) best))))))
+         (qualified (if entry
+                        (cdr entry)
+                        (or (and type (tag-origin-name type))
+                            same-name
+                            (if type (symbol->string (type-name type))
+                                "UNKNOWN"))))
+         (main (and *main-program-name*
+                    (symbol->string *main-program-name*)))
+         (qualified
+          (if (and main
+                   (not (string-prefix?
+                         (string-append main ".") qualified)))
+              (string-append main "." qualified)
+              qualified)))
+    (string-upcase qualified)))
+
+(define (make-registered-tag type)
+  (let* ((name (tag-name-for-type type))
+         (existing (assoc name *tag-registry*)))
+    (if existing
+        (cdr existing)
+        (let ((tag (make-tag type name)))
+          (set! *tag-registry* (cons (cons name tag) *tag-registry*))
+          tag))))
+
+(define (lookup-tag-name name)
+  (let loop ((entries *tag-registry*))
+    (cond ((null? entries) #f)
+          ((string-ci=? name (car (car entries))) (cdr (car entries)))
+          (else (loop (cdr entries))))))
+
+(define (raise-tag-error! message)
+  (raise (list 'ada-exception *ada-tag-error* message)))
 (define *type-default-component-values* '())
 (define *component-default-override* #f)
 
@@ -1353,21 +1509,36 @@
 (define (specialize-record-type-with-constraints base constraints env)
   (let* ((discs (record-discriminants base))
          (values (map (lambda (c) (eval-expr c env)) constraints))
-         (env2 (extend-env env)))
+         (decl-env (let ((entry (assq base *record-type-envs*)))
+                     (and entry (cdr entry))))
+         (env2 (extend-env
+                (if decl-env
+                    (append env decl-env)
+                    env))))
     (if (> (length values) (length discs))
         (ada-internal-error "too many discriminant constraints"))
     (let loop ((ds discs) (vs values) (bindings '()))
       (if (null? ds)
-          (make-specialized-record-type
-           (type-name base)
-           (append
-            (reverse
-             (map (lambda (b)
-                    (list (car b) (cadr b) (caddr b)))
-                  bindings))
-            (concrete-record-fields base env2))
-           (reverse (map (lambda (b) (cons (car b) (caddr b)))
-                         bindings)))
+          (let ((result
+                 (make-specialized-record-type
+                  (type-name base)
+                  (append
+                   (reverse
+                    (map (lambda (b)
+                           (list (car b) (cadr b) (caddr b)))
+                         bindings))
+                   (concrete-record-fields base env2))
+                  (reverse (map (lambda (b) (cons (car b) (caddr b)))
+                                bindings)))))
+            (unless (assq result *record-specialized-from*)
+              (set! *record-specialized-from*
+                    (cons (cons result base) *record-specialized-from*)))
+            (let ((entry (assq base *type-qualified-names*)))
+              (when entry
+                (set! *type-qualified-names*
+                      (cons (cons result (cdr entry))
+                            *type-qualified-names*))))
+            result)
           (let* ((d (car ds))
                  (name (car d))
                  (type (resolve-type-spec (cadr d) env2))
@@ -1545,7 +1716,11 @@
 (define (make-field-default expr env type)
   (vector 'field-default expr env type))
 (define (field-default-value field)
-  (let ((default (caddr field)))
+  (let ((default
+         (if (and (vector? field)
+                  (eq? (vector-ref field 0) 'field-default))
+             field
+             (caddr field))))
     (if (and (vector? default) (eq? (vector-ref default 0) 'field-default))
         (let ((expr (vector-ref default 1))
               (env (vector-ref default 2))
@@ -1575,6 +1750,7 @@
                value))
          (make-enum-value type (enum-low type))))
     ((access) (null-access))
+    ((tag-type) (make-tag #f ""))
     ((protected-type) (make-protected-object type))
     ((task-type) (make-task-value type))
     ((string)
@@ -3353,13 +3529,16 @@
         ((record-type? type)
          (if (not (record-value? value))
              (ada-internal-error "cannot convert to record type")
-             (make-record-value
-              type
-              (map (lambda (entry)
-                     (cons (car entry)
-                           (make-cell (location-type (cdr entry)) #t
-                                      (location-get (cdr entry)))))
-                   (record-value-fields value)))))
+             (let ((result
+                    (make-record-value
+                     type
+                     (map (lambda (entry)
+                            (cons (car entry)
+                                  (make-cell (location-type (cdr entry)) #t
+                                             (location-get (cdr entry)))))
+                          (record-value-fields value)))))
+               (record-value-set-tag! result (record-value-tag value))
+               result)))
         ((access-type? type)
          (if (not (access-value? value))
              (ada-internal-error "cannot convert to access type")
@@ -3695,6 +3874,19 @@
                    (dereference-access base0)
                    base0)))
     (case attr
+      ((tag)
+       (let ((type (cond ((record-value? base) (record-value-tag base))
+                         ((task-value? base) (task-value-type base))
+                         ((and (pair? base) (record-type? base)) base)
+                         ((and (pair? base) (tag-type? base)) base)
+                         (else #f))))
+         (if type
+             (make-registered-tag type)
+             (ada-internal-error "'Tag requires a tagged value or type"))))
+      ((external_tag)
+       (if (and (pair? base) (record-type? base))
+           (tag-name-for-type base)
+           (ada-internal-error "'External_Tag requires a tagged type")))
       ((image)
        (ada-image (attribute-argument base arg-exprs env) #f))
       ((length)
@@ -5018,8 +5210,32 @@
     ((access-value? value) (access-value-type value))
         ((array-value? value) (array-value-type value))
         ((record-value? value) (record-value-type value))
+        ((tag-value? value) (list 'tag-type 'ada.tags.tag))
         ((protected-value? value) (protected-value-type value))
         (else (ada-internal-error "cannot infer the type of a constant"))))
+
+(define (record-declaration-env def env)
+  (if (eq? (car def) 'record-extension-def)
+      (let* ((spec (cadr def))
+             (base-name (and (pair? spec)
+                             (case (car spec)
+                               ((type-ref) (cadr spec))
+                               ((constrained-array) (cadr spec))
+                               (else #f))))
+             (base (and base-name
+                        (guard (e (#t #f))
+                          (lookup-type base-name env))))
+             (entry (and base (assq base *record-type-envs*)))
+             (entry
+              (or entry
+                  (and base-name
+                       (let loop ((all *record-type-envs*))
+                         (cond ((null? all) #f)
+                               ((eq? (type-name (caar all)) base-name)
+                                (car all))
+                               (else (loop (cdr all)))))))))
+        (if entry (append env (cdr entry)) env))
+      env))
 
 (define (resolve-protected-operation op env)
   (case (car op)
@@ -5292,8 +5508,19 @@
                                       extras)))))
                     (register-type-interfaces! name interfaces)
                     (mark-tagged-type! name (type-name base))
-                    (make-record-type name
-                                      (append (record-fields base) resolved)))))
+                    (cond
+                      ((record-type-constrained? base)
+                       (make-specialized-record-type
+                        name (append (record-fields base) resolved)
+                        (record-constraints base)))
+                      ((discriminated-record-type? base)
+                       (make-record-full
+                        name (append (record-fields base) resolved)
+                        (record-discriminants base)
+                        (record-variants base) '()))
+                      (else
+                       (make-record-type
+                        name (append (record-fields base) resolved)))))))
                ((record-def)
                 (let ((fields (cadr def))
                       (discriminants (caddr def))
@@ -5375,6 +5602,12 @@
                (set-cdr! existing (cdr descriptor))
                (set! descriptor existing))
              (define-type! name descriptor env)))
+       (when (and (pair? descriptor) (eq? (type-tag descriptor) 'record)
+                  (not (assq descriptor *record-type-envs*)))
+         (set! *record-type-envs*
+               (cons (cons descriptor
+                           (record-declaration-env def env))
+                     *record-type-envs*)))
        (when (memq (car def) '(generic-range-def generic-enum-def))
          (set! *generic-formal-type-names*
                (cons name *generic-formal-type-names*)))
@@ -6088,6 +6321,13 @@
     (when (< namespace 3)
       (for-each
        (lambda (entry)
+         (when (and (= namespace 1)
+                    (not (assq (cdr entry) *type-qualified-names*)))
+           (set! *type-qualified-names*
+                 (cons (cons (cdr entry)
+                             (symbol->string
+                              (symbol-append package-name "." (car entry))))
+                       *type-qualified-names*)))
          (import-visible-binding!
           (car env) namespace
           (symbol-append package-name "." (car entry))
@@ -6228,6 +6468,10 @@
 (define (interpret-units units)
   (set! *package-frames* '())
   (set! *separate-units* '())
+  (set! *type-qualified-names* '())
+  (set! *record-type-envs* '())
+  (set! *record-specialized-from* '())
+  (set! *tag-registry* '())
   (let ((env (make-global-environment))
         (specs '())
         (bodies '())
