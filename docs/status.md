@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-90 passed, 0 failed, 0 skipped
+91 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -30,6 +30,7 @@ Covered by the differential suite:
 | `features` | arrays, records, enums, strings, slices, `case`, reverse loops, `in out`, nested calls |
 | `numeric` | floats, conversions, `mod`/`rem`, booleans, chars, `'Pos`/`'Val`/`'Succ`/`'Pred`, defaults, named arguments, subtype attributes |
 | `loops` | `while`, plain `loop`/`exit`, `declare` blocks, constants, array element assignment |
+| `goto_labels` | Ada 83 labels (`<<label>>` and identifier labels), forward/backward `goto`, loops, and block exit |
 | `nested` | nested functions, captured variables, mutual recursion, forward declarations |
 | `alias` | `in out` aliasing of an array element |
 | `control` | `elsif`, `and then`/`or else`, `New_Line`, array updates |

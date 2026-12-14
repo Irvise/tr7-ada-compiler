@@ -47,8 +47,9 @@ The compiler accepts a mixed contemporary Ada superset while bootstrapping, but
 feature work is prioritized by Ada generation:
 
 1. **Ada 83 baseline** -- complete core language and runtime semantics first:
-   labels and `goto`, exact fixed-point semantics, tasking/rendezvous, generic
-   formal objects/subprograms/packages, and static visibility/legality checks.
+   exact fixed-point semantics, tasking/rendezvous, generic formal
+   objects/subprograms/packages, and static visibility/legality checks
+   (labels and `goto` are implemented).
 2. **Ada 95** -- tagged types, child units, protected objects, access-to-
    subprogram, controlled types, and the Ada 95 predefined library.
 3. **Ada 2005** -- interfaces, interface inheritance/task interfaces, and

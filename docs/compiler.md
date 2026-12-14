@@ -84,6 +84,9 @@ documented below and in `docs/known-issues.md`.
 - Array aggregate defaults with `<>`, `others => <>`, multiple index choices
   (`2 | 3 =>`), `Default_Value` and `Default_Component_Value`, including
   nested multi-dimensional and enum-indexed arrays.
+- Ada 83 statement labels (`<<Label>>` and identifier labels) and `goto`
+  statements across nested statements, loops and blocks, including forward
+  and backward jumps. Unreachable labels do not disturb control flow.
 - Expression functions (`function F return T is (Expr);`) and extended
   returns without a `do` part.
 - Controlled-type support: `Ada.Finalization.Controlled`, derived controlled

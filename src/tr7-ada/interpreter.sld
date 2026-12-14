@@ -13141,14 +13141,30 @@
 ;;; Statements
 ;; ---------------------------------------------------------------------------
 
+(define (statement-label stmt)
+  (and (pair? stmt) (eq? (car stmt) 'labeled)
+       (cadr stmt)))
+
+(define (find-label-index label stmts)
+  (let loop ((rest stmts) (index 0))
+    (cond ((null? rest) #f)
+          ((eq? (statement-label (car rest)) label) index)
+          (else (loop (cdr rest) (+ index 1))))))
+
 (define (execute-statements stmts env)
-  (let loop ((rest stmts))
+  (define (run-from rest)
     (if (null? rest)
         'normal
         (let ((signal (execute-statement (car rest) env)))
-          (if (eq? signal 'normal)
-              (loop (cdr rest))
-              signal)))))
+          (cond
+            ((eq? signal 'normal) (run-from (cdr rest)))
+            ((and (pair? signal) (eq? (car signal) 'goto))
+             (let ((index (find-label-index (cadr signal) stmts)))
+               (if index
+                   (run-from (list-tail stmts index))
+                   signal)))
+            (else signal)))))
+  (run-from stmts))
 
 (define (dispatch-exception condition handlers env
                               saved-return-type saved-stack)
@@ -13414,6 +13430,10 @@
                 (set! *suspended-tasks* (remove-eq task *suspended-tasks*))))))
       (cadr stmt))
      'normal)
+    ((labeled)
+     (execute-statement (caddr stmt) env))
+    ((goto)
+     (list 'goto (cadr stmt)))
     ((null-stmt) 'normal)
     ((raise-stmt)
      (let ((exception (cadr stmt))
