@@ -70,11 +70,17 @@ silently doing something different.
   nested multi-dimensional and enum-indexed arrays.
 - Expression functions (`function F return T is (Expr);`) and extended
   returns without a `do` part.
+- Initial tasking support: task/task type declarations and bodies, entries,
+  `accept` statements, entry calls, and synchronous rendezvous for the
+  currently supported single-entry model.
 - Array aggregate defaults with `<>`, `others => <>`, multiple index choices
   (`2 | 3 =>`), `Default_Value` and `Default_Component_Value`, including
   nested multi-dimensional aggregates and enum-indexed arrays.
 - Expression functions (`function F return T is (Expr);`) and extended
   returns without a `do` part.
+- Initial tasking support: task/task type declarations and bodies, entries,
+  `accept` statements, entry calls, and synchronous rendezvous for the
+  currently supported single-entry model.
 - Derived subprograms are inherited with substituted profiles, including
   their original default expressions.
 - Subprogram parameters with `in`, `out`, `in out`, and defaults; calls may
@@ -209,6 +215,8 @@ silently doing something different.
 - Tasking, protected objects, rendezvous.
 - Controlled types, interfaces, abstract tagged types, and full
   class-wide/interface dispatch.
+- Full concurrent tasking: select/else, entry families and queues, delays,
+  `Count`/`Callable` semantics, task activation rules and abort.
 - Some run-time checks (subtype range checks, division by zero, index/slice
   bounds) raise a catchable `Constraint_Error`. Other interpreter errors and
   arithmetic overflow remain ordinary diagnostics.

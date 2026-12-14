@@ -312,6 +312,15 @@
 (define (private-type? t) (and (pair? t) (eq? (car t) 'private)))
 (define (make-string-type name low high) (list 'string name low high))
 (define (make-access-type name designated) (list 'access name designated))
+(define (make-task-type name entries) (list 'task-type name entries))
+(define (task-type? t) (and (pair? t) (eq? (car t) 'task-type)))
+(define (task-type-entries t) (caddr t))
+(define (make-task-value type) (vector 'task type #f))
+(define (task-value? v) (and (vector? v) (eq? (vector-ref v 0) 'task)))
+(define (task-value-type v) (vector-ref v 1))
+(define *task-bodies* '())
+(define *current-task-entry* #f)
+
 (define (make-class-wide-type name base) (list 'class-wide name base))
 (define (class-wide-type? t) (and (pair? t) (eq? (car t) 'class-wide)))
 (define (class-wide-base t) (caddr t))
@@ -508,12 +517,22 @@
   (let ((type (access-value-type v)))
     (and type (access-type-designated type))))
 
+(define (record-type-constrained? type)
+  (or (pair? (record-constraints type))
+      (and (memq (type-name type) *constrained-record-types*) #t)))
+
 (define (make-record-value type fields)
-  (vector 'record type fields))
+  (vector 'record type fields (record-type-constrained? type)))
+(define (make-record-value-with-constrained type fields constrained?)
+  (vector 'record type fields constrained?))
 (define (record-value? v)
   (and (vector? v) (eq? (vector-ref v 0) 'record)))
 (define (record-value-type v) (vector-ref v 1))
 (define (record-value-fields v) (vector-ref v 2))
+(define (record-value-constrained? v)
+  (and (>= (vector-length v) 4) (vector-ref v 3)))
+(define (record-value-set-constrained! v flag)
+  (if (>= (vector-length v) 4) (vector-set! v 3 flag)))
 (define (record-field-location record field)
   (let ((entry (assq field (record-value-fields record))))
     (if entry
@@ -627,6 +646,10 @@
           (or (null-access? value)
               (type-accepts? (access-type-designated type)
                              (location-get (access-value-cell value))))))
+    ((task-type)
+     (and (task-value? value)
+          (eq? (type-name (task-value-type value))
+               (type-name type))))
     ((class-wide)
      (and (record-value? value)
           (record-descendant-of? (record-value-type value)
@@ -640,6 +663,14 @@
       (raise-constraint!
        (string-append where ": value does not match declared type "
                       (symbol->string (type-name type)))))))
+
+(define (coerce-record-assignment type value)
+  (if (and (record-type? type) (record-value? value))
+      (make-record-value-with-constrained
+       type (record-value-fields value)
+       (or (record-type-constrained? type)
+           (record-value-constrained? value)))
+      value))
 
 (define (copy-value value)
   (cond
@@ -662,7 +693,9 @@
                                             (location-mutable? (cdr entry))
                                             (copy-value (location-get (cdr entry))))))
                          (record-value-fields value))))
-       (make-record-value (record-value-type value) factors)))
+       (make-record-value-with-constrained
+        (record-value-type value) factors
+        (record-value-constrained? value))))
     (else value)))
 
 (define (comparison-value value)
@@ -929,6 +962,7 @@
 (define *derived-type-parents* '())
 (define *generic-formal-type-names* '())
 (define *tagged-type-parents* '())
+(define *constrained-record-types* '())
 (define *type-default-values* '())
 (define *type-default-component-values* '())
 (define *component-default-override* #f)
@@ -1226,6 +1260,7 @@
                value))
          (make-enum-value type (enum-low type))))
     ((access) (null-access))
+    ((task-type) (make-task-value type))
     ((string)
      (if (string-high type)
          (make-string (+ (- (string-high type) (or (string-low type) 1)) 1)
@@ -1737,6 +1772,7 @@
            (ada-internal-error "'Component_Size requires an array type")))
       ((constrained)
        (cond
+         ((record-value? base) (record-value-constrained? base))
          ((array-type? base)
           (not (any (lambda (d) (or (not (cadr d)) (not (caddr d))))
                     (array-type-dims base))))
@@ -2179,6 +2215,55 @@
             (else
              (ada-internal-error "selection requires a record value")))))))
 
+(define (accept-parameters entries name)
+  (let ((entry (let loop ((es entries))
+                 (cond ((null? es) #f)
+                       ((eq? (caar es) name) (car es))
+                       (else (loop (cdr es)))))))
+    (and entry (cadddr entry))))
+
+(define (call-task-entry task entry-name args caller-env)
+  (let* ((type (task-value-type task))
+         (body-entry (assq (type-name type) *task-bodies*))
+         (body-info (and body-entry (cdr body-entry)))
+         (decls (and body-info (vector-ref body-info 0)))
+         (body (and body-info (vector-ref body-info 1))))
+    (if (not body)
+        (ada-internal-error "task body is not defined"))
+    (let* ((frame (make-frame))
+           (task-env (cons frame
+                           (if body-info (vector-ref body-info 2)
+                               caller-env)))
+           (saved *current-task-entry*))
+      (exec-declarations decls task-env)
+      (set! *current-task-entry*
+            (list entry-name args caller-env frame))
+      (let ((signal (execute-body body task-env)))
+        (set! *current-task-entry* saved)
+        (if (not (eq? signal 'normal))
+            (ada-internal-error "invalid control signal in task body"))))))
+
+(define (execute-accept-stmt stmt env)
+  (if (not *current-task-entry*)
+      (ada-internal-error "accept outside a task entry call"))
+  (let ((name (list-ref stmt 1))
+        (call-name (car *current-task-entry*))
+        (args (cadr *current-task-entry*))
+        (caller-env (caddr *current-task-entry*))
+        (caller-frame (cadddr *current-task-entry*)))
+    (if (not (eq? name call-name))
+        'normal
+        (let* ((raw-params (list-ref stmt 3))
+               (params
+                (map (lambda (p)
+                       (list (car p) (cadr p)
+                             (resolve-type-spec (caddr p) env)
+                             (cadddr p)))
+                     raw-params))
+               (proc (make-procedure name params #f '() '() env)))
+          (bind-arguments! proc args caller-env caller-frame)
+          (execute-body (list-ref stmt 4) env)))))
+
 (define (eval-apply expr env)
   (let* ((base-expr (cadr expr))
          (args (caddr expr))
@@ -2209,7 +2294,12 @@
                 (else
                  (call-object (eval-name name env))))))
            ((and (pair? base-expr) (eq? (car base-expr) 'select))
-            (let ((base (eval-expr base-expr env)))
+            (let ((base-object (eval-expr (cadr base-expr) env)))
+              (cond
+                ((task-value? base-object)
+                 (call-task-entry base-object (caddr base-expr) args env))
+                (else
+              (let ((base (eval-expr base-expr env)))
               (cond
                 ((array-value? base) (eval-index base args env))
                 ((string? base) (eval-string-index base args env))
@@ -2217,7 +2307,7 @@
                  (ada-internal-error "record indexing is not supported"))
                 ((or (vector? base) (builtin? base))
                  (eval-procedure-call base args env))
-                (else (ada-internal-error "value is not callable")))))
+                (else (ada-internal-error "value is not callable"))))))))
            (else
             (call-object (eval-expr base-expr env)))))))))
 
@@ -2333,6 +2423,7 @@
            (ada-internal-error "'Component_Size requires an array type")))
       ((constrained)
        (cond
+         ((record-value? base) (record-value-constrained? base))
          ((array-type? base)
           (not (any (lambda (d) (or (not (cadr d)) (not (caddr d))))
                     (array-type-dims base))))
@@ -2872,6 +2963,7 @@
            (ada-internal-error "'Component_Size requires an array type")))
       ((constrained)
        (cond
+         ((record-value? base) (record-value-constrained? base))
          ((array-type? base)
           (not (any (lambda (d) (or (not (cadr d)) (not (caddr d))))
                     (array-type-dims base))))
@@ -3608,6 +3700,29 @@
   (let ((entry (and (pair? type) (assq (type-name type) subst))))
     (if entry (cdr entry) type)))
 
+(define (expand-generic-formals formals)
+  (let loop ((rest formals) (acc '()))
+    (cond
+      ((null? rest) (reverse acc))
+      ((eq? (caar rest) 'type-decl)
+       (loop (cdr rest)
+             (cons (list 'type (car (cdar rest)) (caddr (car rest))) acc)))
+      ((eq? (caar rest) 'generic-object-decl)
+       (let* ((decl (car rest))
+              (names (cadr decl))
+              (mode (caddr decl))
+              (type (cadddr decl)))
+         (loop (cdr rest)
+               (append (reverse
+                        (map (lambda (n) (list 'object n mode type)) names))
+                       acc))))
+      (else (loop (cdr rest) acc)))))
+
+(define (generic-actual-expression spec)
+  (if (and (pair? spec) (eq? (car spec) 'type-ref))
+      (list 'name (cadr spec))
+      spec))
+
 (define (subprogram-instance target actuals env name)
   (let* ((params (procedure-params target))
          (ret (procedure-return target))
@@ -3787,14 +3902,14 @@
             ((memq mode '(out in-out))
              (define-object! name (eval-lvalue arg caller-env) (list frame)))
             (else
-             (define-object!
-              name
-              (make-cell type #t
-                         (copy-value
-                          (require-type type
-                                        (eval-expr-typed arg caller-env type)
-                                        (symbol->string name))))
-              (list frame)))))
+             (let ((value (copy-value
+                           (require-type type
+                                         (eval-expr-typed arg caller-env type)
+                                         (symbol->string name)))))
+               (when (record-value? value)
+                 (record-value-set-constrained! value #t))
+               (define-object! name (make-cell type #t value)
+                               (list frame))))))
         (loop (+ index 1))))))
 
 (define (call-closure proc arg-asts caller-env)
@@ -3844,9 +3959,11 @@
 
 (define (eval-object-init init type env name)
   (require-type type
-                (if init
-                    (copy-value (eval-expr-typed init env type))
-                    (default-value type))
+                (coerce-record-assignment
+                 type
+                 (if init
+                     (copy-value (eval-expr-typed init env type))
+                     (default-value type)))
                 (symbol->string name)))
 
 (define (value-declared-type value)
@@ -3884,7 +4001,13 @@
                  (type (if (and constant (not init) type)
                            type
                            (or type (value-declared-type raw-value))))
-                 (value raw-value)
+                 (value (if (and (record-value? raw-value)
+                                 (or constant
+                                     (record-type-constrained? type)))
+                            (begin
+                              (record-value-set-constrained! raw-value #t)
+                              raw-value)
+                            raw-value))
                  (object-type
                   (if (and (string-type? type)
                            (string? value)
@@ -3947,6 +4070,10 @@
                   (make-array-type-dims
                    name (car (car dims)) (cadr (car dims)) (caddr (car dims))
                    elem name dims)))
+               ((incomplete-type-decl)
+                (make-private-type name))
+               ((task-type-decl)
+                (make-task-type name (cadr def)))
                ((null-record-def)
                 (make-record-type name '()))
                ((null-tagged-record-def)
@@ -4044,7 +4171,9 @@
                            (array-type-dims base))))
                     ((record)
                      (cond
-                       ((pair? (record-constraints base))
+                       ((record-type-constrained? base)
+                        (set! *constrained-record-types*
+                              (cons name *constrained-record-types*))
                         (make-specialized-record-type
                          name (record-fields base) (record-constraints base)))
                        ((discriminated-record-type? base)
@@ -4255,6 +4384,27 @@
        (set! *private-scope* #t)
        (exec-declarations (cadr decl) env)
        (set! *private-scope* saved)))
+    ((incomplete-type-decl)
+     (define-type! (cadr decl) (make-private-type (cadr decl)) env))
+    ((generic-object-decl) (if #f #f))
+    ((task-type-decl)
+     (define-type! (cadr decl)
+                   (make-task-type (cadr decl) (caddr decl)) env))
+    ((task-decl)
+     (let ((type (make-task-type (cadr decl) (caddr decl))))
+       (define-object! (cadr decl)
+                       (make-cell type #t (make-task-value type))
+                       env)))
+    ((task-body-decl)
+     (let* ((name (cadr decl))
+            (info (vector (caddr decl) (cadddr decl) env)))
+       (set! *task-bodies* (cons (cons name info) *task-bodies*))
+       (let ((type (lookup-type name env)))
+         (when (and type (task-type? type)
+                    (null? (task-type-entries type)))
+           (let ((task-env (cons (make-frame) env)))
+             (exec-declarations (caddr decl) task-env)
+             (execute-body (cadddr decl) task-env))))))
     ((generic-declaration)
      (let* ((formals (cadr decl))
             (unit (caddr decl)))
@@ -4270,20 +4420,37 @@
                           (ada-internal-error
                            (string-append "unknown generic package "
                                           (symbol->string target)))))
-            (formals (vector-ref template 2))
+            (formals (expand-generic-formals (vector-ref template 2)))
             (spec (vector-ref template 3))
             (body-decls (vector-ref template 4))
             (body-stmts (vector-ref template 5))
-            (actuals (map (lambda (s) (resolve-type-spec s env))
-                          actual-specs))
-            (formal-names (map cadr formals))
             (formal-frame (make-frame))
             (frame (make-frame))
             (penv (cons frame (cons formal-frame env))))
-       (if (not (= (length formal-names) (length actuals)))
+       (if (not (= (length formals) (length actual-specs)))
            (ada-internal-error "generic package actual count mismatch"))
-       (for-each (lambda (n t) (define-in-frame! formal-frame 1 n t))
-                 formal-names actuals)
+       (for-each
+        (lambda (formal actual-spec)
+          (if (eq? (car formal) 'type)
+              (define-in-frame! formal-frame 1 (cadr formal)
+                                (resolve-type-spec actual-spec env))
+              (let* ((name (cadr formal))
+                     (mode (caddr formal))
+                     (type (resolve-type-spec (cadddr formal) env))
+                     (actual-expr (generic-actual-expression actual-spec)))
+                (if (memq mode '(out in-out))
+                    (define-object! name (eval-lvalue actual-expr env)
+                                    (list formal-frame))
+                    (let ((value
+                           (copy-value
+                            (require-type type
+                                          (eval-expr-typed actual-expr env type)
+                                          (symbol->string name)))))
+                      (when (record-value? value)
+                        (record-value-set-constrained! value #t))
+                      (define-object! name (make-cell type #t value)
+                                      (list formal-frame)))))))
+        formals actual-specs)
        (register-package-frame! name frame)
        (apply-use-clauses! (cadddr spec) frame env)
        (exec-declarations (caddr spec) penv)
@@ -4395,7 +4562,10 @@
      (let* ((target (eval-lvalue (cadr stmt) env))
             (type (location-type target))
             (value (eval-expr-typed (caddr stmt) env type)))
-       (location-set! target (copy-value (require-type type value "assignment")))
+       (location-set! target
+                      (copy-value
+                       (coerce-record-assignment
+                        type (require-type type value "assignment"))))
        'normal))
     ((call-stmt)
      (eval-expr (cadr stmt) env)
@@ -4570,6 +4740,8 @@
          (list 'return 'no-value)
          (list 'return
                (eval-expr-typed (cadr stmt) env *return-type*))))
+    ((accept-stmt) (execute-accept-stmt stmt env))
+    ((delay-stmt) 'normal)
     ((null-stmt) 'normal)
     ((raise-stmt)
      (let ((exception (cadr stmt))

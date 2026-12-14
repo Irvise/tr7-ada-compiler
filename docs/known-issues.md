@@ -21,8 +21,9 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## Language / runtime
 
-- No tasking, protected objects, rendezvous, abort, or asynchronous transfer
-  of control.
+- Tasking support is synchronous and limited to simple task/entry/accept
+  rendezvous; concurrency, select alternatives, entry queues/families,
+  delays, abort and protected objects are not implemented.
 - Generic support is limited to formal scalar/enumeration types plus generic
   subprogram and package instantiation; formal objects/subprograms/packages
   and full generic contract checking are not implemented.
@@ -48,7 +49,7 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## ACATS
 
-Sixty-four tests pass today (see `tests/acats/passing.txt`). Many tests still
+Sixty-seven tests pass today (see `tests/acats/passing.txt`). Many tests still
 fail at unsupported declarations such as fixed-point subtype syntax, nested
-packages and tasking. The harness is
+packages, advanced tasking and controlled types. The harness is
 honest about this: `make acats` runs only the currently passing list.
