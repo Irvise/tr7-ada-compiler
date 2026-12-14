@@ -1886,7 +1886,7 @@
                                 env)))
          (when proc (define-proc! proc-name proc (list wm-frame)))))
      '(to_set to_sequence to_mapping value is_in is_subset to_domain to_range
-       or and xor not))
+       or and xor not -))
     (define-proc!
      'to_set
      (builtin "ada.strings.wide_maps.to_set"
@@ -2443,7 +2443,7 @@
        (let ((proc (lookup-proc (symbol-append 'ada.strings.maps. proc-name)
                                 env)))
          (when proc (define-proc! proc-name proc (list wm-frame)))))
-     '(or and xor not))
+     '(or and xor not -))
     (for-each
      (lambda (proc-name)
        (let ((proc (lookup-proc (symbol-append 'ada.strings.fixed. proc-name)
@@ -3459,6 +3459,67 @@
     (define-type! 'character_sequence sequence-type (list maps-frame))
     (define-type! 'character_set set-type (list maps-frame))
     (define-type! 'character_mapping mapping-type (list maps-frame))
+    (let* ((range-type
+            (make-record-type
+             'character_range
+             (list (list 'low character-type
+                         (make-field-default #f env character-type))
+                   (list 'high character-type
+                         (make-field-default #f env character-type)))))
+           (ranges-dims (list (list 'character_range #f #f)))
+           (ranges-type
+            (make-array-type-dims
+             'character_ranges 'character_range 1 #f range-type
+             'character_ranges ranges-dims)))
+      (define-type! 'character_range range-type (list maps-frame))
+      (define-type! 'character_ranges ranges-type (list maps-frame))
+      (define-proc!
+       'to_ranges
+       (builtin "ada.strings.maps.to_ranges"
+                (lambda (args)
+                  (let* ((value (car args))
+                         (elems (if (character-set-value? value)
+                                    (array-value-elems value)
+                                    (array-value-elems value)))
+                         (n (vector-length elems))
+                         (records '()))
+                    (let loop ((i 0) (start #f))
+                      (cond
+                        ((>= i n)
+                         (when start
+                           (set! records
+                                 (cons (cons start (- n 1)) records))))
+                        ((and (character-set-value? value)
+                              (vector-ref elems i))
+                         (loop (+ i 1) (or start i)))
+                        (start
+                         (set! records
+                               (cons (cons start (- i 1)) records))
+                         (loop (+ i 1) #f))
+                        (else (loop (+ i 1) #f))))
+                    (let* ((ranges (reverse records))
+                           (count (length ranges))
+                           (result (make-vector count)))
+                      (let loop ((i 0) (rs ranges))
+                        (when (pair? rs)
+                          (let ((range (car rs)))
+                            (vector-set!
+                             result i
+                             (make-record-value
+                              range-type
+                              (list
+                               (cons 'low
+                                     (make-cell character-type #f
+                                                (integer->char (car range))))
+                               (cons 'high
+                                     (make-cell character-type #f
+                                                (integer->char
+                                                 (cdr range))))))))
+                          (loop (+ i 1) (cdr rs))))
+                      (make-array-value-dims
+                       ranges-type (list (list 'character_range 1 count))
+                       result)))))
+       (list maps-frame)))
     (define-object! 'identity
                     (make-cell mapping-type #f
                                (identity-character-mapping mapping-type))
@@ -3545,6 +3606,12 @@
      'to_range
      (builtin "ada.strings.maps.to_range"
               (lambda (args) (mapping-range (car args))))
+     (list maps-frame))
+    (define-proc!
+     '-
+     (builtin "ada.strings.maps.-"
+              (lambda (args)
+                (character-set-binary 'difference (car args) (cadr args))))
      (list maps-frame))
     (define-proc!
      'or
