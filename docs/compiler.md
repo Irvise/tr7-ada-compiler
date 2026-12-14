@@ -68,8 +68,9 @@ silently doing something different.
   (`function F ... renames G;`) are supported.
 - Operator-symbol subprogram names (`function "+" ...`), unary and binary
   operator calls, and operator renaming.
-- Limited generic subprogram support: formal scalar types (`type T is
-  range <>;`) and subprogram instantiation (`function "+" is new G (T);`).
+- Limited generic support: formal scalar/enumeration types, generic
+  subprograms (`function "+" is new G (T);`) and generic packages
+  (`package P is new G (T);`).
 - Overloads are resolved by argument count and by checking actual argument
   types against parameter types where they can be evaluated.
 - `pragma` is skipped.
@@ -189,8 +190,8 @@ silently doing something different.
 - Package `private` sections are parsed; private declarations are hidden from
   `use` and package qualification, though full Ada visibility legality is not
   checked.
-- Generic packages, generic formal objects/subprograms and full generic
-  contract checking.
+- Generic formal objects/subprograms/packages and full generic contract
+  checking.
 - Tasking, protected objects, rendezvous.
 - Controlled types.
 - Tagged types, interfaces, class-wide programming.

@@ -23,9 +23,9 @@ authoritative feature matrix is `docs/compiler.md`.
 
 - No tasking, protected objects, rendezvous, abort, or asynchronous transfer
   of control.
-- Generic support is limited to formal scalar types and generic subprogram
-  instantiation; generic packages and formal subprograms/objects are not
-  implemented.
+- Generic support is limited to formal scalar/enumeration types plus generic
+  subprogram and package instantiation; formal objects/subprograms/packages
+  and full generic contract checking are not implemented.
 - Basic access types, allocators, discriminated records (including variant
   parts and private full views) are implemented. Controlled, tagged,
   interface and class-wide types are not.
@@ -47,7 +47,7 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## ACATS
 
-Fifty tests pass today (see `tests/acats/passing.txt`). Many tests still
+Fifty-seven tests pass today (see `tests/acats/passing.txt`). Many tests still
 fail at unsupported declarations such as fixed-point subtype syntax, nested
 packages and tasking. The harness is
 honest about this: `make acats` runs only the currently passing list.

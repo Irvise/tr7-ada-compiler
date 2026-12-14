@@ -16,7 +16,7 @@ stdout and exit status. GNAT is used only as an oracle.
 Latest result:
 
 ```
-51 passed, 0 failed, 0 skipped
+52 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -50,12 +50,13 @@ Covered by the differential suite:
 | `access_discriminants` | access types, allocators, implicit dereference, discriminated records with variant parts, private full views |
 | `derived_returns` | derived subprogram defaults, subprogram renaming, extended return statements |
 | `operator_names` | operator-symbol declarations, unary/binary operator calls, generic scalar instantiation |
+| `generic_package` | generic package spec instantiation, formal scalar/enumeration types, dependent subtypes |
 | `errors/*` | constant components, character/float subtype violations, string length changes, uncaught `raise`, loop-variable assignment, undeclared names must fail |
 
 ## Not yet verified
 
-Tasking, generic packages, child units, tagged/controlled types, and the full
-predefined library are not implemented. See `docs/compiler.md`.
+Tasking, advanced generic contracts, child units, tagged/controlled types,
+and the full predefined library are not implemented. See `docs/compiler.md`.
 
 ACATS is vendored as `third_party/acats`. The current bootstrap passes a
 first small set of official tests (run `make acats`):
@@ -68,8 +69,9 @@ c34005m  c34005o  c34005p  c34005r  c34005s  c34005u
 c34005v  c34006a  c34007a  c34007d  c34007f  c34007g
 c34007i  c34007m  c34007p  c34007r  c34007s  c34007u
 c34007v  c34009d  c34009f  c34009g  c34009j  c34009l
-c34012a  c34014g  c34014n  c34014p  c34014r  c34014t
-c34014u  c34018a
+c34012a  c34014a  c34014c  c34014e  c34014g  c34014h
+c34014n  c34014p  c34014r  c34014t  c34014u  c34018a
+c35003a  c35003b  c35003d
 ```
 
 These cover derived enumeration/Boolean/integer types, base-type ranges,

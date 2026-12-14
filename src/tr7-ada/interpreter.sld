@@ -940,14 +940,35 @@
     ((eq? (car index) 'index-box)
      (list (or (cadr index) 'integer) #f #f))
     ((eq? (car index) 'index-range)
-     (list (or (cadr index) 'integer)
-           (eval-expr (caddr index) env)
-           (eval-expr (cadddr index) env)))
+     (let* ((name (or (cadr index) 'integer))
+            (it (lookup-type name env))
+            (low (eval-expr (caddr index) env))
+            (high (eval-expr (cadddr index) env)))
+       (when it
+         (cond
+           ((scalar-type? it)
+            (if (or (and (scalar-low it) (number-value? low)
+                         (< low (scalar-low it)))
+                    (and (scalar-high it) (number-value? high)
+                         (> high (scalar-high it))))
+                (raise-constraint! "array index range is outside its type")))
+           ((enum-type? it)
+            (if (and (enum-value? low) (enum-value? high))
+                (let ((li (enum-value-index low))
+                      (hi (enum-value-index high)))
+                  (if (or (< li (enum-low it)) (> hi (enum-high it)))
+                      (raise-constraint!
+                       "array index range is outside its subtype")))
+                (ada-internal-error "invalid enumeration index bounds")))))
+       (list name low high)))
     (else
      (let ((it (lookup-type (cadr index) env)))
-       (if (and it (scalar-type? it))
-           (list (cadr index) (scalar-low it) (scalar-high it))
-           (ada-internal-error "invalid array index type"))))))
+       (cond
+         ((and it (scalar-type? it))
+          (list (cadr index) (scalar-low it) (scalar-high it)))
+         ((and it (enum-type? it))
+          (list (cadr index) (enum-low it) (enum-high it)))
+         (else (ada-internal-error "invalid array index type")))))))
 
 (define (specialize-record-type-with-constraints base constraints env)
   (let* ((discs (record-discriminants base))
@@ -979,6 +1000,41 @@
             (loop (cdr ds) (if (pair? vs) (cdr vs) '())
                   (cons (list name type value) bindings)))))))
 
+(define (constrain-range-type base low high)
+  (cond
+    ((scalar-type? base)
+     (let ((base-low (scalar-base-low base))
+           (base-high (scalar-base-high base)))
+       (if (or (and base-low (number-value? low) (< low base-low))
+               (and base-high (number-value? high) (> high base-high))
+               (and (scalar-low base) (number-value? low)
+                    (< low (scalar-low base)))
+               (and (scalar-high base) (number-value? high)
+                    (> high (scalar-high base))))
+           (raise-constraint! "subtype range is outside the base type"))
+       (if (eq? (scalar-base base) 'float)
+           (make-scalar-float-full
+            (symbol-append (type-name base) "-range")
+            low high base-low base-high
+            (scalar-digits base) (scalar-base-digits base)
+            (scalar-delta base) (scalar-base-delta base))
+           (make-scalar-type-constrained
+            (symbol-append (type-name base) "-range")
+            (scalar-base base) low high base-low base-high))))
+    ((enum-type? base)
+     (if (and (enum-value? low) (enum-value? high))
+         (let ((li (enum-value-index low))
+               (hi (enum-value-index high)))
+           (if (or (< li (enum-low base)) (> hi (enum-high base)))
+               (raise-constraint! "subtype range is outside the base type"))
+           (make-enum-subtype
+            (symbol-append (type-name base) "-range")
+            (enum-literals base) li hi (enum-base-name base)))
+         (ada-internal-error
+          "enumeration range bounds must be enumeration values")))
+    (else
+     (ada-internal-error "range constraints require a discrete type"))))
+
 (define (resolve-type-spec spec env)
   (case (car spec)
     ((type-ref)
@@ -994,31 +1050,17 @@
                                       (symbol->string base-name)))))
             (low (eval-expr (caddr spec) env))
             (high (eval-expr (cadddr spec) env)))
-       (cond
-         ((scalar-type? base)
-          (if (eq? (scalar-base base) 'float)
-              (make-scalar-float-full
-               (symbol-append (type-name base) "-range")
-               low high
-               (scalar-base-low base) (scalar-base-high base)
-               (scalar-digits base) (scalar-base-digits base)
-               (scalar-delta base) (scalar-base-delta base))
-              (make-scalar-type-constrained
-               (symbol-append (type-name base) "-range")
-               (scalar-base base) low high
-               (scalar-base-low base) (scalar-base-high base))))
-         ((enum-type? base)
-          (if (and (enum-value? low) (enum-value? high))
-              (make-enum-subtype
-               (symbol-append (type-name base) "-range")
-               (enum-literals base)
-               (enum-value-index low)
-               (enum-value-index high)
-               (enum-base-name base))
-              (ada-internal-error
-               "enumeration range bounds must be enumeration values")))
-         (else
-          (ada-internal-error "range constraints require a discrete type")))))
+       (constrain-range-type base low high)))
+    ((range-type-expr)
+     (let* ((base-name (cadr spec))
+            (base (or (lookup-type base-name env)
+                      (ada-internal-error
+                       (string-append "undeclared type "
+                                      (symbol->string base-name)))))
+            (bounds (eval-expr (caddr spec) env)))
+       (if (not (and (pair? bounds) (eq? (car bounds) 'range)))
+           (ada-internal-error "range constraint needs a range value"))
+       (constrain-range-type base (cadr bounds) (caddr bounds))))
     ((constrained-array)
      (let* ((base-name (cadr spec))
             (constraints (caddr spec))
@@ -1848,7 +1890,8 @@
        (cond ((null? candidates) proc)
              ((null? complete)
               (eval-procedure-call (car candidates) '() env))
-             (else (eval-procedure-call (car (reverse complete)) '() env)))))
+             (else (eval-procedure-call (choose-complete-procedure complete)
+                                        '() env)))))
     (else proc)))
 
 (define (eval-name name env)
@@ -2248,7 +2291,7 @@
                   (else (loop (cdr ps) (cons (car ps) acc)))))))
     (cond ((null? matching) (ada-internal-error "no matching overload for call"))
           ((null? complete) (car matching))
-          (else (car (reverse complete))))))
+          (else (choose-complete-procedure complete)))))
 
 (define (eval-procedure-call proc args env)
   (cond
@@ -3623,6 +3666,8 @@
                 (make-enum-type name (cadr def)))
                ((generic-range-def)
                 (make-scalar-type name 'integer min-integer max-integer))
+               ((generic-enum-def)
+                (make-enum-type name '(generic_first generic_middle generic_last)))
                ((array-def)
                 (let* ((indices (cadr def))
                        (elem (resolve-type-spec (caddr def) env))
@@ -3711,7 +3756,7 @@
                (set-cdr! existing (cdr descriptor))
                (set! descriptor existing))
              (define-type! name descriptor env)))
-       (when (eq? (car def) 'generic-range-def)
+       (when (memq (car def) '(generic-range-def generic-enum-def))
          (set! *generic-formal-type-names*
                (cons name *generic-formal-type-names*)))
        (if (and (eq? (car def) 'derived-def)
@@ -3887,6 +3932,45 @@
        (set! *private-scope* #t)
        (exec-declarations (cadr decl) env)
        (set! *private-scope* saved)))
+    ((generic-declaration)
+     (let* ((formals (cadr decl))
+            (unit (caddr decl)))
+       (exec-declarations formals env)
+       (exec-declaration unit env)
+       (if (eq? (car unit) 'package-spec)
+           (register-generic-package-template! (cadr unit) formals unit))))
+    ((package-instantiation)
+     (let* ((name (cadr decl))
+            (target (caddr decl))
+            (actual-specs (cadddr decl))
+            (template (or (find-generic-package-template target)
+                          (ada-internal-error
+                           (string-append "unknown generic package "
+                                          (symbol->string target)))))
+            (formals (vector-ref template 2))
+            (spec (vector-ref template 3))
+            (body-decls (vector-ref template 4))
+            (body-stmts (vector-ref template 5))
+            (actuals (map (lambda (s) (resolve-type-spec s env))
+                          actual-specs))
+            (formal-names (map cadr formals))
+            (formal-frame (make-frame))
+            (frame (make-frame))
+            (penv (cons frame (cons formal-frame env))))
+       (if (not (= (length formal-names) (length actuals)))
+           (ada-internal-error "generic package actual count mismatch"))
+       (for-each (lambda (n t) (define-in-frame! formal-frame 1 n t))
+                 formal-names actuals)
+       (register-package-frame! name frame)
+       (apply-use-clauses! (cadddr spec) frame env)
+       (exec-declarations (caddr spec) penv)
+       (when body-decls
+         (exec-declarations body-decls penv)
+         (let ((signal (execute-body body-stmts penv)))
+           (when (not (eq? signal 'normal))
+             (ada-internal-error
+              "invalid control signal in generic package body"))))
+       (mirror-package! name frame env)))
     ((package-spec)
      (let* ((name (cadr decl))
             (decls (caddr decl))
@@ -3902,15 +3986,22 @@
             (decls (caddr decl))
             (stmts (cadddr decl))
             (contexts (car (cddddr decl)))
+            (template (find-generic-package-template name))
             (frame (or (find-package-frame name)
                        (ada-internal-error "package body without spec")))
             (penv (cons frame env)))
-       (apply-use-clauses! contexts frame env)
-       (exec-declarations decls penv)
-       (mirror-package! name frame env)
-       (let ((signal (execute-body stmts penv)))
-         (when (not (eq? signal 'normal))
-           (ada-internal-error "invalid control signal in package body")))))
+       (if template
+           (begin
+             (vector-set! template 4 decls)
+             (vector-set! template 5 stmts))
+           (begin
+             (apply-use-clauses! contexts frame env)
+             (exec-declarations decls penv)
+             (mirror-package! name frame env)
+             (let ((signal (execute-body stmts penv)))
+               (when (not (eq? signal 'normal))
+                 (ada-internal-error
+                  "invalid control signal in package body")))))))
     ((use-clause)
      (import-package! (cadr decl) (car env) env))
     ((with-clause) (if #f #f))
@@ -4219,6 +4310,17 @@
 ;; ---------------------------------------------------------------------------
 
 (define *package-frames* '())
+(define *generic-package-templates* '())
+
+(define (find-generic-package-template name)
+  (let ((entry (assq name *generic-package-templates*)))
+    (and entry (cdr entry))))
+
+(define (register-generic-package-template! name formals unit)
+  (let ((template (vector 'generic-package name formals unit #f #f #f)))
+    (set! *generic-package-templates*
+          (cons (cons name template) *generic-package-templates*))
+    template))
 
 (define (find-package-frame name)
   (let ((entry (assq name *package-frames*)))
