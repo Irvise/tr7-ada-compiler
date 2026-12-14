@@ -65,11 +65,20 @@
 (define (expect-selected-component-name!)
   (let ((k (token-kind (peek-token))))
     (cond
-      ((or (eq? k 'ident) (eq? k 'keyword))
+      ((eq? k 'ident)
        (token-value (advance-token!)))
+      ((eq? k 'keyword)
+       (let ((value (token-value (peek-token))))
+         (advance-token!)
+         (if (operator-name? value)
+             (string->symbol (string-downcase
+                              (if (symbol? value)
+                                  (symbol->string value)
+                                  value)))
+             value)))
       ((and (eq? k 'string)
             (operator-name? (token-value (peek-token))))
-       (string->symbol (token-value (advance-token!))))
+       (string->symbol (string-downcase (token-value (advance-token!)))))
       (else (parse-error "expected a component or operator name")))))
 
 (define *operator-symbols*
@@ -78,7 +87,8 @@
 
 (define (operator-name? value)
   (let ((text (if (symbol? value) (symbol->string value) value)))
-    (and (string? text) (member text *operator-symbols*) #t)))
+    (and (string? text)
+         (member (string-downcase text) *operator-symbols*) #t)))
 
 (define (expect-defining-name!)
   (let ((tok (peek-token)))
@@ -88,9 +98,11 @@
       ((and (member (token-kind tok) '(string keyword))
             (operator-name? (token-value tok)))
        (advance-token!)
-       (string->symbol (if (symbol? (token-value tok))
-                           (symbol->string (token-value tok))
-                           (token-value tok))))
+       (string->symbol
+        (string-downcase
+         (if (symbol? (token-value tok))
+             (symbol->string (token-value tok))
+             (token-value tok)))))
       (else (parse-error "expected an identifier or operator symbol")))))
 
 (define (accept-defining-name!)

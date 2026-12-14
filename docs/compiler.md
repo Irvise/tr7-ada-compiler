@@ -90,10 +90,15 @@ silently doing something different.
   `Initialize` on default initialization, `Adjust` on initial values,
   allocation and assignment, `Finalize` before assignment and per-scope
   finalization at block/subprogram exit.
-- A focused `Ada.Strings.Fixed` subset: `Index`, `Count`, `Trim`,
-  `Replace_Slice`, operator `"*"` string construction, `Direction`,
-  `Trim_End`, `Ada.Strings.Maps.Character_Mapping` and `Identity`, plus
-  lower-bound tracking for string slices.
+- A focused `Ada.Strings.Fixed` subset: `Index`, `Index_Non_Blank`,
+  `Find_Token`, `Count`, `Trim`, `Head`, `Tail`, `Move`, `Overwrite`,
+  `Translate`, `Replace_Slice`, operator `"*"` string construction,
+  `Direction`, `Trim_End`, membership and padding support, plus lower-bound
+  tracking for string slices.
+- `Ada.Strings.Maps` character sets and sequences: `Character_Set`,
+  `Character_Sequence`, `Character_Mapping`, `To_Set`, `To_Sequence`,
+  `To_Mapping`, `Value`, `Is_In`, `Is_Subset`, `Null_Set`, `Identity`, and
+  set `and`/`or`/`xor`/`not`/subset operators.
 - A minimal `Ada.Tags` package: `Tag`, `External_Tag`, `Expanded_Name`,
   `Internal_Tag`, tag equality and `Tag_Error`, with `'Tag` and
   `'External_Tag` attributes for tagged types and values.
