@@ -16,6 +16,7 @@
     make-fixed-type
     scalar-small-delta
     quantize-fixed-value
+    make-field-default
     decimal-aft
     decimal-fore
     ada-integer-image
@@ -575,4 +576,7 @@
             (if (= value 1.0) digits (max 0 digits))
             (loop (/ value 10.0) (+ digits 1))))))
 
+
+(define (make-field-default expr env type)
+  (vector 'field-default expr env type))
 ))

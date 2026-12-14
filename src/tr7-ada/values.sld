@@ -40,6 +40,12 @@
     same-procedure-binding?
     find-raw-entry
     raise-encoding-error!
+    bounded-as-text
+    bounded-set-text!
+    bounded-text
+    bounded-max
+    bounded-value?
+    make-bounded-value
     predefined-exception
     raise-constraint!
     raise-program-error!
@@ -270,4 +276,16 @@
 (define (raise-encoding-error! message)
   (raise (list 'ada-exception *encoding-error* message)))
 
+
+(define (make-bounded-value max text)
+  (vector 'bounded-string max text))
+(define (bounded-value? v)
+  (and (vector? v) (eq? (vector-ref v 0) 'bounded-string)))
+(define (bounded-max v) (vector-ref v 1))
+(define (bounded-text v) (vector-ref v 2))
+(define (bounded-set-text! v text) (vector-set! v 2 text))
+(define (bounded-as-text value)
+  (cond ((bounded-value? value) (bounded-text value))
+        ((char? value) (string value))
+        (else value)))
 ))

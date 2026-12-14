@@ -42,6 +42,8 @@ The pipeline lives in standard Scheme libraries under `src/tr7-ada/`:
   child/numeric IO packages and numeric formatting helpers
 - `utf-encoding.sld` -- UTF-8/UTF-16 encoding, decoding and
   `Ada.Strings.UTF_Encoding` package installation
+- `strings.sld` -- `Ada.Strings` fixed/maps/bounded/unbounded/wide packages,
+  character handling, editing and string transformation helpers
 - `interpreter.sld` -- semantic packages, evaluator and execution (remaining
   systems are being split into predefined-package and evaluator modules)
 
