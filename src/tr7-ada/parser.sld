@@ -464,9 +464,14 @@
           (ret (if is-function
                    (begin (expect-keyword! 'return) (parse-type-spec))
                    #f)))
-      (if (accept-value! ";")
-          (list 'subprogram-forward name is-function params ret)
-          (begin
+      (cond
+        ((accept-value! ";")
+         (list 'subprogram-forward name is-function params ret))
+        ((accept-keyword! 'renames)
+         (let ((target (parse-selected-name)))
+           (expect-value! ";")
+           (list 'subprogram-rename name is-function params ret target)))
+        (else
             (expect-keyword! 'is)
             (let* ((decls (parse-declarations))
                    (body0 (begin
@@ -560,6 +565,10 @@
                 (list 'derived-def base digits delta low high)))
              ((accept-keyword! 'private)
               (list 'private-def discriminants))
+             ((accept-keyword! 'limited)
+              (if (accept-keyword! 'private)
+                  (list 'private-def discriminants)
+                  (parse-error "expected private after limited")))
              ((peek-value? "(")
               (advance-token!)
               (let loop ((acc '()))
@@ -849,9 +858,26 @@
 
 (define (parse-return-statement)
   (expect-keyword! 'return)
-  (let ((expr (if (peek-value? ";") 'no-value (parse-expression))))
-    (expect-value! ";")
-    (list 'return expr)))
+  (if (and (peek-ident?) (token-is-value? (peek-token-n 1) ":"))
+      (let* ((name (expect-ident!))
+             (ty (begin (expect-value! ":") (parse-type-spec)))
+             (init (if (accept-value! ":=") (parse-expression) #f)))
+        (expect-keyword! 'do)
+        (let* ((body0 (parse-statements '(end exception)))
+               (handlers (if (peek-keyword? 'exception)
+                             (parse-exception-handlers)
+                             '()))
+               (body (if (null? handlers)
+                         body0
+                         (append body0
+                                 (list (list 'exception-handlers handlers))))))
+          (expect-keyword! 'end)
+          (expect-keyword! 'return)
+          (expect-value! ";")
+          (list 'extended-return name ty init body)))
+      (let ((expr (if (peek-value? ";") 'no-value (parse-expression))))
+        (expect-value! ";")
+        (list 'return expr))))
 
 (define (parse-block-body decls)
   (expect-keyword! 'begin)

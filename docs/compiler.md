@@ -59,9 +59,15 @@ silently doing something different.
   `type T (K : Kind := A; N : Natural := 1) is record ... case K is ...`;
   constrained subtypes and allocators such as `T (A, 3)` and
   `new T'(A, 3, ...)`; discriminant-dependent component types.
-- Private type declarations with full record views in package private parts. Derived enumerations accept their parent's literals
-  and support explicit conversion back to the parent.
-- Subprogram parameters with `in`, `out`, `in out`, and defaults.
+- Private and limited-private type declarations with full record, scalar
+  and array views in package private parts; deferred constant completion.
+- Derived subprograms are inherited with substituted profiles, including
+  their original default expressions.
+- Subprogram parameters with `in`, `out`, `in out`, and defaults; calls may
+  omit trailing defaulted parameters. Renaming declarations
+  (`function F ... renames G;`) are supported.
+- Overloads are resolved by argument count and by checking actual argument
+  types against parameter types where they can be evaluated.
 - `pragma` is skipped.
 
 ## Statements
@@ -82,7 +88,8 @@ silently doing something different.
 - `for E of Array_or_String loop` (Ada 2012 array iteration).
 - Membership tests `X in T`, `X not in T`, `X in L .. R`.
 - `while ... loop`, plain `loop`, and `exit [when ...]`.
-- `return` with or without a value (bare `return;` in procedures).
+- `return` with or without a value (bare `return;` in procedures), and
+  extended return statements (`return X : T do ... end return;`).
 - `null;`.
 - `declare ... begin ... end;` blocks.
 - Exception declarations (`E : exception;`), `raise E [with message];`,

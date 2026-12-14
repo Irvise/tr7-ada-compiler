@@ -149,6 +149,20 @@
   (and (vector? v) (eq? (vector-ref v 0) 'overload)))
 (define (overload-set-procs v) (vector-ref v 1))
 
+(define (procedure-same-profile? a b)
+  (and (procedure-value? a) (procedure-value? b)
+       (= (length (procedure-params a)) (length (procedure-params b)))
+       (let ((ra (procedure-return a)) (rb (procedure-return b)))
+         (or (and (not ra) (not rb))
+             (and ra rb (eq? (type-name ra) (type-name rb)))))
+       (let loop ((pa (procedure-params a)) (pb (procedure-params b)))
+         (cond ((null? pa) #t)
+               ((and (eq? (type-name (caddr (car pa)))
+                          (type-name (caddr (car pb))))
+                     (eq? (cadr (car pa)) (cadr (car pb))))
+                (loop (cdr pa) (cdr pb)))
+               (else #f)))))
+
 (define (define-in-frame! frame namespace name value)
   (let* ((slot (frame-slot frame namespace))
          (entry (and (= namespace 2) (assq name slot))))
@@ -156,13 +170,23 @@
              (or (procedure-value? (cdr entry)) (overload-set? (cdr entry)))
              (or (procedure-value? value) (overload-set? value)))
         (let* ((existing (cdr entry))
+               (new-procs (if (overload-set? value)
+                              (overload-set-procs value)
+                              (list value)))
+               (old-procs (if (overload-set? existing)
+                              (overload-set-procs existing)
+                              (list existing)))
                (procs (append
-                       (if (overload-set? existing)
-                           (overload-set-procs existing)
-                           (list existing))
-                       (if (overload-set? value)
-                           (overload-set-procs value)
-                           (list value))))
+                       (let loop ((ps old-procs) (acc '()))
+                         (cond
+                           ((null? ps) (reverse acc))
+                           ((and (procedure-value? (car ps))
+                                 (procedure-value? (car new-procs))
+                                 (procedure-same-profile? (car ps)
+                                                          (car new-procs)))
+                            (loop (cdr ps) acc))
+                           (else (loop (cdr ps) (cons (car ps) acc)))))
+                       new-procs))
                (combined (make-overload-set procs)))
           (frame-set-slot! frame namespace
                            (cons (cons name combined) slot))
@@ -478,6 +502,13 @@
                 (<= (if value 1 0) (if high 1 0)))))
       (else #f))))
 
+(define (record-same-components? ta tb)
+  (let loop ((fa (record-fields ta)) (fb (record-fields tb)))
+    (cond ((null? fa) (null? fb))
+          ((null? fb) #f)
+          ((eq? (caar fa) (caar fb)) (loop (cdr fa) (cdr fb)))
+          (else #f))))
+
 (define (type-accepts? type value)
   (case (type-tag type)
     ((scalar) (scalar-accepts? type value))
@@ -519,7 +550,8 @@
                          (else #f)))))))
     ((record)
      (and (record-value? value)
-          (eq? (type-name (record-value-type value)) (type-name type))
+          (or (eq? (type-name (record-value-type value)) (type-name type))
+              (record-same-components? (record-value-type value) type))
           (let loop ((constraints (record-constraints type)))
             (cond ((null? constraints) #t)
                   (else
@@ -606,16 +638,14 @@
                   (and (value-equal? (vector-ref ea i) (vector-ref eb i))
                        (loop (+ i 1))))))))
     ((and (record-value? a) (record-value? b))
-     (and (eq? (type-name (record-value-type a))
-               (type-name (record-value-type b)))
-          (let loop ((fa (record-value-fields a))
+     (let loop ((fa (record-value-fields a))
                      (fb (record-value-fields b)))
             (cond ((null? fa) (null? fb))
                   ((null? fb) #f)
                   ((not (eq? (caar fa) (caar fb))) #f)
                   ((not (value-equal? (location-get (cdar fa))
                                       (location-get (cdar fb)))) #f)
-                  (else (loop (cdr fa) (cdr fb)))))))
+                  (else (loop (cdr fa) (cdr fb))))))
     ((and (boolean-value? a) (boolean-value? b)) (eq? a b))
     (else (eq? a b))))
 
@@ -1019,7 +1049,11 @@
        (else (ada-internal-error "cannot default this scalar type"))))
     ((enum) (make-enum-value type (enum-low type)))
     ((access) (null-access))
-    ((string) "")
+    ((string)
+     (if (string-high type)
+         (make-string (+ (- (string-high type) (or (string-low type) 1)) 1)
+                      #\space)
+         ""))
     ((array)
      (let ((dims (array-type-dims type)))
        (if (any (lambda (d) (or (not (cadr d)) (not (caddr d)))) dims)
@@ -1043,7 +1077,7 @@
                                   (caddr field)
                                   (default-value (cadr field))))))
            (record-fields type))))
-    (else (ada-internal-error "cannot default this type"))))
+    (else (ada-internal-error (string-append "cannot default this type: " (display-to-string type))))))
 
 (define (dim-count d)
   (max 0 (+ (- (caddr d) (cadr d)) 1)))
@@ -1440,6 +1474,16 @@
        (if (and (array-type? base))
            (type-size-bits (array-element-type base))
            (ada-internal-error "'Component_Size requires an array type")))
+      ((constrained)
+       (cond
+         ((array-type? base)
+          (not (any (lambda (d) (or (not (cadr d)) (not (caddr d))))
+                    (array-type-dims base))))
+         ((record-type? base)
+          (or (not (discriminated-record-type? base))
+              (pair? (record-constraints base))))
+         ((string-type? base) (and (string-high base) #t))
+         (else #t)))
       ((alignment)
        64)
       ((storage_size)
@@ -1633,13 +1677,42 @@
               (eval-expr (caddr expr) env)))
        (else (ada-internal-error "unknown expression"))))))
 
+(define (procedure-callable-nullary? proc)
+  (and (procedure-value? proc)
+       (procedure-return proc)
+       (let loop ((ps (procedure-params proc)))
+         (or (null? ps)
+             (and (cadddr (car ps)) (loop (cdr ps)))))))
+
+(define (nullary-function-call proc env)
+  (cond
+    ((procedure-callable-nullary? proc)
+     (eval-procedure-call proc '() env))
+    ((overload-set? proc)
+     (let* ((candidates
+             (let loop ((ps (overload-set-procs proc)) (acc '()))
+               (cond ((null? ps) (reverse acc))
+                     ((procedure-callable-nullary? (car ps))
+                      (loop (cdr ps) (cons (car ps) acc)))
+                     (else (loop (cdr ps) acc)))))
+            (complete
+             (let loop ((ps candidates) (acc '()))
+               (cond ((null? ps) (reverse acc))
+                     ((procedure-forward? (car ps)) (loop (cdr ps) acc))
+                     (else (loop (cdr ps) (cons (car ps) acc)))))))
+       (cond ((null? candidates) proc)
+             ((null? complete)
+              (eval-procedure-call (car candidates) '() env))
+             (else (eval-procedure-call (car (reverse complete)) '() env)))))
+    (else proc)))
+
 (define (eval-name name env)
   (let ((location (lookup-object name env)))
     (if location
         (location-get location)
         (let ((proc (lookup-proc name env)))
           (if proc
-              proc
+              (nullary-function-call proc env)
               (let ((type (lookup-type name env)))
                 (if type
                     type
@@ -1853,6 +1926,16 @@
        (if (and (array-type? base))
            (type-size-bits (array-element-type base))
            (ada-internal-error "'Component_Size requires an array type")))
+      ((constrained)
+       (cond
+         ((array-type? base)
+          (not (any (lambda (d) (or (not (cadr d)) (not (caddr d))))
+                    (array-type-dims base))))
+         ((record-type? base)
+          (or (not (discriminated-record-type? base))
+              (pair? (record-constraints base))))
+         ((string-type? base) (and (string-high base) #t))
+         (else #t)))
       ((alignment)
        64)
       ((storage_size)
@@ -1955,15 +2038,11 @@
              (ada-internal-error "cannot convert to record type")
              (make-record-value
               type
-              (map (lambda (field)
-                     (let ((source (assq (car field)
-                                         (record-value-fields value))))
-                       (if source
-                           (cons (car field)
-                                 (make-cell (cadr field) #t
-                                            (location-get (cdr source))))
-                           (ada-internal-error "record component mismatch"))))
-                   (record-fields type)))))
+              (map (lambda (entry)
+                     (cons (car entry)
+                           (make-cell (location-type (cdr entry)) #t
+                                      (location-get (cdr entry)))))
+                   (record-value-fields value)))))
         ((access-type? type)
          (if (not (access-value? value))
              (ada-internal-error "cannot convert to access type")
@@ -1986,23 +2065,52 @@
            (else (ada-internal-error (string-append "invalid argument association " (display-to-string assoc))))))
        args))
 
+(define (matching-overloads proc args)
+  (let loop ((ps (overload-set-procs proc)) (acc '()))
+    (cond ((null? ps) (reverse acc))
+          ((= (length (procedure-params (car ps))) (length args))
+           (loop (cdr ps) (cons (car ps) acc)))
+          (else (loop (cdr ps) acc)))))
+
+(define (maybe-eval-for-overload expr env)
+  (guard (e (#t (list 'unknown)))
+    (eval-expr expr env)))
+
+(define (overload-type-match? proc arg-asts env)
+  (let loop ((ps (procedure-params proc)) (as arg-asts))
+    (cond ((null? as) #t)
+          ((null? ps) #f)
+          ((not (eq? (caar as) 'pos)) #t)
+          (else
+           (let ((value (maybe-eval-for-overload (car (cdar as)) env)))
+             (if (and (pair? value) (eq? (car value) 'unknown))
+                 (loop (cdr ps) (cdr as))
+                 (and (type-accepts? (caddr (car ps)) value)
+                      (loop (cdr ps) (cdr as)))))))))
+
+(define (select-overload proc args env)
+  (let* ((matching (matching-overloads proc args))
+         (typed (let loop ((ps matching) (acc '()))
+                  (cond ((null? ps) (reverse acc))
+                        ((overload-type-match? (car ps) args env)
+                         (loop (cdr ps) (cons (car ps) acc)))
+                        (else (loop (cdr ps) acc)))))
+         (matching (if (null? typed) matching typed))
+         (complete
+          (let loop ((ps matching) (acc '()))
+            (cond ((null? ps) (reverse acc))
+                  ((procedure-forward? (car ps)) (loop (cdr ps) acc))
+                  (else (loop (cdr ps) (cons (car ps) acc)))))))
+    (cond ((null? matching) (ada-internal-error "no matching overload for call"))
+          ((null? complete) (car matching))
+          (else (car (reverse complete))))))
+
 (define (eval-procedure-call proc args env)
   (cond
     ((builtin? proc)
      (apply (builtin-function proc) (list (eval-args-values args env))))
     ((overload-set? proc)
-     (let ((matching
-            (let loop ((ps (overload-set-procs proc)) (acc '()))
-              (cond ((null? ps) (reverse acc))
-                    ((= (length (procedure-params (car ps))) (length args))
-                     (loop (cdr ps) (cons (car ps) acc)))
-                    (else (loop (cdr ps) acc))))))
-       (cond
-         ((null? matching)
-          (ada-internal-error "no matching overload for call"))
-         ((null? (cdr matching))
-          (eval-procedure-call (car matching) args env))
-         (else (eval-procedure-call (car matching) args env)))))
+     (eval-procedure-call (select-overload proc args env) args env))
     ((procedure-value? proc)
      (call-closure proc args env))
     (else (ada-internal-error "attempt to call a non-procedure"))))
@@ -2313,6 +2421,16 @@
        (if (and (array-type? base))
            (type-size-bits (array-element-type base))
            (ada-internal-error "'Component_Size requires an array type")))
+      ((constrained)
+       (cond
+         ((array-type? base)
+          (not (any (lambda (d) (or (not (cadr d)) (not (caddr d))))
+                    (array-type-dims base))))
+         ((record-type? base)
+          (or (not (discriminated-record-type? base))
+              (pair? (record-constraints base))))
+         ((string-type? base) (and (string-high base) #t))
+         (else #t)))
       ((alignment)
        64)
       ((storage_size)
@@ -2932,6 +3050,63 @@
 (define (make-procedure name params ret decls body env)
   (vector 'proc name params ret decls body env))
 
+(define (type-name-matches? type name)
+  (and (pair? type) (eq? (type-name type) name)))
+
+(define (derive-subprogram proc base descriptor)
+  (if (not (procedure-value? proc))
+      proc
+      (let* ((params (procedure-params proc))
+             (ret (procedure-return proc))
+             (mentions
+              (or (and ret (type-name-matches? ret (type-name base)))
+                  (let loop ((ps params))
+                    (cond ((null? ps) #f)
+                          ((type-name-matches? (caddr (car ps))
+                                               (type-name base)) #t)
+                          (else (loop (cdr ps))))))))
+        (if (not mentions)
+            #f
+            (make-procedure
+             (procedure-name proc)
+             (map (lambda (p)
+                    (list (car p) (cadr p)
+                          (if (type-name-matches? (caddr p) (type-name base))
+                              descriptor
+                              (caddr p))
+                          (cadddr p)))
+                  params)
+             (if (and ret (type-name-matches? ret (type-name base)))
+                 descriptor
+                 ret)
+             (procedure-decls proc)
+             (procedure-body proc)
+             (procedure-env proc))))))
+
+(define (derive-primitive-subprograms! base descriptor env)
+  (let ((seen '())
+        (frames (append (map cdr *package-frames*) env)))
+    (for-each
+     (lambda (frame)
+       (for-each
+        (lambda (entry)
+          (let ((value (cdr entry)))
+            (for-each
+             (lambda (proc)
+               (if (and (procedure-value? proc)
+                        (not (memq proc seen))
+                        (not (procedure-forward? proc)))
+                   (begin
+                     (set! seen (cons proc seen))
+                     (let ((derived (derive-subprogram proc base descriptor)))
+                       (when derived
+                         (define-proc! (procedure-name proc) derived env))))))
+             (if (overload-set? value)
+                 (overload-set-procs value)
+                 (list value)))))
+        (frame-slot frame 2)))
+     frames)))
+
 (define (resolve-params params env)
   (map (lambda (p)
          (list (car p) (cadr p) (resolve-type-spec (caddr p) env)
@@ -3002,6 +3177,9 @@
         (loop (+ index 1))))))
 
 (define (call-closure proc arg-asts caller-env)
+  (if (and (pair? (procedure-body proc))
+           (eq? (car (procedure-body proc)) 'rename))
+      (eval-procedure-call (cadr (procedure-body proc)) arg-asts caller-env)
   (let ((frame (make-frame))
         (saved-return-type *return-type*)
         (saved-stack *call-stack*))
@@ -3037,7 +3215,7 @@
                (if (eq? (cadr signal) 'no-value)
                    (if #f #f)
                    (ada-internal-error "procedure returned a value"))))
-          (else (ada-internal-error "invalid control signal in procedure")))))))
+          (else (ada-internal-error "invalid control signal in procedure"))))))))
 
 ;; ---------------------------------------------------------------------------
 ;;; Declarations
@@ -3073,13 +3251,18 @@
             (init (car (cddddr decl))))
        (for-each
         (lambda (name)
-          (let* ((raw-value (if type
-                                (eval-object-init init type env name)
-                                (if init
-                                    (eval-expr init env)
-                                    (ada-internal-error
-                                     "named number needs an initial value"))))
-                 (type (or type (value-declared-type raw-value)))
+          (let* ((raw-value
+                  (if (and constant (not init) type)
+                      #f
+                      (if type
+                          (eval-object-init init type env name)
+                          (if init
+                              (eval-expr init env)
+                              (ada-internal-error
+                               "named number needs an initial value")))))
+                 (type (if (and constant (not init) type)
+                           type
+                           (or type (value-declared-type raw-value))))
                  (value raw-value)
                  (object-type
                   (if (and (string-type? type)
@@ -3194,7 +3377,17 @@
                       (array-element-type base) name
                       (map (lambda (d) (list name (cadr d) (caddr d)))
                            (array-type-dims base))))
-                    ((record) (make-record-type name (record-fields base)))
+                    ((record)
+                     (cond
+                       ((pair? (record-constraints base))
+                        (make-specialized-record-type
+                         name (record-fields base) (record-constraints base)))
+                       ((discriminated-record-type? base)
+                        (make-record-full
+                         name (record-fields base)
+                         (record-discriminants base)
+                         (record-variants base) '()))
+                       (else (make-record-type name (record-fields base)))))
                     ((string) (make-string-type name (string-low base)
                                                 (string-high base)))
                     ((access) (make-access-type
@@ -3208,6 +3401,11 @@
                (set-cdr! existing (cdr descriptor))
                (set! descriptor existing))
              (define-type! name descriptor env)))
+       (if (and (eq? (car def) 'derived-def)
+                (let ((b (resolve-type-spec (cadr def) env)))
+                  (or (scalar-type? b) (enum-type? b))))
+           (derive-primitive-subprograms!
+            (resolve-type-spec (cadr def) env) descriptor env))
        (if (enum-type? descriptor)
            (let loop ((literals (enum-literals descriptor)) (i 0))
              (when (pair? literals)
@@ -3276,6 +3474,20 @@
                                          (access-type-designated base))
                        env))
          (else (define-type! name base env)))))
+    ((subprogram-rename)
+     (let* ((name (cadr decl))
+            (params (resolve-params (cadddr decl) env))
+            (ret (let ((r (car (cddddr decl))))
+                   (if r (resolve-type-spec r env) #f)))
+            (target-name (list-ref decl 5))
+            (target (or (lookup-proc target-name env)
+                        (ada-internal-error
+                         (string-append "renamed subprogram not found: "
+                                        (symbol->string target-name))))))
+       (define-proc! name
+                     (make-procedure name params ret '()
+                                     (list 'rename target) env)
+                     env)))
     ((subprogram)
      (let* ((name (cadr decl))
             (params (resolve-params (cadddr decl) env))
@@ -3284,11 +3496,22 @@
             (decls (cadr (cddddr decl)))
             (body (caddr (cddddr decl)))
             (existing (lookup-proc-local name env)))
-       (if (and existing (procedure-forward? existing))
-           (procedure-complete! existing params ret decls body)
-           (define-proc! name
-                         (make-procedure name params ret decls body env)
-                         env))))
+       (cond
+         ((and existing (procedure-forward? existing))
+          (procedure-complete! existing params ret decls body))
+         ((and (overload-set? existing)
+               (let loop ((ps (overload-set-procs existing)))
+                 (cond ((null? ps) #f)
+                       ((and (procedure-forward? (car ps))
+                             (= (length (procedure-params (car ps)))
+                                (length params)))
+                        (procedure-complete! (car ps) params ret decls body)
+                        #t)
+                       (else (loop (cdr ps)))))))
+         (else
+          (define-proc! name
+                        (make-procedure name params ret decls body env)
+                        env)))))
     ((subprogram-forward)
      (let* ((name (cadr decl))
             (params (resolve-params (cadddr decl) env))
@@ -3542,6 +3765,25 @@
        (if (and condition (not (eval-expr condition env)))
            'normal
            (list 'exit (cadr stmt)))))
+    ((extended-return)
+     (let* ((name (cadr stmt))
+            (type (resolve-type-spec (caddr stmt) env))
+            (init (cadddr stmt))
+            (body (car (cddddr stmt)))
+            (frame (make-frame))
+            (env2 (cons frame env))
+            (value (if init
+                       (eval-expr-typed init env2 type)
+                       (default-value type))))
+       (define-object! name (make-cell type #t value) env2)
+       (let ((signal (execute-body body env2)))
+         (cond
+           ((eq? signal 'normal)
+            (list 'return (location-get (lookup-object name env2))))
+           ((and (pair? signal) (eq? (car signal) 'return)
+                 (eq? (cadr signal) 'no-value))
+            (list 'return (location-get (lookup-object name env2))))
+           (else signal)))))
     ((return)
      (if (eq? (cadr stmt) 'no-value)
          (list 'return 'no-value)
