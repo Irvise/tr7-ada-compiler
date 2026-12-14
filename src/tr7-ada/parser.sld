@@ -564,12 +564,17 @@
       '()
       (let loop ((acc '()))
         (let ((actual
-               (if (and (peek-ident?)
-                        (token-is-value? (peek-token-n 1) "=>"))
-                   (let ((name (expect-ident!)))
-                     (expect-value! "=>")
-                     (list 'generic-actual name (parse-expression)))
-                   (parse-type-spec))))
+               (cond
+                 ((and (peek-ident?)
+                       (token-is-value? (peek-token-n 1) "=>"))
+                  (let ((name (expect-ident!)))
+                    (expect-value! "=>")
+                    (list 'generic-actual name (parse-expression))))
+                 ((or (peek-ident?) (peek-keyword? 'access)
+                      (peek-keyword? 'new))
+                  (parse-type-spec))
+                 (else
+                  (list 'generic-actual-value (parse-expression))))))
           (if (accept-value! ",")
               (loop (cons actual acc))
               (begin

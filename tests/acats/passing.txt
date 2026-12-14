@@ -91,6 +91,10 @@ c940015
 cxa4001
 cxa4002
 cxa4003
+cxa4006
+cxa4007
+cxa4008
+cxa4009
 cxa4010
 cxf3a01
 cxf3a02

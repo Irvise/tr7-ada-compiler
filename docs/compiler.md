@@ -104,6 +104,9 @@ silently doing something different.
   `Length`, `Valid`, numeric `Image`, and `Put` to the console or an
   `out String`, including currency/fill/separator/radix options and
   `Layout_Error` checks.
+- `Ada.Strings.Bounded.Generic_Bounded_Length` instances: `Bounded_String`,
+  truncation, append, index/count, head/tail, insert, overwrite,
+  replace-slice, delete, trim with sets, translate and find-token.
 - `Ada.Strings.Unbounded` strings: `Unbounded_String`, `To_Unbounded_String`,
   `To_String`, `Length`, `Slice`, `Head`, `Tail`, `Insert`, `Overwrite`,
   `Replace_Slice`, `Index`, `Index_Non_Blank`, `"*"`, concatenation and
