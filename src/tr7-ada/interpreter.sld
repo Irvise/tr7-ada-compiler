@@ -391,8 +391,8 @@
                                 digits base-digits delta base-delta)
   (list 'scalar name 'float low high base-low base-high
         digits base-digits delta base-delta))
-(define (make-fixed-type name low high delta base-delta)
-  (list 'scalar name 'float low high low high #f #f delta base-delta))
+(define (make-fixed-type name low high digits delta base-delta)
+  (list 'scalar name 'float low high low high digits digits delta base-delta))
 (define (make-enum-type name literals) (list 'enum name literals))
 (define (make-enum-subtype name literals low high base-name)
   (list 'enum name literals low high base-name))
@@ -1136,10 +1136,24 @@
 ;;; Built-in packages
 ;; ---------------------------------------------------------------------------
 
-(define (builtin name fn) (vector 'builtin name fn))
+(define (builtin name fn . data)
+  (list->vector (append (list 'builtin name fn) data)))
 (define (builtin? v) (and (vector? v) (eq? (vector-ref v 0) 'builtin)))
 (define (builtin-name v) (vector-ref v 1))
 (define (builtin-function v) (vector-ref v 2))
+(define (builtin-data v)
+  (if (>= (vector-length v) 4) (vector-ref v 3) #f))
+(define (same-builtin-data? a b)
+  (let ((da (builtin-data a))
+        (db (builtin-data b)))
+    (cond
+      ((and (not da) (not db)) #t)
+      ((and da db (eq? (car da) 'io))
+       (and (eq? (car db) 'io)
+            (eq? (cadr da) (cadr db))
+            (eq? (caddr da) (caddr db))
+            (eq? (list-ref da 3) (list-ref db 3))))
+      (else #f))))
 
 (define *builtin-bounded-max* '())
 (define (register-builtin-bounded-max! proc max)
@@ -1152,7 +1166,8 @@
   (or (eq? a b)
       (and (builtin? a) (builtin? b)
            (string=? (builtin-name a) (builtin-name b))
-           (equal? (builtin-bounded-max a) (builtin-bounded-max b)))
+           (equal? (builtin-bounded-max a) (builtin-bounded-max b))
+           (same-builtin-data? a b))
       (and (overload-set? a) (overload-set? b)
            (equal? (overload-set-procs a) (overload-set-procs b)))))
 
@@ -1166,6 +1181,24 @@
     ((enum-value? value)
      (display (ada-image value (enum-value-type value))))
     (else (display value))))
+
+(define (ada-integer-base-image n base)
+  (if (= base 10)
+      (if (exact-integer-value? n)
+          (number->string n)
+          (number->string (round n)))
+      (let* ((value (if (exact-integer-value? n) n (round n)))
+             (negative (< value 0))
+             (digits (string-upcase
+                      (number->string (if negative (- value) value) base)))
+             (text (string-append (number->string base) "#" digits "#")))
+        (if negative (string-append "-" text) text))))
+
+(define (pad-output-left text width)
+  (if (>= (string-length text) width)
+      text
+      (string-append (make-string (- width (string-length text)) #\space)
+                     text)))
 
 (define (value->string-for-output value)
   (cond
@@ -1436,6 +1469,7 @@
        status_error mode_error name_error use_error device_error end_error
        data_error layout_error))
     (set! *layout-error* (predefined-exception 'layout_error))
+    (set! *data-error* (predefined-exception 'data_error))
     (define-object! 'ada.text_io.layout_error
                     (make-cell #f #f (predefined-exception 'layout_error))
                     env)
@@ -1477,6 +1511,7 @@
 (define *translation-error* #f)
 (define *picture-error* #f)
 (define *layout-error* #f)
+(define *data-error* #f)
 (define *strings-length-error* #f)
 (define *strings-index-error* #f)
 (define *strings-pattern-error* #f)
@@ -1668,6 +1703,20 @@
    (count-newlines (text-file-input-text file)
                    (text-file-input-offset file))))
 
+(define (input-offset-for-line lines position)
+  (let loop ((ls lines) (i 0) (offset 0))
+    (cond
+      ((>= i position) offset)
+      ((null? ls) offset)
+      ((null? (cdr ls))
+       (if (> position i)
+           (+ offset (string-length (car ls)))
+           offset))
+      (else
+       (loop (cdr ls)
+             (+ i 1)
+             (+ offset (string-length (car ls)) 1))))))
+
 (define (text-file-input-char file)
   (cond
     ((eq? (text-file-kind file) 'standard-input)
@@ -1679,17 +1728,14 @@
                                 *standard-input-offset*)))
             (set! *standard-input-offset* (+ *standard-input-offset* 1))
             ch))
-         (*standard-input-pending-newline*
-          (set! *standard-input-pending-newline* #f)
-          #\newline)
          (else
           (let ((line (read-line (current-input-port))))
             (if (eof-object? line)
                 #f
                 (begin
-                  (set! *standard-input-buffer* line)
+                  (set! *standard-input-buffer*
+                        (string-append line "\n"))
                   (set! *standard-input-offset* 0)
-                  (set! *standard-input-pending-newline* #t)
                   (loop))))))))
     (else
      (let* ((text (text-file-input-text file))
@@ -1699,6 +1745,14 @@
              (text-file-set-input-offset! file (+ offset 1))
              (string-ref text offset))
            #f)))))
+
+(define (text-file-unread-char file)
+  (if (eq? (text-file-kind file) 'standard-input)
+      (when (> *standard-input-offset* 0)
+        (set! *standard-input-offset* (- *standard-input-offset* 1)))
+      (let ((offset (text-file-input-offset file)))
+        (when (> offset 0)
+          (text-file-set-input-offset! file (- offset 1))))))
 
 (define (text-file-read-token file)
   (let loop ((started #f) (chars '()))
@@ -1711,16 +1765,49 @@
              #f))
         ((char-whitespace? ch)
          (if started
-             (begin (text-file-sync-position! file)
+             (begin (text-file-unread-char file)
+                    (text-file-sync-position! file)
                     (list->string (reverse chars)))
              (loop #f chars)))
         (else (loop #t (cons ch chars)))))))
+
+(define (ada-parse-number token)
+  (if (not (string? token))
+      #f
+      (let* ((len (string-length token))
+             (negative? (and (> len 0)
+                             (char=? (string-ref token 0) #\-)))
+             (positive? (and (> len 0)
+                             (char=? (string-ref token 0) #\+)))
+             (start (if (or negative? positive?) 1 0))
+             (body (substring token start len))
+             (hash (let loop ((i 0))
+                     (cond ((>= i (string-length body)) #f)
+                           ((char=? (string-ref body i) #\#) i)
+                           (else (loop (+ i 1)))))))
+        (if hash
+            (let* ((base (string->number (substring body 0 hash)))
+                   (rest (substring body (+ hash 1) (string-length body)))
+                   (end (let loop ((i 0))
+                          (cond ((>= i (string-length rest)) i)
+                                ((char=? (string-ref rest i) #\#) i)
+                                (else (loop (+ i 1))))))
+                   (digits (substring rest 0 end))
+                   (value (and base (string->number digits base))))
+              (if (and value negative?) (- value)
+                  (if negative? #f value)))
+            (let ((value (string->number token)))
+              (if value value #f))))))
 
 (define (text-input-number file)
   (let ((token (text-file-read-token
                 (or file *current-input-file*))))
     (if token
-        (string->number token)
+        (let ((value (ada-parse-number token)))
+          (if value
+              value
+              (raise (list 'ada-exception *data-error*
+                           "invalid numeric input"))))
         #f)))
 
 (define (install-text-io-package! env)
@@ -1969,8 +2056,42 @@
                        (count (if (and (>= (length args) 2)
                                        (number? (cadr args)))
                                   (cadr args) 1)))
-                  (text-file-set-position!
-                   file (+ (text-file-position file) count))
+                  (let loop ((remaining count))
+                    (when (> remaining 0)
+                      (let skip ()
+                        (let ((ch (text-file-input-char file)))
+                          (cond
+                            ((not ch) #f)
+                            ((char=? ch #\newline)
+                             (text-file-sync-position! file)
+                             #f)
+                            (else (skip)))))
+                      (loop (- remaining 1))))
+                  #f)))
+     (list frame))
+    (define-proc!
+     'get
+     (builtin "ada.text_io.get"
+              (lambda (args)
+                (let* ((explicit (and (pair? args)
+                                      (text-file? (car args))
+                                      (car args)))
+                       (file (or explicit *current-input-file*))
+                       (target (if explicit (cadr args) (car args))))
+                  (if (string? target)
+                      (let loop ((i 0))
+                        (when (< i (string-length target))
+                          (let ((ch (text-file-input-char file)))
+                            (if ch
+                                (begin
+                                  (string-set! target i ch)
+                                  (loop (+ i 1)))
+                                (raise
+                                 (list 'ada-exception
+                                       (predefined-exception 'end_error)
+                                       "Get: end of file"))))))
+                      #f)
+                  (text-file-sync-position! file)
                   #f)))
      (list frame))
     (define-proc!
@@ -2254,30 +2375,342 @@
       (register-package-frame! 'ada.float_text_io frame)
       (mirror-package! 'ada.float_text_io frame env))))
 
+(define (positive-integer-digits n)
+  (let loop ((value (exact (floor (abs n)))) (digits 1))
+    (if (< value 10)
+        digits
+        (loop (quotient value 10) (+ digits 1)))))
+
+(define (fixed-type-aft-default type)
+  (or (and (scalar-type? type) (scalar-delta type)
+           (decimal-aft (scalar-delta type)))
+      0))
+
+(define (fixed-type-fore-default type)
+  (let* ((delta (and (scalar-type? type) (scalar-delta type)))
+         (digits (and (scalar-type? type) (scalar-digits type)))
+         (aft (fixed-type-aft-default type))
+         (low (and (scalar-type? type) (scalar-low type)))
+         (high (and (scalar-type? type) (scalar-high type))))
+    (cond
+      ((and (number? low) (number? high))
+       (+ 1 (positive-integer-digits (max (abs low) (abs high)))))
+      ((and digits (>= digits aft))
+       (+ 1 (- digits aft)))
+      (delta 2)
+      (else 2))))
+
+(define (pad-output-zero text width)
+  (if (>= (string-length text) width)
+      text
+      (string-append (make-string (- width (string-length text)) #\0)
+                     text)))
+
+(define (scale-power10 value exponent)
+  (if (>= exponent 0)
+      (* value (expt 10 exponent))
+      (/ value (expt 10 (- exponent)))))
+
+(define (format-fixed-render value aft fore)
+  (let* ((factor (expt 10 (max aft 0)))
+         (scaled (exact (round (* (inexact value) factor))))
+         (negative? (< scaled 0))
+         (abs-scaled (abs scaled))
+         (int-part (quotient abs-scaled factor))
+         (frac-part (remainder abs-scaled factor))
+         (frac-string (pad-output-zero (number->string frac-part)
+                                       (max aft 0)))
+         (before (string-append (if negative? "-" "")
+                                (number->string int-part)))
+         (padded-before (pad-output-left before fore)))
+    (if (> aft 0)
+        (string-append padded-before "." frac-string)
+        (string-append padded-before "."))))
+
+(define (scientific-parts value aft)
+  (if (= value 0)
+      (cons 0.0 0)
+      (let* ((magnitude (abs (inexact value)))
+             (exponent
+              (let loop ((e 0) (m magnitude))
+                (cond
+                  ((>= m 10.0) (loop (+ e 1) (/ m 10.0)))
+                  ((< m 1.0) (loop (- e 1) (* m 10.0)))
+                  (else e))))
+             (mantissa (/ (inexact value)
+                          (scale-power10 1.0 exponent)))
+             (factor (expt 10 (max aft 0)))
+             (rounded (/ (round (* mantissa factor)) factor)))
+        (cond
+          ((>= (abs rounded) 10.0)
+           (cons (/ rounded 10.0) (+ exponent 1)))
+          ((and (not (= rounded 0.0)) (< (abs rounded) 1.0))
+           (cons (* rounded 10.0) (- exponent 1)))
+          (else (cons rounded exponent))))))
+
+(define (format-scientific-render value aft fore exp-field)
+  (let* ((parts (scientific-parts value aft))
+         (mantissa (car parts))
+         (exponent (cdr parts))
+         (digits (max 1 (- exp-field 1)))
+         (exp-digits (pad-output-zero
+                      (number->string (abs exponent)) digits))
+         (sign (if (< exponent 0) "-" "+")))
+    (string-append
+     (format-fixed-render mantissa aft fore)
+     "E" sign exp-digits)))
+
+(define (render-floating-image value fore aft exp)
+  (if (> exp 0)
+      (format-scientific-render value aft fore exp)
+      (format-fixed-render value aft fore)))
+
+(define (numeric-target-value location value)
+  (let ((type (location-type location)))
+    (if (and (pair? type)
+             (eq? (type-tag type) 'scalar)
+             (eq? (scalar-base type) 'float))
+        (inexact value)
+        (if (exact? value) value (round value)))))
+
+(define (parse-numeric-string-token string)
+  (let* ((len (string-length string))
+         (start (let loop ((i 0))
+                  (cond
+                    ((>= i len) i)
+                    ((char-whitespace? (string-ref string i))
+                     (loop (+ i 1)))
+                    (else i)))))
+    (if (>= start len)
+        (cons #f start)
+        (let* ((end (let loop ((i start))
+                      (cond
+                        ((>= i len) i)
+                        ((char-whitespace? (string-ref string i)) i)
+                        (else (loop (+ i 1))))))
+               (token (substring string start end))
+               (value (ada-parse-number token)))
+          (if value
+              (cons value end)
+              (raise (list 'ada-exception *data-error*
+                           "invalid numeric input")))))))
+
 (define (execute-numeric-get args env)
-  (let* ((first (eval-expr (assoc-value-expr (car args)) env))
-         (file (if (text-file? first) first *current-input-file*))
-         (item-index (if (text-file? first) 1 0))
-         (item-location
-          (eval-lvalue (assoc-value-expr (list-ref args item-index)) env))
-         (value (text-input-number file)))
-    (if value
-        (location-set! item-location
-                       (if (and (pair? (location-type item-location))
-                                (eq? (type-tag (location-type item-location))
-                                     'scalar)
-                                (eq? (scalar-base (location-type item-location))
-                                     'float))
-                           (inexact value)
-                           (if (exact? value) value (round value))))
-        #f)
-    #f))
+  (let* ((raw-first (and (pair? args)
+                         (assoc-value-expr (car args))))
+         (first-value (and raw-first (eval-expr raw-first env)))
+         (explicit-file?
+          (and first-value (text-file? first-value)))
+         (explicit-source?
+          (and first-value (string? first-value)))
+         (item-expr
+          (assoc-arg-expr args 'item
+                          (cond (explicit-file? 1)
+                                (explicit-source? 1)
+                                (else 0))))
+         (item-location (eval-lvalue item-expr env)))
+    (cond
+      (explicit-source?
+       (let* ((last-expr (assoc-arg-expr args 'last 2))
+              (parsed (parse-numeric-string-token first-value))
+              (value (car parsed))
+              (end-index (cdr parsed))
+              (lower (string-lower-bound first-value)))
+         (when value
+           (location-set! item-location
+                          (numeric-target-value item-location value)))
+         (when last-expr
+           (let ((last-location (eval-lvalue last-expr env)))
+             (location-set!
+              last-location
+              (if value (+ lower (- end-index 1))
+                  (- lower 1)))))
+         #f))
+      (else
+       (let* ((file (if explicit-file? first-value
+                        *current-input-file*))
+              (value (text-input-number file)))
+         (when value
+           (location-set! item-location
+                          (numeric-target-value item-location value)))
+         #f)))))
+
+(define (evaluate-raw-args args env)
+  (let loop ((as args) (i 0) (acc '()))
+    (if (null? as)
+        (reverse acc)
+        (let* ((assoc (car as))
+               (key (if (eq? (car assoc) 'named)
+                        (cadr assoc)
+                        i))
+               (value (eval-expr (assoc-value-expr assoc) env)))
+          (loop (cdr as) (+ i 1) (cons (cons key value) acc))))))
+
+(define (find-raw-entry entries key)
+  (let loop ((es entries))
+    (cond ((null? es) #f)
+          ((and (pair? (caar es))
+                (equal? (caar es) key))
+           (car es))
+          ((and (symbol? key) (eq? (caar es) key))
+           (car es))
+          ((and (number? key) (number? (caar es))
+                (= (caar es) key))
+           (car es))
+          (else (loop (cdr es))))))
+
+(define (numeric-param entries name position default)
+  (let ((entry (or (find-raw-entry entries name)
+                   (find-raw-entry entries position))))
+    (if entry (cdr entry) default)))
+
+(define (io-frame-default frame name fallback)
+  (let ((object (lookup-object name (list frame))))
+    (if object (location-get object) fallback)))
+
+(define (write-put-target! target image)
+  (if (string? target)
+      (let ((length (string-length target)))
+        (if (> (string-length image) length)
+            (raise (list 'ada-exception *layout-error*
+                         "Put target string is too short"))
+            (let* ((padded (pad-output-left image length)))
+              (let loop ((i 0))
+                (when (< i length)
+                  (string-set! target i (string-ref padded i))
+                  (loop (+ i 1))))
+              #f)))
+      (begin (text-io-output-text! target image) #f)))
+
+(define (execute-numeric-put proc args env)
+  (let* ((data (builtin-data proc))
+         (kind (cadr data))
+         (type (caddr data))
+         (frame (list-ref data 3))
+         (entries (evaluate-raw-args args env))
+         (named-to (find-raw-entry entries 'to))
+         (named-file (find-raw-entry entries 'file))
+         (pos0 (find-raw-entry entries 0))
+         (to-entry (cond (named-to named-to)
+                         ((and pos0 (string? (cdr pos0))) pos0)
+                         (else #f)))
+         (file-entry (cond (named-file named-file)
+                           ((and pos0 (text-file? (cdr pos0))) pos0)
+                           (else #f)))
+         (item-position (if (or to-entry file-entry) 1 0))
+         (item-entry (or (find-raw-entry entries 'item)
+                         (find-raw-entry entries item-position)))
+         (param-base (+ item-position 1)))
+    (if (not item-entry)
+        (ada-internal-error "numeric Put needs an item"))
+    (let* ((item (cdr item-entry))
+           (to-mode (and to-entry #t))
+           (target (cond (to-entry (cdr to-entry))
+                         (file-entry (cdr file-entry))
+                         (else #f)))
+           (image
+            (case kind
+              ((integer)
+               (let* ((width (if to-mode
+                                 (string-length (cdr to-entry))
+                                 (numeric-param
+                                  entries 'width param-base
+                                  (io-frame-default frame 'default_width 11))))
+                      (base (numeric-param
+                             entries 'base (+ param-base 1)
+                             (io-frame-default frame 'default_base 10)))
+                      (text (ada-integer-base-image item base)))
+                 (if to-mode (pad-output-left text width)
+                     (pad-output-left text width))))
+              ((enumeration)
+               (let* ((width (numeric-param
+                              entries 'width param-base
+                              (io-frame-default frame 'default_width 0)))
+                      (text (ada-image item type)))
+                 (pad-output-left text width)))
+              (else
+               (let* ((fore
+                       (numeric-param
+                        entries 'fore param-base
+                        (if to-mode 1
+                            (io-frame-default frame 'default_fore 2))))
+                      (aft
+                       (numeric-param
+                        entries 'aft (+ param-base 1)
+                        (io-frame-default frame 'default_aft 6)))
+                      (exp
+                       (numeric-param
+                        entries 'exp (+ param-base 2)
+                        (io-frame-default frame 'default_exp 0))))
+                 (render-floating-image item fore aft exp))))))
+      (if to-mode
+          (write-put-target! target image)
+          (write-put-target! target image)))))
+
+(define (install-numeric-io-package! suffix type frame env)
+  (let* ((kind (case suffix
+                 ((enumeration_io) 'enumeration)
+                 ((integer_io) 'integer)
+                 ((float_io) 'float)
+                 ((fixed_io) 'fixed)
+                 ((decimal_io) 'decimal)
+                 (else (ada-internal-error
+                        "unknown numeric IO instance"))))
+         (integer-type (lookup-type 'integer env))
+         (data (list 'io kind type frame)))
+    (case kind
+      ((enumeration)
+       (define-object! 'default_width
+                       (make-cell integer-type #t 0) (list frame)))
+      ((integer)
+       (define-object! 'default_width
+                       (make-cell integer-type #t 11) (list frame))
+       (define-object! 'default_base
+                       (make-cell integer-type #t 10) (list frame)))
+      ((float)
+       (let ((digits (or (scalar-digits type) 6)))
+         (define-object! 'default_fore
+                         (make-cell integer-type #t 2) (list frame))
+         (define-object! 'default_aft
+                         (make-cell integer-type #t (max 0 (- digits 1)))
+                         (list frame))
+         (define-object! 'default_exp
+                         (make-cell integer-type #t 3) (list frame))))
+      (else
+       (define-object! 'default_fore
+                       (make-cell integer-type #t
+                                  (fixed-type-fore-default type))
+                       (list frame))
+       (define-object! 'default_aft
+                       (make-cell integer-type #t
+                                  (fixed-type-aft-default type))
+                       (list frame))
+       (define-object! 'default_exp
+                       (make-cell integer-type #t 0) (list frame))))
+    (define-proc!
+     'put
+     (builtin (string-append (symbol->string suffix) ".put")
+              (lambda (args) #f)
+              data)
+     (list frame))
+    (when (memq kind '(integer float fixed decimal))
+      (define-proc!
+       'get
+       (builtin (string-append (symbol->string suffix) ".get")
+                (lambda (args) #f)
+                data)
+       (list frame)))
+    (define-proc!
+     'new_line
+     (builtin "text_io_child.new_line"
+              (lambda (args) (text-io-new-line-args args)))
+     (list frame))))
 
 (define (assoc-arg-expr args name position)
   (let ((named (let loop ((as args))
                  (cond ((null? as) #f)
                        ((and (eq? (caar as) 'named)
-                             (eq? (cadar as) name))
+                             (eq? (cadr (car as)) name))
                         (assoc-value-expr (car as)))
                        (else (loop (cdr as)))))))
     (or named
@@ -2308,7 +2741,11 @@
       (when (< i count)
         (string-set! target i (string-ref line i))
         (loop (+ i 1))))
-    (text-file-set-position! file (+ position 1))
+    (let ((new-position (+ position 1)))
+      (text-file-set-position! file new-position)
+      (if (eq? (text-file-kind file) 'file)
+          (text-file-set-input-offset!
+           file (input-offset-for-line lines new-position))))
     (location-set!
      last-location (if (= count 0) (- base 1) (+ base count -1)))
     #f))
@@ -7659,9 +8096,18 @@
        (cond
          ((member (builtin-name proc)
                   '("ada.integer_text_io.get" "integer_io.get"
-                    "ada.float_text_io.get" "float_io.get"))
+                    "ada.float_text_io.get" "float_io.get"
+                    "fixed_io.get" "decimal_io.get"))
           (set! *statement-call* #f)
           (let ((result (execute-numeric-get args env)))
+            (set! *statement-call* saved-statement-call)
+            result))
+         ((member (builtin-name proc)
+                  '("integer_io.put" "float_io.put"
+                    "fixed_io.put" "decimal_io.put"
+                    "enumeration_io.put"))
+          (set! *statement-call* #f)
+          (let ((result (execute-numeric-put proc args env)))
             (set! *statement-call* saved-statement-call)
             result))
          ((string=? (builtin-name proc) "ada.strings.fixed.find_token")
@@ -10546,10 +10992,14 @@
                 (make-access-type name #f))
                ((private-def) (make-private-type name))
                ((fixed-def)
-                (let ((low (if (caddr def) (eval-expr (caddr def) env) #f))
-                      (high (if (cadddr def) (eval-expr (cadddr def) env) #f))
-                      (delta (eval-expr (cadr def) env)))
-                  (make-fixed-type name low high delta delta)))
+                (let ((delta (eval-expr (cadr def) env))
+                      (digits (and (caddr def)
+                                   (eval-expr (caddr def) env)))
+                      (low (if (cadddr def)
+                               (eval-expr (cadddr def) env) #f))
+                      (high (if (car (cddddr def))
+                                (eval-expr (car (cddddr def)) env) #f)))
+                  (make-fixed-type name low high digits delta delta)))
                ((float-def)
                 (let ((low (if (caddr def) (eval-expr (caddr def) env) #f))
                       (high (if (cadddr def) (eval-expr (cadddr def) env) #f)))
@@ -11055,110 +11505,12 @@
              (register-package-frame! name frame)
              (mirror-package! name frame env)))
         ((memq (symbol-last-suffix resolved)
-               '(enumeration_io integer_io float_io))
+               '(enumeration_io integer_io float_io fixed_io decimal_io))
          (let* ((frame (make-frame))
                 (suffix (symbol-last-suffix resolved))
                 (actual (car actual-specs))
                 (type (resolve-type-spec actual env)))
-           (case suffix
-             ((enumeration_io)
-              (define-object! 'default_width
-                              (make-cell (lookup-type 'integer env) #f 0)
-                              (list frame))
-              (define-proc!
-               'put
-               (builtin "enumeration_io.put"
-                        (lambda (args)
-                          (let* ((file (and (pair? args)
-                                            (text-file? (car args))
-                                            (car args)))
-                                 (rest (if file (cdr args) args))
-                                 (item (car rest))
-                                 (width (if (>= (length rest) 2)
-                                            (cadr rest) 0))
-                                 (text (ada-image item type))
-                                 (text (if (>= (string-length text) width)
-                                           text
-                                           (string-append
-                                            (make-string
-                                             (- width
-                                                (string-length text))
-                                             #\space)
-                                            text))))
-                            (text-io-output-text! file text)
-                            #f)))
-               (list frame)))
-             ((integer_io)
-              (define-object! 'default_width
-                              (make-cell (lookup-type 'integer env) #f 11)
-                              (list frame))
-              (define-proc!
-               'put
-               (builtin "integer_io.put"
-                        (lambda (args)
-                          (let* ((file (and (pair? args)
-                                            (text-file? (car args))
-                                            (car args)))
-                                 (rest (if file (cdr args) args))
-                                 (item (car rest))
-                                 (width (if (>= (length rest) 2)
-                                            (cadr rest) 11))
-                                 (base (if (>= (length rest) 3)
-                                           (caddr rest) 10))
-                                 (text (number->string
-                                        (if (exact-integer-value? item)
-                                            item (round item))
-                                        base))
-                                 (text (if (>= (string-length text) width)
-                                           text
-                                           (string-append
-                                            (make-string
-                                             (- width
-                                                (string-length text))
-                                             #\space)
-                                            text))))
-                            (text-io-output-text! file text)
-                            #f)))
-               (list frame)))
-             (else
-              (define-object! 'default_fore
-                              (make-cell (lookup-type 'integer env) #f 2)
-                              (list frame))
-              (define-object! 'default_aft
-                              (make-cell (lookup-type 'integer env) #f 6)
-                              (list frame))
-              (define-object! 'default_exp
-                              (make-cell (lookup-type 'integer env) #f 3)
-                              (list frame))
-              (define-proc!
-               'put
-               (builtin "float_io.put"
-                        (lambda (args)
-                          (let* ((file (and (pair? args)
-                                            (text-file? (car args))
-                                            (car args)))
-                                 (rest (if file (cdr args) args))
-                                 (text (value->string-for-output (car rest)))
-                         (text (if (>= (string-length text) 12)
-                                   text
-                                   (string-append
-                                    (make-string (- 12 (string-length text))
-                                                 #\space)
-                                    text))))
-                            (text-io-output-text! file text)
-                            #f)))
-               (list frame))))
-           (when (memq suffix '(integer_io float_io))
-             (define-proc!
-              'get
-              (builtin (string-append (symbol->string suffix) ".get")
-                       (lambda (args) #f))
-              (list frame)))
-           (define-proc!
-            'new_line
-            (builtin "text_io_child.new_line"
-                     (lambda (args) (text-io-new-line-args args)))
-            (list frame))
+           (install-numeric-io-package! suffix type frame env)
            (register-package-frame! name frame)
            (mirror-package! name frame env)))
         (else

@@ -1132,7 +1132,7 @@
                   (set! low (parse-expression))
                   (expect-value! "..")
                   (set! high (parse-expression)))
-                (list 'fixed-def delta low high)))
+                (list 'fixed-def delta digits low high)))
              ((accept-keyword! 'digits)
               (let ((digits (parse-expression))
                     (low #f) (high #f))

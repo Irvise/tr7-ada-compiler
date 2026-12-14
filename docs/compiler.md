@@ -97,8 +97,11 @@ documented below and in `docs/known-issues.md`.
   `Direction`, `Trim_End`, membership and padding support, plus lower-bound
   tracking for string slices.
 - Host-file-backed `Ada.Text_IO`: `File_Type`, `Create`, `Open`, `Close`,
-  `Delete`, `Is_Open`, `Put`, `Put_Line`, `New_Line`, `Get_Line`, and
-  `Skip_Line`, including host `Append_File` behavior.
+  `Delete`, `Is_Open`, `Put`, `Put_Line`, `New_Line`, `Get`, `Get_Line`,
+  `Skip_Line`, `End_Of_File`, `End_Of_Page`, `Page`, `Line`, `Col`,
+  `Set_Line`, `Set_Col`, `New_Page`, `Skip_Page`, `Line_Length`,
+  `Page_Length`, `Set_Line_Length`, `Set_Page_Length`, and `Reset`,
+  including host `Append_File` behavior and bounded line wrapping.
 - `Ada.Text_IO.Editing` picture validation and conversion: `Picture`,
   `Valid`, `To_Picture`, `Pic_String`, `Blank_When_Zero`, `Picture_Error`
   and `Max_Picture_Length`. Generic `Decimal_Output` instances provide
@@ -225,14 +228,17 @@ documented below and in `docs/known-issues.md`.
 - `System.Null_Address`.
 - Boolean literals `True`, `False`.
 - `Ada.Text_IO`: `Create`, `Open`, `Close`, `Delete`, `Is_Open`,
-  `Put_Line`, `Put`, `New_Line`, `Skip_Line`, `Get_Line`, `End_Of_File`,
-  `Reset`, `Line_Length`, `Page_Length`, `Set_Line_Length`,
-  `Set_Page_Length`, `Set_Output`, `Set_Error`, `Set_Input`, and
-  standard input/output/error stream files with file modes including
-  `Append_File`.
+  `Put_Line`, `Put`, `New_Line`, `Get`, `Skip_Line`, `Get_Line`,
+  `End_Of_File`, `End_Of_Page`, `Reset`, `Page`, `Line`, `Col`, `Set_Line`,
+  `Set_Col`, `New_Page`, `Skip_Page`, `Line_Length`, `Page_Length`,
+  `Set_Line_Length`, `Set_Page_Length`, `Set_Output`, `Set_Error`,
+  `Set_Input`, and standard input/output/error stream files with file
+  modes including `Append_File`.
 - `Ada.Integer_Text_IO` and `Ada.Float_Text_IO` `Put`/`Get`, plus generic
-  `Integer_IO`, `Float_IO`, and `Enumeration_IO` instantiation. Numeric
-  `Get` reads from a file or the current input stream (`Set_Input`).
+  `Integer_IO`, `Float_IO`, `Fixed_IO`, `Decimal_IO`, and `Enumeration_IO`
+  instantiation. Formatted Put supports width/base, Fore/Aft/Exp, and output
+  to strings; numeric Get reads from a file, a source string, or the current
+  input stream (`Set_Input`).
 - Qualified and unqualified names both resolve after `use Ada.Text_IO`.
 
 ## Semantics

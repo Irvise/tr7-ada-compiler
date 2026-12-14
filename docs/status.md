@@ -69,14 +69,14 @@ Covered by the differential suite:
 | `text_io_files_more` | host-backed Create/Open/Append/Close/Delete, Put_Line, Put, New_Line, Get_Line and Skip_Line |
 | `text_io_streams` | Standard_Output/Set_Output, Integer_Text_IO, Float_Text_IO and Enumeration_IO |
 | `text_io_numeric_get`, `text_io_stdin` | numeric Get from files and Standard_Input |
-| ACATS `cxaa001`–`cxaa006` | Text_IO Reset, line/page/column formatting, bounded wrapping and page control |
+| ACATS `cxaa001`–`cxaa010` | Text_IO Reset, line/page/column formatting, and Integer_IO/Fixed_IO/Float_IO/Decimal_IO on append files |
 | `machine_rounding` | `S'Machine_Rounding` on float types |
 | `wide_strings_ops`, `characters_handling` | wide fixed/bounded string operations, character classification and conversion |
 | `task_interface` | task interfaces, interface-derived tasks, Callable/Terminated and abort |
 | Child units | child package specs/bodies, parent visibility, access-to-subprogram (ACATS `c3a0011`) |
 | Separate units | separate package/subprogram bodies, elaboration-time `Program_Error` (ACATS `c3a0012`) |
 | Protected objects | protected types/objects, discriminants, procedures, functions, entries and barriers (`protected_objects`, `protected_discriminants`) |
-| Predefined library | `Ada.Calendar`, `Ada.Tags`, `Ada.Characters.Latin_1`, `Ada.Characters.Handling`, `Ada.Strings.Fixed/Maps/Bounded/Unbounded`, `Ada.Strings.Wide_Maps/Wide_Fixed/Wide_Bounded/Wide_Unbounded` (partial), wide-wide maps and fixed, `Ada.Text_IO.Editing` pictures and `Decimal_Output`, plus host-backed `Ada.Text_IO` files, standard streams, and Integer_IO/Float_IO/Enumeration_IO |
+| Predefined library | `Ada.Calendar`, `Ada.Tags`, `Ada.Characters.Latin_1`, `Ada.Characters.Handling`, `Ada.Strings.Fixed/Maps/Bounded/Unbounded`, `Ada.Strings.Wide_Maps/Wide_Fixed/Wide_Bounded/Wide_Unbounded` (partial), wide-wide maps and fixed, `Ada.Text_IO.Editing` pictures and `Decimal_Output`, plus host-backed `Ada.Text_IO` files, standard streams, page/line/column formatting, and Integer_IO/Float_IO/Fixed_IO/Decimal_IO/Enumeration_IO |
 | `errors/*` | constant components, character/float subtype violations, string length changes, uncaught `raise`, loop-variable assignment, undeclared names must fail |
 
 ## Not yet verified
@@ -113,8 +113,9 @@ cxa4018  cxa4019  cxa4020  cxa4021  cxa4022  cxa4023
 cxa4024  cxa4025  cxa4026  cxa4027  cxa4028  cxa4029
 cxa4030  cxa4031  cxa4032  cxa4033  cxa4035  cxa4036
 cxa4037  cxa4038  cxa4039  cxa5016  cxaa001  cxaa002
-cxaa003  cxaa004  cxaa005  cxaa006  cxf3a01  cxf3a02
-cxf3a03  cxf3a04  cxf3a05  cxf3a06  cxf3a07  cxf3a08
+cxaa003  cxaa004  cxaa005  cxaa006  cxaa007  cxaa008
+cxaa009  cxaa010  cxf3a01  cxf3a02  cxf3a03  cxf3a04
+cxf3a05  cxf3a06  cxf3a07  cxf3a08
 ```
 
 These cover derived types and ranges, scalar and wide-character handling,
