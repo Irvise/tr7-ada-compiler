@@ -187,6 +187,19 @@
   (and (vector? v) (eq? (vector-ref v 0) 'overload)))
 (define (overload-set-procs v) (vector-ref v 1))
 
+(define (procedure-profile-matches? proc params ret)
+  (and (= (length (procedure-params proc)) (length params))
+       (let loop ((old (procedure-params proc)) (new params))
+         (cond ((null? old) #t)
+               ((eq? (type-name (caddr (car old)))
+                     (type-name (caddr (car new))))
+                (loop (cdr old) (cdr new)))
+               (else #f)))
+       (let ((old-ret (procedure-return proc)))
+         (or (and (not old-ret) (not ret))
+             (and old-ret ret
+                  (eq? (type-name old-ret) (type-name ret)))))))
+
 (define (procedure-same-profile? a b)
   (and (procedure-value? a) (procedure-value? b)
        (= (length (procedure-params a)) (length (procedure-params b)))
@@ -659,8 +672,8 @@
                (type-name type))))
     ((class-wide)
      (and (record-value? value)
-          (record-descendant-of? (record-value-type value)
-                                 (type-name (class-wide-base type)))))
+          (record-is-covered? (record-value-type value)
+                              (type-name (class-wide-base type)))))
     (else #f)))
 
 (define (require-type type value where)
@@ -978,6 +991,20 @@
 (define *derived-type-parents* '())
 (define *generic-formal-type-names* '())
 (define *tagged-type-parents* '())
+(define *type-interfaces* '())
+(define *interface-types* '())
+
+(define (register-type-interfaces! name interfaces)
+  (set! *type-interfaces*
+        (cons (cons name interfaces) *type-interfaces*)))
+
+(define (interfaces-of name)
+  (let ((entry (assq name *type-interfaces*)))
+    (and entry (cdr entry))))
+
+(define (record-is-covered? type base-name)
+  (or (record-descendant-of? type base-name)
+      (memq base-name (interfaces-of (type-name type)))))
 (define *constrained-record-types* '())
 (define *type-default-values* '())
 (define *type-default-component-values* '())
@@ -2575,6 +2602,8 @@
         (else (ada-internal-error "value is not callable"))))
     (let ((location (and full (lookup-object full env))))
       (cond
+        ((and full (lookup-proc full env) (pair? args))
+         (eval-procedure-call (lookup-proc full env) args env))
         (location (call-object (location-get location)))
         ((and full (lookup-proc full env))
          (eval-procedure-call (lookup-proc full env) args env))
@@ -4454,6 +4483,19 @@
                    elem name dims)))
                ((incomplete-type-decl)
                 (make-private-type name))
+               ((interface-def)
+                (let* ((progenitors (map (lambda (p) (resolve-type-spec p env))
+                                         (cadr def)))
+                       (interfaces
+                        (apply append
+                               (map (lambda (p)
+                                      (cons (type-name p)
+                                            (or (interfaces-of (type-name p)) '())))
+                                    progenitors))))
+                  (set! *interface-types* (cons name *interface-types*))
+                  (register-type-interfaces! name (cons name interfaces))
+                  (mark-tagged-type! name #f)
+                  (make-record-type name '())))
                ((extension-private-def)
                 (make-private-type name))
                ((task-type-decl)
@@ -4484,6 +4526,9 @@
                ((record-extension-def)
                 (let* ((base (resolve-type-spec (cadr def) env))
                        (new-fields (caddr def))
+                       (extra-specs (if (>= (length def) 4) (cadddr def) '()))
+                       (extras (map (lambda (p) (resolve-type-spec p env))
+                                    extra-specs))
                        (resolved
                         (map (lambda (field)
                                (let ((type (resolve-type-spec (cadr field) env)))
@@ -4495,9 +4540,18 @@
                              new-fields)))
                   (if (not (record-type? base))
                       (ada-internal-error "type extension requires a record"))
-                  (mark-tagged-type! name (type-name base))
-                  (make-record-type name
-                                    (append (record-fields base) resolved))))
+                  (let ((interfaces
+                         (append
+                          (or (interfaces-of (type-name base)) '())
+                          (apply append
+                                 (map (lambda (p)
+                                        (cons (type-name p)
+                                              (or (interfaces-of (type-name p)) '())))
+                                      extras)))))
+                    (register-type-interfaces! name interfaces)
+                    (mark-tagged-type! name (type-name base))
+                    (make-record-type name
+                                      (append (record-fields base) resolved)))))
                ((record-def)
                 (let ((fields (cadr def))
                       (discriminants (caddr def))
@@ -4745,8 +4799,7 @@
                (let loop ((ps (overload-set-procs existing)))
                  (cond ((null? ps) #f)
                        ((and (procedure-forward? (car ps))
-                             (= (length (procedure-params (car ps)))
-                                (length params)))
+                             (procedure-profile-matches? (car ps) params ret))
                         (procedure-complete! (car ps) params ret decls body)
                         #t)
                        (else (loop (cdr ps)))))))
