@@ -20,8 +20,12 @@ The pipeline lives in standard Scheme libraries under `src/tr7-ada/`:
 
 - `util.sld` -- diagnostics and portable helpers
 - `lexer.sld` -- Ada tokens
-- `parser.sld` -- recursive-descent parser
-- `interpreter.sld` -- semantic environments and execution
+- `parser-core.sld` -- parser cursor, token helpers, names and diagnostics
+- `parser-expr.sld` -- expressions, aggregates and type specifications
+- `parser-unit.sld` -- declarations, statements and compilation units
+- `parser.sld` -- public parser facade
+- `interpreter.sld` -- semantic environments and execution (being split into
+  values, environments, predefined packages and evaluator modules)
 
 `src/ada.scm` is the CLI driver. `tools/tr7-ada` sets `TR7_LIB_PATH` and runs:
 
@@ -44,8 +48,10 @@ TR7 only passes extra arguments to `(command-line)` in `-1` mode; see
 
 ## Parser
 
-Recursive descent over the token vector. It produces tagged s-expression
-nodes:
+The recursive-descent parser is split into shared cursor helpers, expression
+and type-specification parsing, and declaration/statement/unit parsing. The
+public `(tr7-ada parser)` library remains a thin facade. Parsing produces
+tagged s-expression nodes:
 
 - compilation units with context clauses, package specs/bodies, child units,
   separate bodies and library-level subprograms;
