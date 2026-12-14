@@ -20,13 +20,15 @@
   (exit 1))
 
 (define (read-file source-path)
-  (let ((port (open-input-file source-path)))
+  ;; Read source as bytes and map them to Latin-1 characters. ACATS sources
+  ;; include ISO-8859 comments; byte mapping keeps non-UTF-8 files readable.
+  (let ((port (open-binary-input-file source-path)))
     (let loop ((chars '()))
-      (let ((c (read-char port)))
-        (if (eof-object? c)
-            (begin (close-input-port port)
+      (let ((byte (read-u8 port)))
+        (if (eof-object? byte)
+            (begin (close-port port)
                    (list->string (reverse chars)))
-            (loop (cons c chars)))))))
+            (loop (cons (integer->char byte) chars)))))))
 
 (define *diag-source* "")
 

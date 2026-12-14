@@ -104,6 +104,8 @@ silently doing something different.
   `Length`, `Valid`, numeric `Image`, and `Put` to the console or an
   `out String`, including currency/fill/separator/radix options and
   `Layout_Error` checks.
+- Source files are read as byte-oriented Latin-1 text so ACATS ISO-8859
+  comment data is preserved.
 - Wide-wide character/string support: `Wide_Wide_Character`,
   `Wide_Wide_String`, `Ada.Strings.Wide_Wide_Maps`,
   `Ada.Strings.Wide_Wide_Fixed`, and `Ada.Wide_Wide_Characters.Handling`.
