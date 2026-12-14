@@ -1337,6 +1337,7 @@
     (install-unbounded-package! env)
     (install-editing-package! env)
     (install-text-io-package! env)
+    (install-wide-strings-package! env)
     (let ((address-type (make-scalar-type 'address 'integer 0 2305843009213693951)))
       (define-type! 'address address-type env)
       (define-type! 'system.address address-type env)
@@ -1677,6 +1678,102 @@
 (define (picture-value-string v) (vector-ref v 1))
 (define (picture-value-flag v) (vector-ref v 2))
 
+(define (install-wide-strings-package! env)
+  (define-type! 'wide_character
+               (make-scalar-type 'wide_character 'character (integer->char 0) (integer->char 65535)) env)
+  (define-type! 'wide_string (make-string-type 'wide_string 1 #f) env)
+  (let* ((wm-frame (make-frame))
+         (wf-frame (make-frame))
+         (handling-frame (make-frame))
+         (boolean-type (lookup-type 'boolean env))
+         (character-type (lookup-type 'character env))
+         (sequence-type (make-string-type 'wide_character_sequence 1 #f))
+         (set-dims (list (list 'wide_character 0 65535)))
+         (set-type (make-array-type-dims
+                    'wide_character_set 'wide_character 0 65535
+                    boolean-type 'wide_character_set set-dims))
+         (mapping-type (make-array-type-dims
+                        'wide_character_mapping 'wide_character 0 65535
+                        character-type 'wide_character_mapping set-dims)))
+    (define-type! 'wide_character_sequence sequence-type (list wm-frame))
+    (define-type! 'wide_character_set set-type (list wm-frame))
+    (define-type! 'wide_character_mapping mapping-type (list wm-frame))
+    (define-type! 'wide_character_mapping_function
+                 (make-access-type 'wide_character_mapping_function #f)
+                 (list wm-frame))
+    (define-object! 'identity
+                    (make-cell mapping-type #f
+                               (identity-character-mapping mapping-type))
+                    (list wm-frame))
+    (define-object! 'null_set
+                    (make-cell set-type #f
+                               (make-empty-character-set set-type))
+                    (list wm-frame))
+    (for-each
+     (lambda (proc-name)
+       (let ((proc (lookup-proc (symbol-append 'ada.strings.maps. proc-name)
+                                env)))
+         (when proc (define-proc! proc-name proc (list wm-frame)))))
+     '(to_set to_sequence to_mapping value is_in is_subset or and xor not))
+    (define-proc!
+     'to_set
+     (builtin "ada.strings.wide_maps.to_set"
+              (lambda (args)
+                (character-set-from-value set-type (car args))))
+     (list wm-frame))
+    (define-proc!
+     'to_mapping
+     (builtin "ada.strings.wide_maps.to_mapping"
+              (lambda (args)
+                (let* ((from (bounded-as-text (car args)))
+                       (to (bounded-as-text (cadr args)))
+                       (from (if (char? from) (string from) from))
+                       (to (if (char? to) (string to) to)))
+                  (if (not (= (string-length from) (string-length to)))
+                      (raise (list 'ada-exception *translation-error*
+                                   "unequal mapping lengths")))
+                  (let ((mapping (identity-character-mapping mapping-type))
+                        (seen (make-vector (vector-length
+                                            (array-value-elems
+                                             (identity-character-mapping
+                                              mapping-type)))
+                                           #f)))
+                    (let loop ((i 0))
+                      (when (< i (string-length from))
+                        (let* ((from-char (string-ref from i))
+                               (index (char->integer from-char)))
+                          (if (vector-ref seen index)
+                              (raise (list 'ada-exception *translation-error*
+                                           "repeated mapping source"))
+                              (begin
+                                (vector-set! seen index #t)
+                                (vector-set! (array-value-elems mapping)
+                                             index (string-ref to i)))))
+                        (loop (+ i 1))))
+                    mapping))))
+     (list wm-frame))
+    (for-each
+     (lambda (proc-name)
+       (let ((proc (lookup-proc (symbol-append 'ada.strings.fixed. proc-name)
+                                env)))
+         (when proc (define-proc! proc-name proc (list wf-frame)))))
+     '(index count trim replace_slice *))
+    (define-proc!
+     'to_wide_character
+     (builtin "ada.characters.handling.to_wide_character"
+              (lambda (args) (car args)))
+     (list handling-frame))
+    (register-package-frame! 'ada.strings.wide_maps wm-frame)
+    (register-package-frame! 'ada.strings.wide_fixed wf-frame)
+    (register-package-frame! 'wide_maps wm-frame)
+    (register-package-frame! 'wide_fixed wf-frame)
+    (register-package-frame! 'ada.characters.handling handling-frame)
+    (mirror-package! 'ada.strings.wide_maps wm-frame env)
+    (mirror-package! 'ada.strings.wide_fixed wf-frame env)
+    (mirror-package! 'wide_maps wm-frame env)
+    (mirror-package! 'wide_fixed wf-frame env)
+    (mirror-package! 'ada.characters.handling handling-frame env)))
+
 (define (install-editing-package! env)
   (let* ((frame (make-frame))
          (picture-type (list 'picture-type 'ada.text_io.editing.picture)))
@@ -1764,17 +1861,22 @@
                     n)))
     (substring source left right)))
 
+(define (character-set-size dims)
+  (+ (- (discrete-position (caddr (car dims)))
+        (discrete-position (cadr (car dims)))) 1))
+
 (define (character-set-value? value)
   (and (array-value? value)
-       (= (vector-length (array-value-elems value)) 256)
        (let ((dims (array-value-dims value)))
          (and (= (length dims) 1)
               (= (discrete-position (cadr (car dims))) 0)
-              (= (discrete-position (caddr (car dims))) 255)))))
+              (= (vector-length (array-value-elems value))
+                 (character-set-size dims))))))
 
 (define (make-empty-character-set type)
   (let* ((dims (array-type-dims type))
-         (elems (make-vector 256 #f)))
+         (size (character-set-size dims))
+         (elems (make-vector size #f)))
     (make-array-value-dims type dims elems)))
 
 (define (character-set-add! set char)
@@ -1797,7 +1899,7 @@
 (define (character-set-to-string set)
   (let ((elems (array-value-elems set)))
     (let loop ((i 0) (chars '()))
-      (if (>= i 256)
+      (if (>= i (vector-length elems))
           (list->string (reverse chars))
           (loop (+ i 1)
                 (if (vector-ref elems i)
@@ -1807,9 +1909,9 @@
 (define (character-set-binary op left right)
   (let* ((a (array-value-elems left))
          (b (array-value-elems right))
-         (elems (make-vector 256 #f)))
+         (elems (make-vector (vector-length a) #f)))
     (let loop ((i 0))
-      (when (< i 256)
+      (when (< i (vector-length a))
         (vector-set! elems i
                      (case op
                        ((or) (or (vector-ref a i) (vector-ref b i)))
@@ -1822,9 +1924,9 @@
 
 (define (character-set-complement set)
   (let* ((elems (array-value-elems set))
-         (result (make-vector 256 #f)))
+         (result (make-vector (vector-length elems) #f)))
     (let loop ((i 0))
-      (when (< i 256)
+      (when (< i (vector-length elems))
         (vector-set! result i (not (vector-ref elems i)))
         (loop (+ i 1))))
     (make-array-value-dims (array-value-type set)
@@ -1834,15 +1936,16 @@
   (let ((a (array-value-elems left))
         (b (array-value-elems right)))
     (let loop ((i 0))
-      (or (>= i 256)
+      (or (>= i (vector-length a))
           (and (or (not (vector-ref a i)) (vector-ref b i))
                (loop (+ i 1)))))))
 
 (define (identity-character-mapping type)
   (let* ((dims (array-type-dims type))
-         (elems (make-vector 256 #\nul)))
+         (size (character-set-size dims))
+         (elems (make-vector size #\nul)))
     (let loop ((i 0))
-      (when (< i 256)
+      (when (< i size)
         (vector-set! elems i (integer->char i))
         (loop (+ i 1))))
     (make-array-value-dims type dims elems)))
@@ -5103,6 +5206,7 @@
       ((first)
        (let ((dimension (attribute-dimension arg-exprs env)))
          (cond ((string? base) 1)
+               ((string-type? base) (or (string-low base) 1))
                ((array-value? base)
                 (cadr (dimension-at (array-value-dims base) dimension)))
                ((array-type? base)
@@ -5118,6 +5222,9 @@
       ((last)
        (let ((dimension (attribute-dimension arg-exprs env)))
          (cond ((string? base) (string-length base))
+               ((string-type? base) (or (string-high base)
+                                        (ada-internal-error
+                                         "unconstrained string has no 'Last")))
                ((array-value? base)
                 (caddr (dimension-at (array-value-dims base) dimension)))
                ((array-type? base)
@@ -5133,6 +5240,11 @@
       ((range)
        (let ((dimension (attribute-dimension arg-exprs env)))
          (cond ((string? base) (list 'range 1 (string-length base)))
+               ((string-type? base)
+                (list 'range (or (string-low base) 1)
+                      (or (string-high base)
+                          (ada-internal-error
+                           "unconstrained string has no 'Range"))))
                ((array-value? base)
                 (let ((dim (dimension-at (array-value-dims base) dimension)))
                   (list 'range (cadr dim) (caddr dim))))
@@ -5559,6 +5671,7 @@
              (left-type (infer-expression-type left-expr env))
              (right-type (infer-expression-type right-expr env)))
         (and proc
+             (not (builtin? proc))
              (let* ((candidates (operator-candidates proc 2))
                     (matching
                      (let loop ((ps candidates) (acc '()))

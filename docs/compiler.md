@@ -104,6 +104,9 @@ silently doing something different.
   `Length`, `Valid`, numeric `Image`, and `Put` to the console or an
   `out String`, including currency/fill/separator/radix options and
   `Layout_Error` checks.
+- Wide-character and wide-string support: `Wide_Character`, `Wide_String`,
+  `Ada.Strings.Wide_Maps` sets/mappings/operators, and
+  `Ada.Strings.Wide_Fixed` index/count/trim/replace-slice operations.
 - `Ada.Strings.Bounded.Generic_Bounded_Length` instances: `Bounded_String`,
   truncation, append, index/count, head/tail, insert, overwrite,
   replace-slice, delete, trim with sets, translate and find-token.

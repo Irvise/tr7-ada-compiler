@@ -96,6 +96,8 @@ cxa4007
 cxa4008
 cxa4009
 cxa4010
+cxa4012
+cxa4013
 cxf3a01
 cxf3a02
 cxf3a03
