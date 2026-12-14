@@ -1415,6 +1415,12 @@
            (if (= seen count) #t (loop (+ i 1) (+ seen 1))))
           (else (loop (+ i 1) seen)))))
 
+(define (string-char-position string char)
+  (let loop ((i 0))
+    (cond ((>= i (string-length string)) #f)
+          ((char=? (string-ref string i) char) i)
+          (else (loop (+ i 1))))))
+
 (define (editing-valid-picture? picture)
   (let* ((upper (editing-uppercase-string picture))
          (n (string-length upper))
@@ -6256,6 +6262,23 @@
               fraction-text)))
     (list integer-text fraction-text)))
 
+(define (decimal-image-render item picture currency fill separator radix-mark)
+  (let ((picture-text (editing-uppercase-string
+                       (picture-value-string picture))))
+    (if (and (string-index-char picture-text #\$ 0 0)
+             (> (string-length currency) 1))
+        (let* ((fixed (decimal-image-string item picture "$"
+                                            fill separator radix-mark))
+               (position (string-char-position fixed #\$)))
+          (if position
+              (string-append
+               (substring fixed 0 position)
+               currency
+               (substring fixed (+ position 1) (string-length fixed)))
+              fixed))
+        (decimal-image-string item picture currency fill separator
+                              radix-mark))))
+
 (define (decimal-image-string item picture currency fill separator radix-mark)
   (let* ((chars (list->vector
                  (string->list
@@ -6265,6 +6288,13 @@
          (bracket (and (>= n 2)
                        (char=? (vector-ref chars 0) #\<)
                        (char=? (vector-ref chars (- n 1)) #\>)))
+         (bracket-count
+          (let loop ((i 0) (count 0))
+            (if (>= i n) count
+                (loop (+ i 1)
+                      (if (char=? (vector-ref chars i) #\<)
+                          (+ count 1) count)))))
+         (floating-bracket (and bracket (> bracket-count 1)))
          (negative (< item 0))
          (radix-position
           (let loop ((i 0))
@@ -6276,7 +6306,11 @@
           (let loop ((i (+ radix-position 1)) (acc '()))
             (if (>= i n) (reverse acc)
                 (loop (+ i 1)
-                      (if (memv (vector-ref chars i) '(#\9 #\Z #\* #\# #\$))
+                      (if (if floating-bracket
+                              (memv (vector-ref chars i)
+                                    '(#\9 #\Z #\* #\<))
+                              (memv (vector-ref chars i)
+                                    '(#\9 #\Z #\* #\# #\$)))
                           (cons i acc) acc)))))
          (fraction-digits (length fraction-positions))
          (parts (decimal-round-split item fraction-digits))
@@ -6339,8 +6373,10 @@
                (if (>= i radix-position)
                    (reverse acc)
                    (loop (+ i 1)
-                         (if (memv (vector-ref chars i)
-                                   '(#\9 #\Z #\* #\# #\$))
+                         (if (or (memv (vector-ref chars i)
+                                       '(#\9 #\Z #\* #\# #\$))
+                                 (and floating-bracket
+                                      (char=? (vector-ref chars i) #\<)))
                              (cons i acc) acc))))))
            (has-nine
             (let loop ((i 0))
@@ -6377,7 +6413,7 @@
                       (else (loop (+ i 1))))))
              (currency-positions
               (let loop ((i start) (acc '()))
-                (if (>= i radix-position)
+                (if (>= i (if floating-bracket n radix-position))
                     (reverse acc)
                     (loop (+ i 1)
                           (if (memv (vector-ref original i) '(#\# #\$))
@@ -6404,7 +6440,8 @@
                 (when (< i n)
                   (let ((c (vector-ref chars i)))
                     (cond
-                      ((and bracket (or (= i 0) (= i (- n 1))))
+                      ((and bracket (not floating-bracket)
+                            (or (= i 0) (= i (- n 1))))
                        (vector-set! out i
                                     (cond ((= i 0)
                                            (if negative #\( #\space))
@@ -6412,6 +6449,11 @@
                                            (if negative #\) #\space)))))
                       ((vector-ref filled i)
                        (vector-set! out i c))
+                      ((and floating-bracket (= i (- n 1)))
+                       (vector-set! out i (if negative #\) #\space)))
+                      ((and floating-bracket
+                            (char=? (vector-ref original i) #\<))
+                       (vector-set! out i #\space))
                       ((char=? c #\9) (vector-set! out i #\0))
                       ((char=? c #\Z) (vector-set! out i #\space))
                       ((char=? c #\*) (vector-set! out i fill))
@@ -6451,8 +6493,24 @@
                           sign-positions)
                 (when (and negative first-digit)
                   (vector-set! out (- first-digit 1) #\-)))
+              (when (and floating-bracket first-digit)
+                (vector-set! out (- first-digit 1)
+                             (if negative #\( #\space)))
               ;; currency insertion
-              (when (and currency-field first-digit)
+              (when (and currency-field first-digit
+                         (> currency-start radix-position))
+                (let ((st currency-start))
+                  (for-each
+                   (lambda (i)
+                     (unless (vector-ref filled i)
+                       (vector-set! out i #\space)))
+                   currency-field)
+                  (let loop ((k 0))
+                    (when (< k (string-length currency))
+                      (vector-set! out (+ st k) (string-ref currency k))
+                      (loop (+ k 1))))))
+              (when (and currency-field first-digit
+                         (<= currency-start radix-position))
                 (let ((candidates
                        (let loop ((cs currency-field) (acc '()))
                          (cond ((null? cs) (reverse acc))
@@ -6593,8 +6651,8 @@
                           item pic currency))
                     (raise (list 'ada-exception *layout-error*
                                  "edited output does not fit")))
-                (decimal-image-string item pic currency fill separator
-                                      radix-mark))))
+                (decimal-image-render item pic currency fill separator
+                                     radix-mark))))
    (list frame))
   (define-proc!
    'put
@@ -6612,8 +6670,8 @@
                                     (car (cddddr rest)) default-separator))
                      (radix-mark (if (>= (length rest) 6)
                                      (cadr (cddddr rest)) default-radix))
-                     (result (decimal-image-string item pic currency fill
-                                                   separator radix-mark)))
+                     (result (decimal-image-render item pic currency fill
+                                                  separator radix-mark)))
                 (if target
                     (begin
                       (if (> (string-length result) (string-length target))
