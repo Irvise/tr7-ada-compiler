@@ -666,9 +666,13 @@
             (expect-value! ";")
             (list 'protected-body-decl name (reverse items)))))))
     ((accept-keyword! 'type)
-     (let ((name (expect-ident!)))
+     (let ((name (expect-ident!))
+           (discriminants
+            (if (peek-value? "(")
+                (parse-discriminant-list)
+                '())))
        (if (accept-value! ";")
-           (list 'protected-type-stub name)
+           (list 'protected-type-stub name discriminants)
            (begin
              (expect-keyword! 'is)
              (let ((ops (parse-protected-operation-list))
@@ -678,11 +682,16 @@
                (expect-keyword! 'end)
                (accept-ident!)
                (expect-value! ";")
-               (list 'protected-type-decl name ops components))))))
+               (list 'protected-type-decl name discriminants
+                     ops components))))))
     (else
-     (let ((name (expect-ident!)))
+     (let ((name (expect-ident!))
+           (discriminants
+            (if (peek-value? "(")
+                (parse-discriminant-list)
+                '())))
        (if (accept-value! ";")
-           (list 'protected-stub name)
+           (list 'protected-stub name discriminants)
            (begin
              (expect-keyword! 'is)
              (let ((ops (parse-protected-operation-list))
@@ -692,7 +701,8 @@
                (expect-keyword! 'end)
                (accept-ident!)
                (expect-value! ";")
-               (list 'protected-decl name ops components))))))))
+               (list 'protected-decl name discriminants
+                     ops components))))))))
 
 (define (parse-task-unit)
   (expect-keyword! 'task)

@@ -90,10 +90,12 @@ silently doing something different.
   `Initialize` on default initialization, `Adjust` on initial values,
   allocation and assignment, `Finalize` before assignment and per-scope
   finalization at block/subprogram exit.
-- Protected types and single protected objects: procedures, functions,
-  entries, `when` barriers, protected component state, internal calls between
-  protected operations, external calls through objects, arrays and access
-  values, and allocators for protected types.
+- Protected types and single protected objects: discriminants, constrained
+  and defaulted protected objects, per-object component elaboration,
+  procedures, functions, entries, `when` barriers, protected component state,
+  internal calls between protected operations, external calls through
+  objects, arrays and access values, and allocators for protected types.
+  Entry barriers block and retry through cooperative task suspension.
 - Tasking support: task/task type declarations and bodies, entries and
   entry families, `accept` statements, `select` alternatives with
   `terminate`/delay branches, and resumable cooperative task execution via
