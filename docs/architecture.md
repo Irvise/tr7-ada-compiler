@@ -27,11 +27,16 @@ The pipeline lives in standard Scheme libraries under `src/tr7-ada/`:
 - `interpreter.sld` -- semantic environments and execution (being split into
   values, environments, predefined packages and evaluator modules)
 
-`src/ada.scm` is the CLI driver. `tools/tr7-ada` sets `TR7_LIB_PATH` and runs:
+`src/ada.scm` is the CLI dispatcher. `tools/tr7-ada` sets `TR7_LIB_PATH` and
+runs:
 
 ```sh
 build/tr7i -1 src/ada.scm program.adb
 ```
+
+Front-end-only modes (`--check`, `--ast`, `--tokens`) are dispatched to
+`src/ada-syntax.scm`, which avoids compiling the interpreter library; full
+run mode uses `src/ada-run.scm`.
 
 TR7 only passes extra arguments to `(command-line)` in `-1` mode; see
 `docs/notes/tr7-findings.md`.

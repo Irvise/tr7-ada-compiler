@@ -68,7 +68,9 @@ Hello, Ada 2022 from Scheme!
 | Path               | Purpose                                       |
 | ------------------ | --------------------------------------------- |
 | `third_party/tr7/` | TR7 submodule (Scheme host)                   |
-| `src/ada.scm`      | Driver / CLI (pure Scheme)                     |
+| `src/ada.scm`      | CLI dispatcher (pure Scheme)                  |
+| `src/ada-run.scm`  | Full driver with semantic interpreter          |
+| `src/ada-syntax.scm` | Front-end-only driver (`--check`/`--ast`/`--tokens`) |
 | `src/tr7-ada/`     | Compiler modules: util, lexer, parser, interpreter |
 | `examples/`        | Ada source examples                           |
 | `tests/`           | Differential tests (`cases/`, `regressions/`, `packages/`, `errors/`) |

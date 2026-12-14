@@ -1888,13 +1888,40 @@
 ;;; Built-in packages
 ;; ---------------------------------------------------------------------------
 
+(define (builtin-dispatch-kind name data)
+  (cond
+    ((and (pair? data) (eq? (car data) 'math)) 'math)
+    ((and (pair? data) (eq? (car data) 'complex)) 'complex)
+    ((and (pair? data) (eq? (car data) 'complex-math)) 'complex-math)
+    ((and (pair? data) (eq? (car data) 'random)
+          (string-suffix? ".uniform" name))
+     'random-uniform)
+    ((member name '("ada.integer_text_io.get" "integer_io.get"
+                    "ada.float_text_io.get" "float_io.get"
+                    "fixed_io.get" "decimal_io.get"))
+     'get)
+    ((member name '("integer_io.put" "float_io.put"
+                    "fixed_io.put" "decimal_io.put"
+                    "enumeration_io.put"))
+     'put)
+    ((string=? name "ada.strings.fixed.find_token") 'find-token)
+    ((string=? name "bounded.find_token") 'bounded-find-token)
+    ((string=? name "ada.strings.unbounded.find_token")
+     'unbounded-find-token)
+    ((string=? name "ada.text_io.get_line") 'get-line)
+    (else 'generic)))
+
 (define (builtin name fn . data)
-  (list->vector (append (list 'builtin name fn) data)))
+  (let ((payload (if (null? data) #f (car data))))
+    (vector 'builtin name fn
+            (builtin-dispatch-kind name payload)
+            payload)))
 (define (builtin? v) (and (vector? v) (eq? (vector-ref v 0) 'builtin)))
 (define (builtin-name v) (vector-ref v 1))
 (define (builtin-function v) (vector-ref v 2))
+(define (builtin-kind v) (vector-ref v 3))
 (define (builtin-data v)
-  (if (>= (vector-length v) 4) (vector-ref v 3) #f))
+  (if (>= (vector-length v) 5) (vector-ref v 4) #f))
 (define (same-builtin-data? a b)
   (let ((da (builtin-data a))
         (db (builtin-data b)))
@@ -4327,70 +4354,33 @@
                       (list constants-frame))
       (define-object! 'control_set
                       (make-cell set-type #f
-                                 (make-character-set-from-predicate
-                                  set-type
-                                  (lambda (ch)
-                                    (let ((code (char->integer ch)))
-                                      (or (< code 32) (= code 127))))))
+                                 (make-character-set-from-ranges
+                                  set-type '((0 . 31) (127 . 127))))
                       (list constants-frame))
       (define-object! 'graphic_set
                       (make-cell set-type #f
-                                 (make-character-set-from-predicate
-                                  set-type
-                                  (lambda (ch)
-                                    (let ((code (char->integer ch)))
-                                      (and (>= code 32) (not (= code 127)))))))
+                                 (make-character-set-from-ranges
+                                  set-type '((32 . 126) (128 . 65535))))
                       (list constants-frame))
       (for-each
        (lambda (entry)
          (define-object!
           (car entry)
           (make-cell set-type #f
-                     (make-character-set-from-predicate set-type (cdr entry)))
+                     (make-character-set-from-ranges set-type (cdr entry)))
           (list constants-frame)))
        (list
-        (cons 'lower_set
-              (lambda (ch)
-                (let ((c (char->integer ch))) (and (>= c 97) (<= c 122)))))
-        (cons 'upper_set
-              (lambda (ch)
-                (let ((c (char->integer ch))) (and (>= c 65) (<= c 90)))))
-        (cons 'decimal_digit_set
-              (lambda (ch)
-                (let ((c (char->integer ch))) (and (>= c 48) (<= c 57)))))
-        (cons 'letter_set
-              (lambda (ch)
-                (let ((c (char->integer ch)))
-                  (or (and (>= c 65) (<= c 90))
-                      (and (>= c 97) (<= c 122))))))
-        (cons 'alphanumeric_set
-              (lambda (ch)
-                (let ((c (char->integer ch)))
-                  (or (and (>= c 48) (<= c 57))
-                      (and (>= c 65) (<= c 90))
-                      (and (>= c 97) (<= c 122))))))
-        (cons 'hexadecimal_digit_set
-              (lambda (ch)
-                (let ((c (char->integer ch)))
-                  (or (and (>= c 48) (<= c 57))
-                      (and (>= c 65) (<= c 70))
-                      (and (>= c 97) (<= c 102))))))
-        (cons 'special_set
-              (lambda (ch)
-                (let ((c (char->integer ch)))
-                  (and (>= c 32)
-                       (not (and (>= c 48) (<= c 57)))
-                       (not (and (>= c 65) (<= c 90)))
-                       (not (and (>= c 97) (<= c 122)))
-                       (not (= c 127))))))
-        (cons 'basic_set
-              (lambda (ch)
-                (let ((c (char->integer ch)))
-                  (or (and (>= c 65) (<= c 90))
-                      (and (>= c 97) (<= c 122))
-                      (memv c '(198 208 222 223 230 240 254))))))
-        (cons 'iso_646_set
-              (lambda (ch) (<= (char->integer ch) 127)))))
+        (cons 'lower_set '((97 . 122)))
+        (cons 'upper_set '((65 . 90)))
+        (cons 'decimal_digit_set '((48 . 57)))
+        (cons 'letter_set '((65 . 90) (97 . 122)))
+        (cons 'alphanumeric_set '((48 . 57) (65 . 90) (97 . 122)))
+        (cons 'hexadecimal_digit_set '((48 . 57) (65 . 70) (97 . 102)))
+        (cons 'special_set '((32 . 47) (58 . 64) (91 . 96) (123 . 126)
+                             (128 . 65535)))
+        (cons 'basic_set '((65 . 90) (97 . 122) (198 . 198) (208 . 208)
+                           (222 . 223) (230 . 230) (240 . 240) (254 . 254)))
+        (cons 'iso_646_set '((0 . 127)))))
       (register-package-frame! 'ada.strings.wide_maps.wide_constants
                                constants-frame)
       (mirror-package! 'ada.strings.wide_maps.wide_constants
@@ -4420,11 +4410,10 @@
                       (raise (list 'ada-exception *translation-error*
                                    "unequal mapping lengths")))
                   (let ((mapping (identity-character-mapping mapping-type))
-                        (seen (make-vector (vector-length
-                                            (array-value-elems
-                                             (identity-character-mapping
-                                              mapping-type)))
-                                           #f)))
+                        (seen (make-vector
+                               (character-set-size
+                                (array-type-dims mapping-type))
+                               #f)))
                     (let loop ((i 0))
                       (when (< i (string-length from))
                         (let* ((from-char (string-ref from i))
@@ -4935,9 +4924,8 @@
                                    "unequal mapping lengths")))
                   (let ((mapping (identity-character-mapping mapping-type))
                         (seen (make-vector
-                               (vector-length
-                                (array-value-elems
-                                 (identity-character-mapping mapping-type)))
+                               (character-set-size
+                                (array-type-dims mapping-type))
                                #f)))
                     (let loop ((i 0))
                       (when (< i (string-length from))
@@ -5191,14 +5179,13 @@
                     n)))
     (substring source left right)))
 
-(define (make-character-set-from-predicate set-type predicate)
+(define (make-character-set-from-ranges set-type ranges)
   (let* ((dims (array-type-dims set-type))
          (elems (make-vector (character-set-size dims) #f)))
-    (let loop ((i 0))
-      (when (< i (vector-length elems))
-        (when (predicate (integer->char i))
-          (vector-set! elems i #t))
-        (loop (+ i 1))))
+    (for-each
+     (lambda (range)
+       (vector-fill! elems #t (car range) (+ (cdr range) 1)))
+     ranges)
     (make-array-value-dims set-type dims elems)))
 
 (define (character-set-size dims)
@@ -5282,14 +5269,25 @@
           (and (or (not (vector-ref a i)) (vector-ref b i))
                (loop (+ i 1)))))))
 
+(define *identity-mapping-templates* '())
+
+(define (identity-mapping-template size)
+  (let ((entry (assq size *identity-mapping-templates*)))
+    (if entry
+        (cdr entry)
+        (let ((template (make-vector size #\nul)))
+          (let loop ((i 0))
+            (when (< i size)
+              (vector-set! template i (integer->char i))
+              (loop (+ i 1))))
+          (set! *identity-mapping-templates*
+                (cons (cons size template) *identity-mapping-templates*))
+          template))))
+
 (define (identity-character-mapping type)
   (let* ((dims (array-type-dims type))
          (size (character-set-size dims))
-         (elems (make-vector size #\nul)))
-    (let loop ((i 0))
-      (when (< i size)
-        (vector-set! elems i (integer->char i))
-        (loop (+ i 1))))
+         (elems (vector-copy (identity-mapping-template size))))
     (make-array-value-dims type dims elems)))
 
 (define (character-mapping-value? value)
@@ -6637,70 +6635,33 @@
                       (list constants-frame))
       (define-object! 'control_set
                       (make-cell set-type #f
-                                 (make-character-set-from-predicate
-                                  set-type
-                                  (lambda (ch)
-                                    (let ((code (char->integer ch)))
-                                      (or (< code 32) (= code 127))))))
+                                 (make-character-set-from-ranges
+                                  set-type '((0 . 31) (127 . 127))))
                       (list constants-frame))
       (define-object! 'graphic_set
                       (make-cell set-type #f
-                                 (make-character-set-from-predicate
-                                  set-type
-                                  (lambda (ch)
-                                    (let ((code (char->integer ch)))
-                                      (and (>= code 32) (not (= code 127)))))))
+                                 (make-character-set-from-ranges
+                                  set-type '((32 . 126) (128 . 255))))
                       (list constants-frame))
       (for-each
        (lambda (entry)
          (define-object!
           (car entry)
           (make-cell set-type #f
-                     (make-character-set-from-predicate set-type (cdr entry)))
+                     (make-character-set-from-ranges set-type (cdr entry)))
           (list constants-frame)))
        (list
-        (cons 'lower_set
-              (lambda (ch)
-                (let ((c (char->integer ch))) (and (>= c 97) (<= c 122)))))
-        (cons 'upper_set
-              (lambda (ch)
-                (let ((c (char->integer ch))) (and (>= c 65) (<= c 90)))))
-        (cons 'decimal_digit_set
-              (lambda (ch)
-                (let ((c (char->integer ch))) (and (>= c 48) (<= c 57)))))
-        (cons 'letter_set
-              (lambda (ch)
-                (let ((c (char->integer ch)))
-                  (or (and (>= c 65) (<= c 90))
-                      (and (>= c 97) (<= c 122))))))
-        (cons 'alphanumeric_set
-              (lambda (ch)
-                (let ((c (char->integer ch)))
-                  (or (and (>= c 48) (<= c 57))
-                      (and (>= c 65) (<= c 90))
-                      (and (>= c 97) (<= c 122))))))
-        (cons 'hexadecimal_digit_set
-              (lambda (ch)
-                (let ((c (char->integer ch)))
-                  (or (and (>= c 48) (<= c 57))
-                      (and (>= c 65) (<= c 70))
-                      (and (>= c 97) (<= c 102))))))
-        (cons 'special_set
-              (lambda (ch)
-                (let ((c (char->integer ch)))
-                  (and (>= c 32)
-                       (not (and (>= c 48) (<= c 57)))
-                       (not (and (>= c 65) (<= c 90)))
-                       (not (and (>= c 97) (<= c 122)))
-                       (not (= c 127))))))
-        (cons 'basic_set
-              (lambda (ch)
-                (let ((c (char->integer ch)))
-                  (or (and (>= c 65) (<= c 90))
-                      (and (>= c 97) (<= c 122))
-                      (memv c '(198 208 222 223 230 240 254))))))
-        (cons 'iso_646_set
-              (lambda (ch) (<= (char->integer ch) 127)))))
+        (cons 'lower_set '((97 . 122)))
+        (cons 'upper_set '((65 . 90)))
+        (cons 'decimal_digit_set '((48 . 57)))
+        (cons 'letter_set '((65 . 90) (97 . 122)))
+        (cons 'alphanumeric_set '((48 . 57) (65 . 90) (97 . 122)))
+        (cons 'hexadecimal_digit_set '((48 . 57) (65 . 70) (97 . 102)))
+        (cons 'special_set '((32 . 47) (58 . 64) (91 . 96) (123 . 126)
+                             (128 . 255)))
+        (cons 'basic_set '((65 . 90) (97 . 122) (198 . 198) (208 . 208)
+                           (222 . 223) (230 . 230) (240 . 240) (254 . 254)))
+        (cons 'iso_646_set '((0 . 127)))))
       (register-package-frame! 'ada.strings.maps.constants constants-frame))
     (register-package-frame! 'ada.strings.fixed fixed-frame)
     (register-package-frame! 'ada.strings.bounded (make-frame))
@@ -8409,15 +8370,22 @@
                                     (symbol->string name)
                                     " in " (display-to-string *current-stmt*))))))))))
 
+(define *dotted-name-cache* (make-hash-table eq? hash-by-identity))
+
 (define (dotted-name expr)
   (cond
     ((and (pair? expr) (eq? (car expr) 'name)) (cadr expr))
     ((and (pair? expr) (eq? (car expr) 'select))
-     (let ((left (dotted-name (cadr expr))))
-       (and left
-            (string->symbol
-             (string-append (symbol->string left) "."
-                            (symbol->string (caddr expr)))))))
+     (let ((cached (hash-table-ref/default *dotted-name-cache* expr #f)))
+       (or cached
+           (let* ((left (dotted-name (cadr expr)))
+                  (result (and left
+                               (string->symbol
+                                (string-append (symbol->string left) "."
+                                               (symbol->string (caddr expr)))))))
+             (when result
+               (hash-table-set! *dotted-name-cache* expr result))
+             result))))
     (else #f)))
 
 (define (eval-select expr env)
@@ -8610,9 +8578,16 @@
        (string-append "no protected operation "
                       (symbol->string name)))))
 
+(define (package-qualified-select? base-expr)
+  (and (pair? base-expr)
+       (eq? (car base-expr) 'select)
+       (let ((prefix (dotted-name (cadr base-expr))))
+         (and (symbol? prefix) (find-package-frame prefix) #t))))
+
 (define (protected-application-info base-expr env)
   (and (pair? base-expr)
        (eq? (car base-expr) 'select)
+       (not (package-qualified-select? base-expr))
        (let ((value (guard (e (#t #f))
                       (eval-expr (cadr base-expr) env))))
          (let ((value (if (access-value? value)
@@ -8882,12 +8857,14 @@
   (guard (e (#t #f))
   (cond
     ((and (pair? base-expr) (eq? (car base-expr) 'select))
-     (let ((task (task-value-from-value
-                  (eval-expr (cadr base-expr) env))))
-       (and task (list task (caddr base-expr) #f args))))
+     (and (not (package-qualified-select? base-expr))
+          (let ((task (task-value-from-value
+                       (eval-expr (cadr base-expr) env))))
+            (and task (list task (caddr base-expr) #f args)))))
     ((and (pair? base-expr) (eq? (car base-expr) 'apply)
           (pair? (cadr base-expr))
-          (eq? (car (cadr base-expr)) 'select))
+          (eq? (car (cadr base-expr)) 'select)
+          (not (package-qualified-select? (cadr base-expr))))
      (let* ((inner (cadr base-expr))
             (task (task-value-from-value (eval-expr (cadr inner) env)))
             (index-values (eval-positional-values (caddr base-expr) env)))
@@ -8930,18 +8907,23 @@
               ((vector? value) (eval-procedure-call value args env))
               (else
                (ada-internal-error "value is not callable"))))))
-    (let ((location (and full (lookup-object full env))))
+    (let* ((location (and full (lookup-object full env)))
+           (full-proc (and full (lookup-proc full env)))
+           (full-type (and full (not location) (not full-proc)
+                           (lookup-type full env)))
+           (operator (and full (not location) (not full-proc) (not full-type)
+                          (dotted-operator-suffix full))))
       (cond
-        ((and full (lookup-proc full env) (pair? args))
-         (eval-procedure-call (lookup-proc full env) args env))
+        ((and full-proc (pair? args))
+         (eval-procedure-call full-proc args env))
         (location (call-object (location-get location)))
-        ((and full (lookup-proc full env))
-         (eval-procedure-call (lookup-proc full env) args env))
-        ((and full (lookup-type full env))
-         (eval-conversion (lookup-type full env) args env))
-        ((and full (dotted-operator-suffix full)
+        (full-proc
+         (eval-procedure-call full-proc args env))
+        (full-type
+         (eval-conversion full-type args env))
+        ((and operator
               (not (any (lambda (a) (not (memq (car a) '(pos named)))) args)))
-         (let* ((op (dotted-operator-suffix full))
+         (let* ((op operator)
                 (exprs (map (lambda (a)
                               (if (eq? (car a) 'named) (caddr a) (cadr a)))
                             args)))
@@ -9528,46 +9510,35 @@
 (define (eval-procedure-call proc args env)
   (cond
     ((builtin? proc)
-     (let ((saved-statement-call *statement-call*))
+     (let ((saved-statement-call *statement-call*)
+           (kind (builtin-kind proc)))
        (cond
-         ((and (builtin-data proc)
-               (eq? (car (builtin-data proc)) 'math))
+         ((eq? kind 'math)
           (set! *statement-call* #f)
           (let ((result (execute-math-builtin proc args env)))
             (set! *statement-call* saved-statement-call)
             result))
-         ((and (builtin-data proc)
-               (eq? (car (builtin-data proc)) 'complex))
+         ((eq? kind 'complex)
           (set! *statement-call* #f)
           (let ((result (execute-complex-builtin proc args env)))
             (set! *statement-call* saved-statement-call)
             result))
-         ((and (builtin-data proc)
-               (eq? (car (builtin-data proc)) 'complex-math))
+         ((eq? kind 'complex-math)
           (set! *statement-call* #f)
           (let ((result (execute-complex-math-builtin proc args env)))
             (set! *statement-call* saved-statement-call)
             result))
-         ((member (builtin-name proc)
-                  '("ada.integer_text_io.get" "integer_io.get"
-                    "ada.float_text_io.get" "float_io.get"
-                    "fixed_io.get" "decimal_io.get"))
+         ((eq? kind 'get)
           (set! *statement-call* #f)
           (let ((result (execute-numeric-get args env)))
             (set! *statement-call* saved-statement-call)
             result))
-         ((member (builtin-name proc)
-                  '("integer_io.put" "float_io.put"
-                    "fixed_io.put" "decimal_io.put"
-                    "enumeration_io.put"))
+         ((eq? kind 'put)
           (set! *statement-call* #f)
           (let ((result (execute-numeric-put proc args env)))
             (set! *statement-call* saved-statement-call)
             result))
-         ((and (builtin-data proc)
-               (eq? (car (builtin-data proc)) 'random)
-               (string-suffix? ".uniform" (builtin-name proc))
-               (= (length args) 2))
+         ((and (eq? kind 'random-uniform) (= (length args) 2))
           (set! *statement-call* #f)
           (let* ((gen-expr (assoc-arg-expr args 'gen 0))
                  (result-expr (assoc-arg-expr args 'result 1))
@@ -9577,22 +9548,22 @@
             (location-set! target value)
             (set! *statement-call* saved-statement-call)
             #f))
-         ((string=? (builtin-name proc) "ada.strings.fixed.find_token")
+         ((eq? kind 'find-token)
           (set! *statement-call* #f)
           (let ((result (execute-find-token args env)))
             (set! *statement-call* saved-statement-call)
             result))
-         ((string=? (builtin-name proc) "bounded.find_token")
+         ((eq? kind 'bounded-find-token)
           (set! *statement-call* #f)
           (let ((result (execute-bounded-find-token args env)))
             (set! *statement-call* saved-statement-call)
             result))
-         ((string=? (builtin-name proc) "ada.strings.unbounded.find_token")
+         ((eq? kind 'unbounded-find-token)
           (set! *statement-call* #f)
           (let ((result (execute-unbounded-find-token args env)))
             (set! *statement-call* saved-statement-call)
             result))
-         ((string=? (builtin-name proc) "ada.text_io.get_line")
+         ((eq? kind 'get-line)
           (set! *statement-call* #f)
           (let ((result (execute-get-line args env)))
             (set! *statement-call* saved-statement-call)
@@ -9601,7 +9572,7 @@
           (set! *statement-call* #f)
           (let ((values (eval-args-values args env)))
             (set! *statement-call* saved-statement-call)
-            (apply (builtin-function proc) (list values)))))))
+            ((builtin-function proc) values))))))
     ((overload-set? proc)
      (if (let loop ((ps (overload-set-procs proc)))
            (cond ((null? ps) #t)
@@ -13735,6 +13706,7 @@
   (set! *tag-registry* '())
   (set! *string-lower-bounds* (make-hash-table eq? hash-by-identity))
   (set! *string-upper-bounds* (make-hash-table eq? hash-by-identity))
+  (set! *dotted-name-cache* (make-hash-table eq? hash-by-identity))
   (set! *user-operator-defined?* #f)
   (set! *derived-type-parents* '())
   (set! *generic-formal-type-names* '())

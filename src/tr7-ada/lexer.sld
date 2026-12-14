@@ -43,16 +43,22 @@
   (or (char-alphabetic? c) (digit-char? c) (char=? c #\_)))
 
 (define (tokenize source)
-  (let ((len (string-length source))
+  ;; TR7 strings are UTF-8 and string-ref scans from the start of the string,
+  ;; making repeated string-ref at increasing positions quadratic. Convert to
+  ;; a character vector once so indexing is O(1).
+  (let ((chars (list->vector (string->list source)))
+        (len (string-length source))
         (pos 0)
         (line 1)
         (column 1))
 
     (define (at-end?) (>= pos len))
-    (define (current) (if (at-end?) #\nul (string-ref source pos)))
+    (define (current) (if (at-end?) #\nul (vector-ref chars pos)))
     (define (char-at n)
       (let ((i (+ pos n)))
-        (if (>= i len) #\nul (string-ref source i))))
+        (if (>= i len) #\nul (vector-ref chars i))))
+    (define (slice start end)
+      (vector->string chars start end))
     (define (bump!)
       (let ((c (current)))
         (set! pos (+ pos 1))
@@ -81,7 +87,7 @@
               (begin (bump!) (loop))
               #f))
         (string->symbol
-         (string-downcase (substring source start pos)))))
+         (string-downcase (slice start pos)))))
 
     (define (read-digits)
       (let loop ()
@@ -94,7 +100,7 @@
       (let ((start pos))
         ;; Integer part
         (read-digits)
-        (let ((int-part (substring source start pos)))
+        (let ((int-part (slice start pos)))
           (cond
             ;; Based literal: BASE#DIGITS[.DIGITS]#[Eexp]
             ((and (not (at-end?)) (char=? (current) #\#))
@@ -111,7 +117,7 @@
                        (begin (bump!) (loop))
                        #f))
                  (let ((int-digits (remove-underscores
-                                    (substring source dig-start pos)))
+                                    (slice dig-start pos)))
                        (has-fraction #f)
                        (frac-digits ""))
                    (when (and (not (at-end?)) (char=? (current) #\.))
@@ -126,7 +132,7 @@
                              (begin (bump!) (loop))
                              #f))
                        (set! frac-digits
-                             (remove-underscores (substring source fs pos)))))
+                             (remove-underscores (slice fs pos)))))
                    (unless (and (not (at-end?)) (char=? (current) #\#))
                      (ada-error "missing '#' in based literal" line column))
                    (bump!)
@@ -159,7 +165,7 @@
                                (read-digits)
                                (let ((ev (string->number
                                           (remove-underscores
-                                           (substring source es pos)))))
+                                           (slice es pos)))))
                                  (unless ev
                                    (ada-error "invalid exponent" line column))
                                  (set! exp (* sign ev))))))
@@ -182,7 +188,7 @@
                  (bump!)
                  (when (and (not (at-end?)) (memv (current) '(#\+ #\-))) (bump!))
                  (read-digits))
-               (let* ((raw (substring source start pos))
+               (let* ((raw (slice start pos))
                       (clean (remove-underscores raw))
                       (num (string->number clean)))
                  (unless num (ada-error "invalid numeric literal" line column))

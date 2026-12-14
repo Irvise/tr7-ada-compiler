@@ -1,0 +1,148 @@
+;;; ada-syntax.scm -- front-end (token/parse/check) driver for tr7-ada.
+;;;
+;;; This entry point intentionally imports only the lexer and parser so that
+;;; --check, --ast and --tokens avoid compiling the semantic interpreter.
+
+(import (scheme base)
+        (scheme char)
+        (scheme write)
+        (scheme file)
+        (scheme process-context)
+        (tr7-ada util)
+        (tr7-ada lexer)
+        (tr7-ada parser))
+
+(define (usage)
+  (display "usage: tr7i -1 src/ada.scm [--check|--ast|--tokens|--trace] FILE...")
+  (newline)
+  (exit 1))
+
+(define (read-file source-path)
+  ;; Read source as bytes and map them to Latin-1 characters. ACATS sources
+  ;; include ISO-8859 comments; byte mapping keeps non-UTF-8 files readable.
+  (let ((port (open-binary-input-file source-path)))
+    (let loop ((chars '()))
+      (let ((byte (read-u8 port)))
+        (if (eof-object? byte)
+            (begin (close-port port)
+                   (list->string (reverse chars)))
+            (loop (cons (integer->char byte) chars)))))))
+
+(define *diag-source* "")
+
+(define (source-line-text source line)
+  (let ((current 1) (start 0) (i 0) (n (string-length source)))
+    (let loop ()
+      (cond
+        ((>= i n) (substring source start i))
+        ((char=? (string-ref source i) #\newline)
+         (if (= current line)
+             (substring source start i)
+             (begin (set! current (+ current 1))
+                    (set! start (+ i 1))
+                    (set! i (+ i 1))
+                    (loop))))
+        (else (set! i (+ i 1)) (loop))))))
+
+(define (report-error e)
+  (cond
+    ((and (pair? e) (eq? (car e) 'ada-error))
+     (let ((msg (cadr e)) (line (caddr e)) (col (cadddr e)))
+       (if (and line col)
+           (begin
+             (display "error: ")
+             (display line)
+             (display ":")
+             (display col)
+             (display ": ")
+             (display msg)
+             (newline)
+             (let ((text (source-line-text *diag-source* line)))
+               (display "  ")
+               (display text)
+               (newline)
+               (display "  ")
+               (display (make-string (max 0 (- col 1)) #\space))
+               (display "^")
+               (newline)))
+           (begin (display "error: ") (display msg) (newline)))))
+    ((error-object? e)
+     (display "error: ")
+     (display (error-object-message e))
+     (newline)
+     (write (error-object-irritants e))
+     (newline))
+    (else
+     (display "error: ")
+     (write e)
+     (newline))))
+
+(define (main)
+  (let loop ((mode 'run) (files '()) (rest (cdr (command-line))))
+    (cond
+      ((null? rest)
+       (if (null? files)
+           (usage)
+           (run-compiler mode (reverse files))))
+      ((string=? (car rest) "--check") (loop 'check files (cdr rest)))
+      ((string=? (car rest) "--ast") (loop 'ast files (cdr rest)))
+      ((string=? (car rest) "--tokens") (loop 'tokens files (cdr rest)))
+      ((string=? (car rest) "--trace") (loop mode files (cdr rest)))
+      ((and (> (string-length (car rest)) 1)
+            (char=? (string-ref (car rest) 0) #\-))
+       (usage))
+      (else (loop mode (cons (car rest) files) (cdr rest))))))
+
+(define (program-main program) (caddr program))
+
+(define (check-program program)
+  (let ((main (program-main program)))
+    (if (not (eq? (car main) 'subprogram))
+        (ada-internal-error "invalid main subprogram"))
+    (if (not (null? (cadddr main)))
+        (ada-internal-error "the main subprogram cannot have parameters"))
+    #t))
+
+(define (check-units units)
+  (let loop ((rest units) (main #f))
+    (cond
+      ((null? rest)
+       (if main #t (ada-internal-error "no main subprogram")))
+      ((eq? (car (car rest)) 'program)
+       (if main (ada-internal-error "multiple main subprograms"))
+       (check-program (car rest))
+       (loop (cdr rest) (car rest)))
+      (else (loop (cdr rest) main)))))
+
+(define (parse-file path)
+  (let ((source (read-file path)))
+    (set! *diag-source* source)
+    (parse-source-units source)))
+
+(define (run-compiler mode files)
+  (guard (e (#t (report-error e) (exit 1)))
+    (case mode
+      ((tokens)
+       (for-each
+        (lambda (path)
+          (display path) (display ":")
+          (newline)
+          (write (map (lambda (t) (list (token-kind t)
+                                        (token-value t)
+                                        (token-line t)
+                                        (token-column t)))
+                      (tokenize (read-file path))))
+          (newline))
+        files))
+      ((ast)
+       (write (apply append (map parse-file files)))
+       (newline))
+      ((check)
+       (check-units (apply append (map parse-file files)))
+       (display "OK: ")
+       (display (string-join files " "))
+       (newline))
+      (else
+       (error "unexpected front-end mode" mode)))))
+
+(main)

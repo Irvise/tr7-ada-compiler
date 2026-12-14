@@ -40,6 +40,19 @@ work does not repeat the same mistakes.
 - `call-with-input-file` returns an undefined value in TR7 2.0.20. Do not use
   its return value; open the port explicitly and close it yourself.
 
+## Performance notes
+
+- TR7 strings are UTF-8 and `string-ref`/`substring` locate the character
+  offset by scanning from the start of the string, so indexing a string in a
+  loop is quadratic. The lexer converts the source to a character vector once
+  and uses `vector-ref`/`vector->string` for fast linear-time scanning.
+- Compiling the interpreter library is the dominant cost of run-mode startup;
+  keeping the parser-only driver free of that import makes `--check`/`--ast`/
+  `--tokens` start in milliseconds.
+- Predefined character sets and mappings are large (up to 65,536 entries);
+  building them with range fills and copying a cached identity-mapping
+  template avoids tens of megabytes of temporary allocation per run.
+
 ## Error reporting
 
 - TR7 `guard` gives an error object. `(error-object-message e)` is concise;
