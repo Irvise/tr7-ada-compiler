@@ -221,8 +221,11 @@ silently doing something different.
   `Boolean`, `Character`, `String`, `System.Address`.
 - `System.Null_Address`.
 - Boolean literals `True`, `False`.
-- `Ada.Text_IO`: `Put_Line`, `Put`, `New_Line`, `Skip_Line`.
-- `Ada.Integer_Text_IO.Put` (default width 11) and `Ada.Float_Text_IO.Put`.
+- `Ada.Text_IO`: `Put_Line`, `Put`, `New_Line`, `Skip_Line`, `Get_Line`,
+  `End_Of_File`, `Set_Output`, `Set_Error`, and standard input/output/error
+  stream files.
+- `Ada.Integer_Text_IO.Put` and `Ada.Float_Text_IO.Put`, plus generic
+  `Integer_IO`, `Float_IO`, and `Enumeration_IO` instantiation.
 - Qualified and unqualified names both resolve after `use Ada.Text_IO`.
 
 ## Semantics
@@ -291,8 +294,9 @@ silently doing something different.
   queries. Exception propagation across tasking or abort is still partial.
 - Quantified expressions, delta aggregates, target names `@` and other newer
   Ada 2022 expression forms. Conditional expressions are supported.
-- Standard input/output/error files, Text_IO child packages, `Ada.Numerics.*`,
-  containers and other remaining predefined library packages.
+- Broader Text_IO child packages, standard-input numeric parsing,
+  `Ada.Numerics.*`, containers and other remaining predefined library
+  packages.
 - Full Unicode tables for wide/wide-wide case conversion; classification and
   conversion cover ASCII, Latin-1, Greek, Cyrillic and common punctuation.
   Source is read as byte-oriented Latin-1 text.

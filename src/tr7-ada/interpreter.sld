@@ -1159,25 +1159,24 @@
     (cons 'ada.text_io.put_line
           (builtin "ada.text_io.put_line"
                    (lambda (args)
-                     (cond
-                       ((and (pair? args) (text-file? (car args)))
-                        (let ((file (car args))
-                              (item (if (>= (length args) 2)
-                                        (value->string-for-output (cadr args))
-                                        ""))
-                              (spacing (if (>= (length args) 3)
-                                           (caddr args) 1)))
-                          (when (>= (length args) 2)
-                            (text-file-put! file item))
-                          (let loop ((i 0))
-                            (when (< i spacing)
-                              (text-file-new-line! file)
-                              (loop (+ i 1))))
-                          #f))
-                       ((null? args) (newline))
-                       (else
-                        (display (value->string-for-output (car args)))
-                        (newline))))))
+                     (let* ((explicit (and (pair? args)
+                                           (text-file? (car args))
+                                           (car args)))
+                            (file (or explicit *current-output-file*))
+                            (rest (if explicit (cdr args) args))
+                            (spacing (if (and (pair? rest)
+                                              (>= (length rest) 2))
+                                         (cadr rest) 1)))
+                       (when (and file (pair? rest))
+                         (text-file-put!
+                          file (value->string-for-output (car rest))))
+                       (let loop ((i 0))
+                         (when (< i spacing)
+                           (if file
+                               (text-file-new-line! file)
+                               (newline))
+                           (loop (+ i 1))))
+                       #f))))
     (cons 'ada.text_io.put
           (builtin "ada.text_io.put"
                    (lambda (args)
@@ -1190,7 +1189,14 @@
                                              (cadr args)))
                             #f)
                            (else
-                            (display (value->string-for-output (car args))))))))
+                            (let ((file *current-output-file*))
+                              (if file
+                                  (text-file-put!
+                                   file
+                                   (value->string-for-output (car args)))
+                                  (display
+                                   (value->string-for-output (car args))))
+                              #f))))))
     (cons 'ada.text_io.new_line
           (builtin "ada.text_io.new_line"
                    (lambda (args)
@@ -1204,32 +1210,14 @@
                                (text-file-new-line! file)
                                (loop (+ i 1))))
                            #f)
-                         (let ((n (if (null? args) 1 (car args))))
+                         (let ((n (if (null? args) 1 (car args)))
+                               (file *current-output-file*))
                            (let loop ((i 0))
-                             (when (< i n) (newline) (loop (+ i 1)))))))))
-    (cons 'ada.integer_text_io.put
-          (builtin "ada.integer_text_io.put"
-                   (lambda (args)
-                     (if (null? args)
-                         (ada-internal-error "Integer_Text_IO.Put needs an argument")
-                         (let* ((n (car args))
-                                (width (if (null? (cdr args)) 11 (cadr args)))
-                                (text (number->string (if (exact-integer-value? n)
-                                                          n
-                                                          (round n))))
-                                (text (if (>= (string-length text) width)
-                                          text
-                                          (string-append
-                                           (make-string (- width (string-length text))
-                                                        #\space)
-                                           text))))
-                           (display text))))))
-    (cons 'ada.float_text_io.put
-          (builtin "ada.float_text_io.put"
-                   (lambda (args)
-                     (if (null? args)
-                         (ada-internal-error "Float_Text_IO.Put needs an argument")
-                         (display (ada-float-image (car args)))))))
+                             (when (< i n)
+                               (if file
+                                   (text-file-new-line! file)
+                                   (newline))
+                               (loop (+ i 1)))))))))
     ))
 
 ;; ---------------------------------------------------------------------------
@@ -1454,6 +1442,7 @@
     (install-unbounded-package! env)
     (install-editing-package! env)
     (install-text-io-package! env)
+    (install-text-io-child-packages! env)
     (install-wide-strings-package! env)
     (install-wide-wide-package! env)
     (install-utf-encoding-package! env)
@@ -1537,9 +1526,11 @@
 (define (raise-encoding-error! message)
   (raise (list 'ada-exception *encoding-error* message)))
 (define *text-files* '())
+(define *current-output-file* #f)
+(define *current-error-file* #f)
 (define *statement-call* #f)
 
-(define (make-text-file) (vector 'text-file #f 0 #f 0 ""))
+(define (make-text-file) (vector 'text-file #f 0 #f 0 "" 'file))
 (define (text-file? v)
   (and (vector? v) (eq? (vector-ref v 0) 'text-file)))
 (define (text-file-name v) (vector-ref v 1))
@@ -1547,6 +1538,9 @@
 (define (text-file-open? v) (vector-ref v 3))
 (define (text-file-position v) (vector-ref v 4))
 (define (text-file-buffer v) (vector-ref v 5))
+(define (text-file-kind v)
+  (if (>= (vector-length v) 7) (vector-ref v 6) 'file))
+(define (text-file-set-kind! v kind) (vector-set! v 6 kind))
 (define (text-file-set-name! v name) (vector-set! v 1 name))
 (define (text-file-set-mode! v mode) (vector-set! v 2 mode))
 (define (text-file-set-open! v flag) (vector-set! v 3 flag))
@@ -1561,14 +1555,22 @@
         (set-cdr! entry lines)
         (set! *text-files* (cons (cons name lines) *text-files*)))))
 (define (text-file-put! file text)
-  (text-file-set-buffer! file
-                         (string-append (text-file-buffer file) text)))
+  (case (text-file-kind file)
+    ((standard-output) (display text) #f)
+    ((standard-error) (display text (current-error-port)) #f)
+    (else
+     (text-file-set-buffer! file
+                            (string-append (text-file-buffer file) text)))))
 (define (text-file-new-line! file)
-  (let* ((name (text-file-name file))
-         (lines (or (text-file-lines name) '())))
-    (text-file-set-lines! name
-                          (append lines (list (text-file-buffer file))))
-    (text-file-set-buffer! file "")))
+  (case (text-file-kind file)
+    ((standard-output) (newline) #f)
+    ((standard-error) (newline (current-error-port)) #f)
+    (else
+     (let* ((name (text-file-name file))
+            (lines (or (text-file-lines name) '())))
+       (text-file-set-lines! name
+                             (append lines (list (text-file-buffer file))))
+       (text-file-set-buffer! file "")))))
 
 (define (host-file-lines name)
   (if (not (file-exists? name))
@@ -1614,12 +1616,25 @@
 
 (define (text-file-flush! file)
   (when (and (text-file-open? file)
+             (eq? (text-file-kind file) 'file)
              (text-file-name file)
              (not (= (text-file-mode file) 0)))
     (host-write-text-file
      (text-file-name file)
      (or (text-file-lines (text-file-name file)) '())
      (text-file-buffer file))))
+
+(define (text-io-output-text! file text)
+  (let ((target (or file *current-output-file*)))
+    (if target
+        (text-file-put! target text)
+        (display text))))
+
+(define (text-io-output-newline! file)
+  (let ((target (or file *current-output-file*)))
+    (if target
+        (text-file-new-line! target)
+        (newline))))
 
 (define (install-text-io-package! env)
   (let* ((frame (make-frame))
@@ -1637,6 +1652,50 @@
     (define-object! 'append_file
                     (make-cell mode-type #f (make-enum-value mode-type 2))
                     (list frame))
+    (let ((stdin (make-text-file))
+          (stdout (make-text-file))
+          (stderr (make-text-file)))
+      (text-file-set-kind! stdin 'standard-input)
+      (text-file-set-open! stdin #t)
+      (text-file-set-mode! stdin 0)
+      (text-file-set-kind! stdout 'standard-output)
+      (text-file-set-open! stdout #t)
+      (text-file-set-mode! stdout 1)
+      (text-file-set-kind! stderr 'standard-error)
+      (text-file-set-open! stderr #t)
+      (text-file-set-mode! stderr 1)
+      (define-object! 'standard_input (make-cell file-type #f stdin)
+                      (list frame))
+      (define-object! 'standard_output (make-cell file-type #f stdout)
+                      (list frame))
+      (define-object! 'standard_error (make-cell file-type #f stderr)
+                      (list frame))
+      (set! *current-output-file* stdout)
+      (set! *current-error-file* stderr)
+      (define-proc!
+       'set_output
+       (builtin "ada.text_io.set_output"
+                (lambda (args)
+                  (set! *current-output-file* (car args))
+                  #f))
+       (list frame))
+      (define-proc!
+       'set_error
+       (builtin "ada.text_io.set_error"
+                (lambda (args)
+                  (set! *current-error-file* (car args))
+                  #f))
+       (list frame))
+      (define-proc!
+       'current_output
+       (builtin "ada.text_io.current_output"
+                (lambda (args) *current-output-file*))
+       (list frame))
+      (define-proc!
+       'current_error
+       (builtin "ada.text_io.current_error"
+                (lambda (args) *current-error-file*))
+       (list frame)))
     (let ((use-error (make-exception-object 'ada.text_io.use_error))
           (name-error (make-exception-object 'ada.text_io.name_error)))
       (define-object! 'use_error (make-cell #f #f use-error) (list frame))
@@ -1756,10 +1815,112 @@
      (builtin "ada.text_io.get_line"
               (lambda (args) #f))
      (list frame))
+    (define-proc!
+     'end_of_file
+     (builtin "ada.text_io.end_of_file"
+              (lambda (args)
+                (let ((file (if (pair? args) (car args)
+                                *current-output-file*)))
+                  (if (and (text-file? file)
+                           (eq? (text-file-kind file) 'file))
+                      (>= (text-file-position file)
+                          (length (or (text-file-lines
+                                       (text-file-name file))
+                                      '())))
+                      #f))))
+     (list frame))
     (register-package-frame! 'ada.text_io frame)
     (register-package-frame! 'text_io frame)
     (mirror-package! 'ada.text_io frame env)
     (mirror-package! 'text_io frame env)))
+
+(define (install-text-io-child-packages! env)
+  (let* ((integer-type (lookup-type 'integer env))
+         (float-type (lookup-type 'float env)))
+    (let ((frame (make-frame)))
+      (define-object! 'default_width
+                      (make-cell integer-type #f 11) (list frame))
+      (define-proc!
+       'put
+       (builtin "ada.integer_text_io.put"
+                (lambda (args)
+                  (let* ((file (and (pair? args) (text-file? (car args))
+                                    (car args)))
+                         (rest (if file (cdr args) args))
+                         (item (car rest))
+                         (width (if (>= (length rest) 2)
+                                    (cadr rest) 11))
+                         (base (if (>= (length rest) 3)
+                                   (caddr rest) 10))
+                         (text (number->string (if (exact-integer-value? item)
+                                                   item
+                                                   (round item))
+                                               base))
+                         (text (if (>= (string-length text) width)
+                                   text
+                                   (string-append
+                                    (make-string
+                                     (- width (string-length text)) #\space)
+                                    text))))
+                    (text-io-output-text! file text)
+                    #f)))
+       (list frame))
+      (define-proc!
+       'new_line
+       (builtin "ada.integer_text_io.new_line"
+                (lambda (args)
+                  (text-io-output-newline!
+                   (and (pair? args) (text-file? (car args))
+                        (car args)))
+                  #f))
+       (list frame))
+      (define-proc!
+       'get
+       (builtin "ada.integer_text_io.get"
+                (lambda (args) #f))
+       (list frame))
+      (register-package-frame! 'ada.integer_text_io frame)
+      (mirror-package! 'ada.integer_text_io frame env))
+    (let ((frame (make-frame)))
+      (define-object! 'default_fore
+                      (make-cell integer-type #f 2) (list frame))
+      (define-object! 'default_aft
+                      (make-cell integer-type #f 6) (list frame))
+      (define-object! 'default_exp
+                      (make-cell integer-type #f 3) (list frame))
+      (define-proc!
+       'put
+       (builtin "ada.float_text_io.put"
+                (lambda (args)
+                  (let* ((file (and (pair? args) (text-file? (car args))
+                                    (car args)))
+                         (rest (if file (cdr args) args))
+                         (text (value->string-for-output (car rest)))
+                         (text (if (>= (string-length text) 12)
+                                   text
+                                   (string-append
+                                    (make-string (- 12 (string-length text))
+                                                 #\space)
+                                    text))))
+                    (text-io-output-text! file text)
+                    #f)))
+       (list frame))
+      (define-proc!
+       'new_line
+       (builtin "ada.float_text_io.new_line"
+                (lambda (args)
+                  (text-io-output-newline!
+                   (and (pair? args) (text-file? (car args))
+                        (car args)))
+                  #f))
+       (list frame))
+      (define-proc!
+       'get
+       (builtin "ada.float_text_io.get"
+                (lambda (args) #f))
+       (list frame))
+      (register-package-frame! 'ada.float_text_io frame)
+      (mirror-package! 'ada.float_text_io frame env))))
 
 (define (execute-get-line args env)
   (let* ((file (eval-expr (assoc-value-expr (list-ref args 0)) env))
@@ -10459,6 +10620,111 @@
                                                currency fill separator radix)
              (register-package-frame! name frame)
              (mirror-package! name frame env)))
+        ((memq (symbol-last-suffix resolved)
+               '(enumeration_io integer_io float_io))
+         (let* ((frame (make-frame))
+                (suffix (symbol-last-suffix resolved))
+                (actual (car actual-specs))
+                (type (resolve-type-spec actual env)))
+           (case suffix
+             ((enumeration_io)
+              (define-object! 'default_width
+                              (make-cell (lookup-type 'integer env) #f 0)
+                              (list frame))
+              (define-proc!
+               'put
+               (builtin "enumeration_io.put"
+                        (lambda (args)
+                          (let* ((file (and (pair? args)
+                                            (text-file? (car args))
+                                            (car args)))
+                                 (rest (if file (cdr args) args))
+                                 (item (car rest))
+                                 (width (if (>= (length rest) 2)
+                                            (cadr rest) 0))
+                                 (text (ada-image item type))
+                                 (text (if (>= (string-length text) width)
+                                           text
+                                           (string-append
+                                            (make-string
+                                             (- width
+                                                (string-length text))
+                                             #\space)
+                                            text))))
+                            (text-io-output-text! file text)
+                            #f)))
+               (list frame)))
+             ((integer_io)
+              (define-object! 'default_width
+                              (make-cell (lookup-type 'integer env) #f 11)
+                              (list frame))
+              (define-proc!
+               'put
+               (builtin "integer_io.put"
+                        (lambda (args)
+                          (let* ((file (and (pair? args)
+                                            (text-file? (car args))
+                                            (car args)))
+                                 (rest (if file (cdr args) args))
+                                 (item (car rest))
+                                 (width (if (>= (length rest) 2)
+                                            (cadr rest) 11))
+                                 (base (if (>= (length rest) 3)
+                                           (caddr rest) 10))
+                                 (text (number->string
+                                        (if (exact-integer-value? item)
+                                            item (round item))
+                                        base))
+                                 (text (if (>= (string-length text) width)
+                                           text
+                                           (string-append
+                                            (make-string
+                                             (- width
+                                                (string-length text))
+                                             #\space)
+                                            text))))
+                            (text-io-output-text! file text)
+                            #f)))
+               (list frame)))
+             (else
+              (define-object! 'default_fore
+                              (make-cell (lookup-type 'integer env) #f 2)
+                              (list frame))
+              (define-object! 'default_aft
+                              (make-cell (lookup-type 'integer env) #f 6)
+                              (list frame))
+              (define-object! 'default_exp
+                              (make-cell (lookup-type 'integer env) #f 3)
+                              (list frame))
+              (define-proc!
+               'put
+               (builtin "float_io.put"
+                        (lambda (args)
+                          (let* ((file (and (pair? args)
+                                            (text-file? (car args))
+                                            (car args)))
+                                 (rest (if file (cdr args) args))
+                                 (text (value->string-for-output (car rest)))
+                         (text (if (>= (string-length text) 12)
+                                   text
+                                   (string-append
+                                    (make-string (- 12 (string-length text))
+                                                 #\space)
+                                    text))))
+                            (text-io-output-text! file text)
+                            #f)))
+               (list frame))))
+           (define-proc!
+            'new_line
+            (builtin "text_io_child.new_line"
+                     (lambda (args)
+                       (text-io-output-newline!
+                        (and (pair? args) (text-file? (car args))
+                             (car args)))
+                       #f))
+            (list frame))
+           (register-package-frame! name frame)
+           (mirror-package! name frame env)))
         (else
      (let* ((template (or (find-generic-package-template target)
                           (ada-internal-error
