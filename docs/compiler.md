@@ -95,6 +95,9 @@ silently doing something different.
   `Translate`, `Replace_Slice`, operator `"*"` string construction,
   `Direction`, `Trim_End`, membership and padding support, plus lower-bound
   tracking for string slices.
+- `Ada.Text_IO.Editing` picture validation and conversion: `Picture`,
+  `Valid`, `To_Picture`, `Pic_String`, `Blank_When_Zero`, `Picture_Error`
+  and `Max_Picture_Length`.
 - `Ada.Strings.Unbounded` strings: `Unbounded_String`, `To_Unbounded_String`,
   `To_String`, `Length`, `Slice`, `Head`, `Tail`, `Insert`, `Overwrite`,
   `Replace_Slice`, `Index`, `Index_Non_Blank`, `"*"`, concatenation and

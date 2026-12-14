@@ -64,7 +64,7 @@ Covered by the differential suite:
 | Child units | child package specs/bodies, parent visibility, package renaming, access-to-subprogram |
 | Separate units | separate package/subprogram bodies, elaboration-time Program_Error |
 | Protected objects | protected types/objects, discriminants, procedures, functions, entries and barriers |
-| Predefined library | minimal `Ada.Calendar`, `Ada.Tags`, `Ada.Strings.Fixed`, `Ada.Strings.Maps` and `Ada.Strings.Unbounded` |
+| Predefined library | minimal `Ada.Calendar`, `Ada.Tags`, `Ada.Strings.Fixed`, `Ada.Strings.Maps`, `Ada.Strings.Unbounded` and `Ada.Text_IO.Editing` pictures |
 | `errors/*` | constant components, character/float subtype violations, string length changes, uncaught `raise`, loop-variable assignment, undeclared names must fail |
 
 ## Not yet verified
@@ -92,7 +92,7 @@ c392005  c392d02  c392d03  c393007  c394001  c394002
 c394003  c3a0011  c3a0012  c431001  c431002  c433002
 c433003  c433004  c433005  c433006  c760002  c761001
 c940002  c940006  c940011  c940012  c940015  cxa4001
-cxa4002  cxa4003  cxa4010
+cxa4002  cxa4003  cxa4010  cxf3a01  cxf3a02
 ```
 
 These cover derived enumeration/Boolean/integer types, base-type ranges,
