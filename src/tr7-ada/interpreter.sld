@@ -1494,7 +1494,7 @@
 (define *statement-call* #f)
 (define *user-operator-defined?* #f)
 
-(define (make-text-file) (vector 'text-file #f 0 #f 0 "" 'file "" 0 0 0))
+(define (make-text-file) (vector 'text-file #f 0 #f 0 "" 'file "" 0 0 0 1 1 1))
 (define (text-file? v)
   (and (vector? v) (eq? (vector-ref v 0) 'text-file)))
 (define (text-file-name v) (vector-ref v 1))
@@ -1517,6 +1517,15 @@
   (if (>= (vector-length v) 11) (vector-ref v 10) 0))
 (define (text-file-set-line-length! v n) (vector-set! v 9 n))
 (define (text-file-set-page-length! v n) (vector-set! v 10 n))
+(define (text-file-page v)
+  (if (>= (vector-length v) 14) (vector-ref v 11) 1))
+(define (text-file-line v)
+  (if (>= (vector-length v) 14) (vector-ref v 12) 1))
+(define (text-file-col v)
+  (if (>= (vector-length v) 14) (vector-ref v 13) 1))
+(define (text-file-set-page! v n) (vector-set! v 11 n))
+(define (text-file-set-line! v n) (vector-set! v 12 n))
+(define (text-file-set-col! v n) (vector-set! v 13 n))
 (define (text-file-set-name! v name) (vector-set! v 1 name))
 (define (text-file-set-mode! v mode) (vector-set! v 2 mode))
 (define (text-file-set-open! v flag) (vector-set! v 3 flag))
@@ -1535,8 +1544,18 @@
     ((standard-output) (display text) #f)
     ((standard-error) (display text (current-error-port)) #f)
     (else
-     (text-file-set-buffer! file
-                            (string-append (text-file-buffer file) text)))))
+     (let ((limit (text-file-line-length file)))
+       (let loop ((i 0))
+         (when (< i (string-length text))
+           (when (and (> limit 0)
+                      (> (text-file-col file) limit))
+             (text-file-new-line! file))
+           (text-file-set-buffer!
+            file
+            (string-append (text-file-buffer file)
+                           (string (string-ref text i))))
+           (text-file-set-col! file (+ (text-file-col file) 1))
+           (loop (+ i 1))))))))
 (define (text-file-new-line! file)
   (case (text-file-kind file)
     ((standard-output) (newline) #f)
@@ -1546,7 +1565,9 @@
             (lines (or (text-file-lines name) '())))
        (text-file-set-lines! name
                              (append lines (list (text-file-buffer file))))
-       (text-file-set-buffer! file "")))))
+       (text-file-set-buffer! file "")
+       (text-file-set-line! file (+ (text-file-line file) 1))
+       (text-file-set-col! file 1)))))
 
 (define (host-file-lines name)
   (if (not (file-exists? name))
@@ -1710,6 +1731,9 @@
                                     '(in_file out_file append_file))))
     (define-type! 'file_type file-type (list frame))
     (define-type! 'count count-type (list frame))
+    (define-type! 'positive_count
+                 (make-scalar-type 'positive_count 'integer 1 max-integer)
+                 (list frame))
     (define-type! 'file_mode mode-type (list frame))
     (define-object! 'in_file
                     (make-cell mode-type #f (make-enum-value mode-type 0))
@@ -1802,6 +1826,9 @@
                   (text-file-set-lines! name '())
                   (text-file-set-line-length! file 0)
                   (text-file-set-page-length! file 0)
+                  (text-file-set-page! file 1)
+                  (text-file-set-line! file 1)
+                  (text-file-set-col! file 1)
                   (text-file-set-input-text! file "")
                   (text-file-set-input-offset! file 0)
                   #f)))
@@ -1835,6 +1862,9 @@
                     (text-file-set-lines! name lines)
                     (text-file-set-line-length! file 0)
                     (text-file-set-page-length! file 0)
+                  (text-file-set-page! file 1)
+                  (text-file-set-line! file 1)
+                  (text-file-set-col! file 1)
                     (text-file-set-input-text!
                      file (if (= mode-index 0) (join-lines lines) ""))
                     (text-file-set-input-offset! file 0)
@@ -1991,6 +2021,120 @@
                 #f))
      (list frame))
     (define-proc!
+     'page
+     (builtin "ada.text_io.page"
+              (lambda (args) (text-file-page (car args))))
+     (list frame))
+    (define-proc!
+     'line
+     (builtin "ada.text_io.line"
+              (lambda (args) (text-file-line (car args))))
+     (list frame))
+    (define-proc!
+     'col
+     (builtin "ada.text_io.col"
+              (lambda (args) (text-file-col (car args))))
+     (list frame))
+    (define-proc!
+     'set_line
+     (builtin "ada.text_io.set_line"
+              (lambda (args)
+                (let ((file (car args))
+                      (to (cadr args)))
+                  (let loop ()
+                    (when (< (text-file-line file) to)
+                      (text-file-new-line! file)
+                      (loop)))
+                  (text-file-set-line! file to)
+                  #f)))
+     (list frame))
+    (define-proc!
+     'set_col
+     (builtin "ada.text_io.set_col"
+              (lambda (args)
+                (let* ((file (car args))
+                       (to (cadr args))
+                       (col (text-file-col file)))
+                  (when (< col to)
+                    (text-file-set-buffer!
+                     file
+                     (string-append (text-file-buffer file)
+                                    (make-string (- to col) #\space))))
+                  (text-file-set-col! file to)
+                  #f)))
+     (list frame))
+    (define-proc!
+     'new_page
+     (builtin "ada.text_io.new_page"
+              (lambda (args)
+                (let ((file (car args)))
+                  (when (eq? (text-file-kind file) 'file)
+                    (when (> (string-length (text-file-buffer file)) 0)
+                      (text-file-new-line! file))
+                    (let* ((name (text-file-name file))
+                           (lines (or (text-file-lines name) '())))
+                      (text-file-set-lines!
+                       name (append lines (list (string (integer->char 12))))))
+                    (text-file-set-page! file (+ (text-file-page file) 1))
+                    (text-file-set-line! file 1)
+                    (text-file-set-col! file 1)
+                    (text-file-set-buffer! file ""))
+                  #f)))
+     (list frame))
+    (define-proc!
+     'skip_page
+     (builtin "ada.text_io.skip_page"
+              (lambda (args)
+                (let* ((file (car args))
+                       (name (text-file-name file))
+                       (lines (or (text-file-lines name) '()))
+                       (len (length lines)))
+                  (if (eq? (text-file-kind file) 'file)
+                      (let loop ((i (text-file-position file)))
+                        (cond
+                          ((>= i len)
+                           (text-file-set-position! file len))
+                          ((let ((line (list-ref lines i)))
+                             (let scan ((j 0))
+                               (cond ((>= j (string-length line)) #f)
+                                     ((char=? (string-ref line j)
+                                              (integer->char 12)) #t)
+                                     (else (scan (+ j 1))))))
+                           (text-file-set-position! file (+ i 1)))
+                          (else (loop (+ i 1)))))
+                      #f)
+                  #f)))
+     (list frame))
+    (define-proc!
+     'end_of_page
+     (builtin "ada.text_io.end_of_page"
+              (lambda (args)
+                (let* ((file (car args))
+                       (lines (or (text-file-lines
+                                   (text-file-name file))
+                                  '()))
+                       (pos (text-file-position file)))
+                  (or (>= pos (length lines))
+                      (let ((line (list-ref lines pos)))
+                        (let scan ((j 0))
+                          (cond ((>= j (string-length line)) #f)
+                                ((char=? (string-ref line j)
+                                         (integer->char 12)) #t)
+                                (else (scan (+ j 1))))))))))
+     (list frame))
+    (define-proc!
+     '=
+     (builtin "ada.text_io.="
+              (lambda (args)
+                (if (value-equal? (car args) (cadr args)) #t #f)))
+     (list frame))
+    (define-proc!
+     '/=
+     (builtin "ada.text_io./="
+              (lambda (args)
+                (if (value-equal? (car args) (cadr args)) #f #t)))
+     (list frame))
+    (define-proc!
      'reset
      (builtin "ada.text_io.reset"
               (lambda (args)
@@ -2018,6 +2162,9 @@
                     (text-file-set-lines! name lines)
                     (text-file-set-line-length! file 0)
                     (text-file-set-page-length! file 0)
+                  (text-file-set-page! file 1)
+                  (text-file-set-line! file 1)
+                  (text-file-set-col! file 1)
                     (text-file-set-input-text! file (join-lines lines))
                     (text-file-set-input-offset! file 0)
                     #f))))
