@@ -90,12 +90,15 @@ documented below and in `docs/known-issues.md`.
 - Static legality pass over parsed units: rejects duplicate declarations in
   a declarative region, duplicate subprogram/entry/accept parameters,
   duplicate enumeration literals, duplicate record components/discriminants,
-  duplicate labels in a statement list, unresolved `goto` targets, assignment
-  to bare-name constants, undeclared bare-name assignment targets,
-  misplaced/multiple `others` choices in case alternatives and exception
-  handlers, `use`/`use type` clauses naming undeclared packages, and bare
-  type references that name no declared/predefined type. Runs for both
-  `--check` and execution.
+  duplicate labels in a statement list, unresolved `goto` targets, `exit`
+  outside a loop or naming a label that is not an enclosing loop, `return`
+  with/without a value mismatching procedure/function context, extended
+  return outside a function, assignment to bare-name constants, undeclared
+  bare-name assignment targets, misplaced/multiple `others` choices in case
+  alternatives and exception handlers, `use`/`use type` clauses naming
+  undeclared packages, and bare type references that name no declared/
+  predefined type. Runs for both `--check` and execution. Named loop labels
+  are also honoured at runtime so `exit Label` unwinds to the labeled loop.
 - Expression functions (`function F return T is (Expr);`) and extended
   returns without a `do` part.
 - Controlled-type support: `Ada.Finalization.Controlled`, derived controlled

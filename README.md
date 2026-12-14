@@ -22,7 +22,7 @@ make host                       # build build/tr7i from the TR7 submodule
 make test                       # differential suite against GNAT
 make acats                      # run the currently passing ACATS subset
 tools/tr7-ada examples/hello.adb
-tools/tr7-ada --check file.adb  # parse + structural checks only
+tools/tr7-ada --check file.adb  # parse + static legality checks
 tools/tr7-ada --ast file.adb    # dump the parsed AST
 tools/tr7-ada --tokens file.adb # dump the token stream
 tools/tr7-ada --trace file.adb  # trace subprogram calls

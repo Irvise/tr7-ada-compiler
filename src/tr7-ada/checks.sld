@@ -173,7 +173,7 @@
      (when (>= (length unit) 5)
        (static-check-contexts (list-ref unit 4)))
      (let ((constants (static-check-decl-list (caddr unit) '())))
-       (static-check-statements (cadddr unit) '() constants)))
+       (static-check-statements (cadddr unit) '() constants '() #f)))
     ((separate-unit) (static-check-unit (caddr unit)))
     (else #t)))
 
@@ -402,8 +402,10 @@
                (static-check-decl-list
                 (list-ref decl 5) base-constants)))
          (check-parameters params)
-         (static-check-statements (list-ref decl 6) '()
-                                  (remove-names param-names constants)))))
+         (static-check-statements
+          (list-ref decl 6) '()
+          (remove-names param-names constants) '()
+          (if (caddr decl) 'function 'procedure)))))
     ((subprogram-forward subprogram-rename)
      (when (>= (length decl) 4)
        (check-parameters (list-ref decl 3))))
@@ -417,7 +419,7 @@
     ((package-body)
      (when (>= (length decl) 4)
        (let ((constants (static-check-decl-list (list-ref decl 2) '())))
-         (static-check-statements (list-ref decl 3) '() constants))))
+         (static-check-statements (list-ref decl 3) '() constants '() #f))))
     ((private-part)
      (static-check-decl-list (cadr decl) outer-constants))
     ((generic-declaration)
@@ -434,7 +436,7 @@
                                     outer-constants))
                 (constants
                  (static-check-decl-list (list-ref decl 5) base)))
-           (static-check-statements (list-ref decl 6) '() constants)))))
+           (static-check-statements (list-ref decl 6) '() constants '() 'procedure)))))
     ((protected-type-decl protected-decl)
      (when (>= (length decl) 5)
        (when (>= (length decl) 3)
@@ -444,7 +446,7 @@
     ((task-body-decl)
      (when (>= (length decl) 4)
        (let ((constants (static-check-decl-list (list-ref decl 2) '())))
-         (static-check-statements (list-ref decl 3) '() constants))))
+         (static-check-statements (list-ref decl 3) '() constants '() #f))))
     ((entry-decl)
      (when (>= (length decl) 4)
        (check-parameters (list-ref decl 3))))
@@ -461,13 +463,37 @@
            (loop (cdr ss) (cons (statement-label (car ss)) labels)))
           (else (loop (cdr ss) labels)))))
 
-(define (static-check-statements stmts outer-labels constants)
+(define (static-check-statements stmts outer-labels constants
+                                 loops return-context)
   (let ((direct (direct-statement-labels stmts)))
     (check-unique-names direct "label")
     (let ((labels (append direct outer-labels)))
       (for-each (lambda (stmt)
-                  (static-check-statement stmt labels constants))
+                  (static-check-statement stmt labels constants
+                                          loops return-context))
                 stmts))))
+
+(define (static-check-loop stmt labels constants loops return-context)
+  (case (car stmt)
+    ((for)
+     (when (>= (length stmt) 5)
+       (let* ((var (cadr stmt))
+              (body-constants (cons var (remove-names (list var) constants))))
+         (static-check-statements (list-ref stmt 4) labels body-constants
+                                  loops return-context))))
+    ((for-of)
+     (when (>= (length stmt) 4)
+       (let* ((var (cadr stmt))
+              (body-constants (cons var (remove-names (list var) constants))))
+         (static-check-statements (list-ref stmt 3) labels body-constants
+                                  loops return-context))))
+    ((while)
+     (static-check-statements (caddr stmt) labels constants
+                              loops return-context))
+    ((loop)
+     (static-check-statements (cadr stmt) labels constants
+                              loops return-context))
+    (else #t)))
 
 (define (immutable-assignment-target target constants)
   (cond
@@ -477,7 +503,7 @@
      (immutable-assignment-target (cadr target) constants))
     (else #f)))
 
-(define (static-check-statement stmt labels constants)
+(define (static-check-statement stmt labels constants loops return-context)
   (case (car stmt)
     ((assign)
      (let ((name (immutable-assignment-target (cadr stmt) constants)))
@@ -491,55 +517,80 @@
            (check-error
             (string-append "undeclared assignment target '"
                            (symbol->string (cadr target)) "'"))))
-       (static-check-statement (cadr stmt) labels constants)
-       (static-check-statement (caddr stmt) labels constants)))
+       (static-check-statement (cadr stmt) labels constants
+                               loops return-context)
+       (static-check-statement (caddr stmt) labels constants
+                               loops return-context)))
     ((labeled)
-     (static-check-statement (caddr stmt) labels constants))
+     (let ((target (caddr stmt)))
+       (if (and (pair? target)
+                (memq (car target) '(for for-of while loop)))
+           (static-check-loop target labels constants
+                              (cons (cadr stmt) loops) return-context)
+           (static-check-statement target labels constants
+                                   loops return-context))))
     ((goto)
      (if (not (memq (cadr stmt) labels))
          (check-error
           (string-append "goto target '"
                          (symbol->string (cadr stmt))
                          "' is not declared in this subprogram"))))
+    ((exit)
+     (let ((name (cadr stmt)))
+       (cond
+         ((null? loops)
+          (check-error "exit statement is not within a loop"))
+         ((and name (not (memq name loops)))
+          (check-error
+           (string-append "exit target '"
+                          (symbol->string name)
+                          "' is not an enclosing loop"))))))
+    ((return)
+     (let ((expr (cadr stmt)))
+       (cond
+         ((eq? expr 'no-value)
+          (when (eq? return-context 'function)
+            (check-error "function return statement requires a value")))
+         ((eq? return-context 'procedure)
+          (check-error "procedure return statement cannot return a value")))))
+    ((extended-return)
+     (when (eq? return-context 'procedure)
+       (check-error
+        "extended return statement is only allowed in a function")))
     ((if)
      (for-each (lambda (branch)
-                 (static-check-statements (cadr branch) labels constants))
+                 (static-check-statements (cadr branch) labels constants
+                                          loops return-context))
                (cadr stmt))
-     (static-check-statements (caddr stmt) labels constants))
+     (static-check-statements (caddr stmt) labels constants
+                              loops return-context))
     ((case)
      (check-case-alternatives (caddr stmt))
      (for-each (lambda (alt)
-                 (static-check-statements (cadr alt) labels constants))
+                 (static-check-statements (cadr alt) labels constants
+                                          loops return-context))
                (caddr stmt)))
-    ((for)
-     (when (>= (length stmt) 5)
-       (let* ((var (cadr stmt))
-              (body-constants (cons var (remove-names (list var) constants))))
-         (static-check-statements (list-ref stmt 4) labels body-constants))))
-    ((for-of)
-     (when (>= (length stmt) 4)
-       (let* ((var (cadr stmt))
-              (body-constants (cons var (remove-names (list var) constants))))
-         (static-check-statements (list-ref stmt 3) labels body-constants))))
-    ((while)
-     (static-check-statements (caddr stmt) labels constants))
-    ((loop)
-     (static-check-statements (cadr stmt) labels constants))
+    ((for for-of while loop)
+     (static-check-loop stmt labels constants
+                        (cons #f loops) return-context))
     ((block)
      (let ((block-constants
             (static-check-decl-list (cadr stmt) constants)))
-       (static-check-statements (caddr stmt) labels block-constants)))
+       (static-check-statements (caddr stmt) labels block-constants
+                                loops return-context)))
     ((accept-stmt)
      (when (>= (length stmt) 5)
        (let* ((params (list-ref stmt 3))
               (param-names (parameter-names params))
               (body-constants (remove-names param-names constants)))
          (check-parameters params)
-         (static-check-statements (list-ref stmt 4) labels body-constants))))
+         (static-check-statements (list-ref stmt 4) labels body-constants
+                                  loops 'procedure))))
     ((exception-handlers)
      (check-exception-handlers (cadr stmt))
      (for-each (lambda (handler)
-                 (static-check-statements (cadr handler) labels constants))
+                 (static-check-statements (cadr handler) labels constants
+                                          loops return-context))
                (cadr stmt)))
     (else #t)))
 
