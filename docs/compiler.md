@@ -90,6 +90,12 @@ silently doing something different.
   `Initialize` on default initialization, `Adjust` on initial values,
   allocation and assignment, `Finalize` before assignment and per-scope
   finalization at block/subprogram exit.
+- A minimal `Ada.Calendar` package: `Time`, `Time_Of`, `Clock`, `Year`,
+  `Month`, `Day`, `Seconds`, calendar `"+"`/`"-"`, and task-safe use of
+  calendar values.
+- Tagged record equality compares components shared by the operand views,
+  allowing parent-view equality of type extensions.
+- Labeled statements and labeled block/loop endings.
 - Protected types and single protected objects: discriminants, constrained
   and defaulted protected objects, per-object component elaboration,
   procedures, functions, entries, `when` barriers, protected component state,

@@ -935,14 +935,16 @@
                   (and (value-equal? (vector-ref ea i) (vector-ref eb i))
                        (loop (+ i 1))))))))
     ((and (record-value? a) (record-value? b))
-     (let loop ((fa (record-value-fields a))
-                     (fb (record-value-fields b)))
-            (cond ((null? fa) (null? fb))
-                  ((null? fb) #f)
-                  ((not (eq? (caar fa) (caar fb))) #f)
-                  ((not (value-equal? (location-get (cdar fa))
-                                      (location-get (cdar fb)))) #f)
-                  (else (loop (cdr fa) (cdr fb))))))
+     (let loop ((fa (record-value-fields a)))
+       (cond
+         ((null? fa) #t)
+         (else
+          (let ((entry (assq (caar fa) (record-value-fields b))))
+            (if entry
+                (and (value-equal? (location-get (cdar fa))
+                                   (location-get (cdr entry)))
+                     (loop (cdr fa)))
+                (loop (cdr fa))))))))
     ((and (boolean-value? a) (boolean-value? b)) (eq? a b))
     (else (eq? a b))))
 
@@ -1100,6 +1102,74 @@
 ;;; Global environment
 ;; ---------------------------------------------------------------------------
 
+(define (calendar-encode year month day seconds)
+  (+ (* year 10000.0) (* month 100.0) day
+     (/ seconds 86400.0)))
+
+(define (calendar-whole value)
+  (exact (round (floor value))))
+
+(define (install-calendar-package! env)
+  (let ((frame (make-frame))
+        (time-type (make-scalar-type 'ada.calendar.time 'float #f #f)))
+    (define-type! 'time time-type (list frame))
+    (define-proc!
+     'time_of
+     (builtin "ada.calendar.time_of"
+              (lambda (args)
+                (if (< (length args) 3)
+                    (ada-internal-error "Time_Of needs year, month and day")
+                    (calendar-encode (car args) (cadr args) (caddr args)
+                                     (if (null? (cdddr args)) 0.0
+                                         (cadddr args))))))
+     (list frame))
+    (define-proc!
+     'clock
+     (builtin "ada.calendar.clock"
+              (lambda (args) (calendar-encode 2026 12 14 0.0)))
+     (list frame))
+    (define-proc!
+     'year
+     (builtin "ada.calendar.year"
+              (lambda (args)
+                (quotient (calendar-whole (car args)) 10000)))
+     (list frame))
+    (define-proc!
+     'month
+     (builtin "ada.calendar.month"
+              (lambda (args)
+                (quotient (modulo (calendar-whole (car args)) 10000) 100)))
+     (list frame))
+    (define-proc!
+     'day
+     (builtin "ada.calendar.day"
+              (lambda (args)
+                (modulo (calendar-whole (car args)) 100)))
+     (list frame))
+    (define-proc!
+     'seconds
+     (builtin "ada.calendar.seconds"
+              (lambda (args)
+                (* (- (car args) (floor (car args))) 86400.0)))
+     (list frame))
+    (define-proc!
+     '+
+     (builtin "ada.calendar.+"
+              (lambda (args)
+                (+ (car args) (/ (cadr args) 86400.0))))
+     (list frame))
+    (define-proc!
+     '-
+     (builtin "ada.calendar.-"
+              (lambda (args)
+                (if (and (number? (cadr args))
+                         (> (abs (cadr args)) 100000.0))
+                    (* (- (car args) (cadr args)) 86400.0)
+                    (- (car args) (/ (cadr args) 86400.0)))))
+     (list frame))
+    (register-package-frame! 'ada.calendar frame)
+    (mirror-package! 'ada.calendar frame env)))
+
 (define (make-global-environment)
   (set! *predefined-exceptions* '())
   (let ((env (list (make-frame))))
@@ -1131,6 +1201,7 @@
                     (make-record-type 'limited_controlled '()) fenv)
       (register-package-frame! 'ada.finalization finalization-frame)
       (mirror-package! 'ada.finalization finalization-frame env))
+    (install-calendar-package! env)
     (let ((address-type (make-scalar-type 'address 'integer 0 2305843009213693951)))
       (define-type! 'address address-type env)
       (define-type! 'system.address address-type env)

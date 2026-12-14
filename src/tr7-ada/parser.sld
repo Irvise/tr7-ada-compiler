@@ -1291,6 +1291,10 @@
      (expect-ident!)
      (expect-op! ">>")
      (parse-statement))
+    ((and (peek-ident?) (token-is-value? (peek-token-n 1) ":"))
+     (expect-ident!)
+     (expect-value! ":")
+     (parse-statement))
     (else (parse-assignment-or-call))))
 
 (define (parse-if-statement)
@@ -1357,6 +1361,7 @@
           (let ((body (parse-statements '(end))))
             (expect-keyword! 'end)
             (expect-keyword! 'loop)
+            (accept-ident!)
             (expect-value! ";")
             (list 'for-of var sequence body)))
         (begin
@@ -1367,6 +1372,7 @@
           (let ((body (parse-statements '(end))))
             (expect-keyword! 'end)
             (expect-keyword! 'loop)
+            (accept-ident!)
             (expect-value! ";")
             (list 'for var reverse? range body)))))))
 
@@ -1377,6 +1383,7 @@
     (let ((body (parse-statements '(end))))
       (expect-keyword! 'end)
       (expect-keyword! 'loop)
+      (accept-ident!)
       (expect-value! ";")
       (list 'while cond body))))
 
@@ -1385,6 +1392,7 @@
   (let ((body (parse-statements '(end))))
     (expect-keyword! 'end)
     (expect-keyword! 'loop)
+    (accept-ident!)
     (expect-value! ";")
     (list 'loop body)))
 
@@ -1432,6 +1440,7 @@
                    (append body0
                            (list (list 'exception-handlers handlers))))))
     (expect-keyword! 'end)
+    (accept-ident!)
     (expect-value! ";")
     (list 'block decls body)))
 

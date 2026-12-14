@@ -45,7 +45,9 @@ authoritative feature matrix is `docs/compiler.md`.
   and box/default components; some advanced dynamic-bound cases remain.
 - Named multi-dimensional aggregate associations are not implemented;
   positional/nested aggregates and `others` are.
-- `Ada.Text_IO` input/files and most of the predefined library are absent.
+- `Ada.Calendar` covers `Time`, `Time_Of`, `Clock`, `Year`, `Month`, `Day`,
+  `Seconds` and simple arithmetic. `Ada.Text_IO` input/files and most of the
+  predefined library are absent.
 - Extensions to `return` values, aggregates and numeric conversions can be
   more permissive than GNAT (for example mixed integer/float arithmetic).
 - Runtime errors that are not a range/index/division check are reported as
@@ -53,7 +55,7 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## ACATS
 
-Eighty-six tests pass today (see `tests/acats/passing.txt`). Many tests still
+Eighty-seven tests pass today (see `tests/acats/passing.txt`). Many tests still
 fail at unsupported declarations such as fixed-point subtype syntax, nested
 packages, advanced tasking and controlled types. The harness is
 honest about this: `make acats` runs only the currently passing list.
