@@ -16,7 +16,7 @@ stdout and exit status. GNAT is used only as an oracle.
 Latest result:
 
 ```
-87 passed, 0 failed, 0 skipped
+88 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -71,12 +71,13 @@ Covered by the differential suite:
 | `text_io_numeric_get`, `text_io_stdin` | numeric Get from files and Standard_Input |
 | ACATS `cxaa001`–`cxaa010` | Text_IO Reset, line/page/column formatting, and Integer_IO/Fixed_IO/Float_IO/Decimal_IO on append files |
 | `machine_rounding` | `S'Machine_Rounding` on float types |
+| `numerics_random` | `Ada.Numerics.Float_Random` and `Discrete_Random`: reset, save/restore, state Image/Value, bounded ranges and default initialization |
 | `wide_strings_ops`, `characters_handling` | wide fixed/bounded string operations, character classification and conversion |
 | `task_interface` | task interfaces, interface-derived tasks, Callable/Terminated and abort |
 | Child units | child package specs/bodies, parent visibility, access-to-subprogram (ACATS `c3a0011`) |
 | Separate units | separate package/subprogram bodies, elaboration-time `Program_Error` (ACATS `c3a0012`) |
 | Protected objects | protected types/objects, discriminants, procedures, functions, entries and barriers (`protected_objects`, `protected_discriminants`) |
-| Predefined library | `Ada.Calendar`, `Ada.Tags`, `Ada.Characters.Latin_1`, `Ada.Characters.Handling`, `Ada.Strings.Fixed/Maps/Bounded/Unbounded`, `Ada.Strings.Wide_Maps/Wide_Fixed/Wide_Bounded/Wide_Unbounded` (partial), wide-wide maps and fixed, `Ada.Text_IO.Editing` pictures and `Decimal_Output`, plus host-backed `Ada.Text_IO` files, standard streams, page/line/column formatting, and Integer_IO/Float_IO/Fixed_IO/Decimal_IO/Enumeration_IO |
+| Predefined library | `Ada.Calendar`, `Ada.Tags`, `Ada.Characters.Latin_1`, `Ada.Characters.Handling`, `Ada.Strings.Fixed/Maps/Bounded/Unbounded`, `Ada.Strings.Wide_Maps/Wide_Fixed/Wide_Bounded/Wide_Unbounded` (partial), wide-wide maps and fixed, `Ada.Text_IO.Editing` pictures and `Decimal_Output`, plus host-backed `Ada.Text_IO` files, standard streams, page/line/column formatting, Integer_IO/Float_IO/Fixed_IO/Decimal_IO/Enumeration_IO, and `Ada.Numerics.Float_Random`/`Ada.Numerics.Discrete_Random` |
 | `errors/*` | constant components, character/float subtype violations, string length changes, uncaught `raise`, loop-variable assignment, undeclared names must fail |
 
 ## Not yet verified

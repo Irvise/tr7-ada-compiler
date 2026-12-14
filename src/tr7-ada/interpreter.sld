@@ -455,6 +455,330 @@
 (define (protected-value-type v) (vector-ref v 1))
 (define (protected-value-frame v) (vector-ref v 2))
 
+;; ---------------------------------------------------------------------------
+;;; Random number generator values
+
+(define random-default-seed 123456789)
+(define random-modulus 2147483647)
+(define random-seed-limit 2147483646)
+(define random-max-image-width 128)
+(define *random-reset-count* 0)
+
+(define (make-random-generator type state)
+  (vector 'random-generator type state))
+(define (random-generator? v)
+  (and (vector? v) (eq? (vector-ref v 0) 'random-generator)))
+(define (random-generator-type v) (vector-ref v 1))
+(define (random-generator-state v) (vector-ref v 2))
+(define (random-generator-set-state! v state) (vector-set! v 2 state))
+
+(define (make-random-state type value)
+  (vector 'random-state type value))
+(define (random-state? v)
+  (and (vector? v) (eq? (vector-ref v 0) 'random-state)))
+(define (random-state-type v) (vector-ref v 1))
+(define (random-state-value v) (vector-ref v 2))
+(define (random-state-set-value! v value) (vector-set! v 2 value))
+
+(define (random-state-equal? a b)
+  (and (random-state? a) (random-state? b)
+       (eq? (type-name (random-state-type a))
+            (type-name (random-state-type b)))
+       (= (random-state-value a) (random-state-value b))))
+
+(define (random-seed-value initiator)
+  (+ 1 (modulo initiator random-seed-limit)))
+
+(define (random-generator-next! generator)
+  (if (not (random-generator? generator))
+      (ada-internal-error "random operation needs a Generator"))
+  (let* ((old (random-generator-state generator))
+         (old (if (or (not (exact-integer-value? old))
+                      (= old 0))
+                  1 old))
+         (next (modulo (* 48271 old) random-modulus)))
+    (when (= next 0) (set! next 1))
+    (random-generator-set-state! generator next)
+    next))
+
+(define (float-random-value generator)
+  (/ (- (random-generator-next! generator) 1) 2147483646.0))
+
+(define (random-state-image state)
+  (if (random-state? state)
+      (number->string (random-state-value state))
+      (ada-internal-error "Image needs a random generator State")))
+
+(define (random-state-from-image type coded)
+  (if (not (string? coded))
+      (ada-internal-error "Value needs a coded state string"))
+  (let ((value (string->number coded)))
+    (if (and (exact-integer-value? value)
+             (>= value 0)
+             (< value random-modulus))
+        (make-random-state type value)
+        (raise-constraint! "invalid random generator state image"))))
+
+(define (random-ordinal-value value)
+  (cond
+    ((exact-integer-value? value) value)
+    ((char? value) (char->integer value))
+    ((boolean-value? value) (if value 1 0))
+    ((enum-value? value) (enum-value-index value))
+    (else (ada-internal-error "random range value is not discrete"))))
+
+(define (random-type-ordinal-bounds type)
+  (cond
+    ((enum-type? type)
+     (cons (enum-low type) (enum-high type)))
+    ((scalar-type? type)
+     (case (scalar-base type)
+       ((integer)
+        (cons (or (scalar-low type) -2147483648)
+              (or (scalar-high type) 2147483647)))
+       ((character)
+        (cons (char->integer
+               (or (scalar-low type) (integer->char 0)))
+              (char->integer
+               (or (scalar-high type) (integer->char 255)))))
+       ((boolean) (cons 0 1))
+       (else (ada-internal-error "type is not discrete"))))
+    (else (ada-internal-error "type is not discrete"))))
+
+(define (random-type-from-ordinal type ordinal)
+  (cond
+    ((enum-type? type) (make-enum-value type ordinal))
+    ((scalar-type? type)
+     (case (scalar-base type)
+       ((integer) ordinal)
+       ((character) (integer->char ordinal))
+       ((boolean) (not (= ordinal 0)))
+       (else (ada-internal-error "type is not discrete"))))
+    (else (ada-internal-error "type is not discrete"))))
+
+(define (random-discrete-default generator result-type)
+  (let* ((bounds (random-type-ordinal-bounds result-type))
+         (low (car bounds))
+         (high (cdr bounds))
+         (span (+ 1 (- high low)))
+         (raw (random-generator-next! generator)))
+    (random-type-from-ordinal
+     result-type (+ low (modulo (- raw 1) span)))))
+
+(define (random-discrete-range generator result-type first last)
+  (let ((low (random-ordinal-value first))
+        (high (random-ordinal-value last)))
+    (if (> low high)
+        (raise-constraint! "random range has First greater than Last"))
+    (let* ((span (+ 1 (- high low)))
+           (raw (random-generator-next! generator)))
+      (random-type-from-ordinal
+       result-type (+ low (modulo (- raw 1) span))))))
+
+(define (install-random-procedures! tag frame env kind result-type
+                                   state-type)
+  (let* ((prefix (string-append "random."
+                                (symbol->string tag) "."))
+         (make-name
+          (lambda (operation)
+            (builtin (string-append prefix operation)
+                     (lambda (args) #f)
+                     (list 'random kind result-type))))
+         (random-function
+          (lambda (args)
+            (let ((generator (car args)))
+              (if (eq? kind 'float)
+                  (float-random-value generator)
+                  (cond
+                    ((= (length args) 1)
+                     (random-discrete-default generator result-type))
+                    ((= (length args) 3)
+                     (random-discrete-range generator result-type
+                                            (cadr args) (caddr args)))
+                    (else
+                     (ada-internal-error
+                      "Discrete Random needs one or three arguments"))))))))
+    (define-proc!
+     'random
+     (builtin (string-append prefix "random")
+              random-function
+              (list 'random kind result-type))
+     (list frame))
+    (define-proc!
+     'uniform
+     (builtin (string-append prefix "uniform")
+              random-function
+              (list 'random kind result-type))
+     (list frame))
+    (define-proc!
+     'value
+     (builtin (string-append prefix "value")
+              (lambda (args)
+                (let ((value (car args)))
+                  (cond
+                    ((string? value)
+                     (random-state-from-image state-type value))
+                    ((random-generator? value)
+                     (random-function args))
+                    (else
+                     (ada-internal-error
+                      "Value needs a coded state string")))))
+              (list 'random kind result-type))
+     (list frame))
+    (define-proc!
+     'image
+     (builtin (string-append prefix "image")
+              (lambda (args) (random-state-image (car args)))
+              (list 'random kind result-type))
+     (list frame))
+    (define-proc!
+     'reset
+     (builtin (string-append prefix "reset")
+              (lambda (args)
+                (let ((generator (car args))
+                      (rest (cdr args)))
+                  (if (not (random-generator? generator))
+                      (ada-internal-error "Reset needs a Generator"))
+                  (cond
+                    ((null? rest)
+                     (set! *random-reset-count* (+ *random-reset-count* 1))
+                     (random-generator-set-state!
+                      generator
+                      (random-seed-value (+ 7919 (* 104729
+                                                    *random-reset-count*)))))
+                    ((random-state? (car rest))
+                     (random-generator-set-state!
+                      generator (random-state-value (car rest))))
+                    ((exact-integer-value? (car rest))
+                     (random-generator-set-state!
+                      generator (random-seed-value (car rest))))
+                    (else
+                     (ada-internal-error
+                      "Reset needs an Integer or State argument")))
+                  #f))
+              (list 'random kind result-type))
+     (list frame))
+    (define-proc!
+     'restore
+     (builtin (string-append prefix "restore")
+              (lambda (args)
+                (let ((generator (car args))
+                      (state (cadr args)))
+                  (if (and (random-generator? generator)
+                           (random-state? state))
+                      (begin
+                        (random-generator-set-state!
+                         generator (random-state-value state))
+                        #f)
+                      (ada-internal-error
+                       "Restore needs a Generator and State")))))
+     (list frame))
+    (define-proc!
+     'save
+     (builtin (string-append prefix "save")
+              (lambda (args)
+                (let ((generator (car args))
+                      (state (cadr args)))
+                  (if (and (random-generator? generator)
+                           (random-state? state))
+                      (begin
+                        (random-state-set-value!
+                         state (random-generator-state generator))
+                        #f)
+                      (ada-internal-error
+                       "Save needs a Generator and State")))))
+     (list frame))
+    (define-proc!
+     '=
+     (builtin (string-append prefix "=")
+              (lambda (args)
+                (if (random-state-equal? (car args) (cadr args)) #t #f)))
+     (list frame))
+    (define-proc!
+     '/=
+     (builtin (string-append prefix "/=")
+              (lambda (args)
+                (if (random-state-equal? (car args) (cadr args)) #f #t)))
+     (list frame))))
+
+(define (install-float-random-package! env)
+  (let* ((frame (make-frame))
+         (integer-type (lookup-type 'integer env))
+         (generator-type
+          (list 'random-generator
+                'ada.numerics.float_random.generator 'float))
+         (state-type
+          (list 'random-state
+                'ada.numerics.float_random.state 'float))
+         (uniform-type
+          (make-scalar-type 'uniformly_distributed 'float 0.0 1.0)))
+    (define-type! 'generator generator-type (list frame))
+    (define-type! 'state state-type (list frame))
+    (define-type! 'uniformly_distributed uniform-type (list frame))
+    (define-object!
+     'max_image_width
+     (make-cell integer-type #f random-max-image-width)
+     (list frame))
+    (install-random-procedures! 'float_random frame env 'float #f
+                                state-type)
+    (register-package-frame! 'ada.numerics.float_random frame)
+    (register-package-frame! 'float_random frame)
+    (mirror-package! 'ada.numerics.float_random frame env)
+    (mirror-package! 'float_random frame env)))
+
+(define (install-discrete-random-package! name result-type frame env)
+  (let* ((integer-type (lookup-type 'integer env))
+         (stem (symbol->string name))
+         (generator-type
+          (list 'random-generator
+                (string->symbol (string-append stem ".generator"))
+                'discrete))
+         (state-type
+          (list 'random-state
+                (string->symbol (string-append stem ".state"))
+                'discrete)))
+    (define-type! 'result_subtype result-type (list frame))
+    (define-type! 'generator generator-type (list frame))
+    (define-type! 'state state-type (list frame))
+    (define-object!
+     'max_image_width
+     (make-cell integer-type #f random-max-image-width)
+     (list frame))
+    (install-random-procedures! name frame env 'discrete result-type
+                                state-type)
+    (register-package-frame! name frame)
+    (mirror-package! name frame env)))
+
+(define (resolve-discrete-random-actual actuals env)
+  (let ((actual (let loop ((as actuals) (fallback #f))
+                  (cond
+                    ((null? as) fallback)
+                    ((and (pair? (car as))
+                          (eq? (car (car as)) 'generic-actual)
+                          (eq? (cadr (car as)) 'result_subtype))
+                     (car as))
+                    ((and (pair? (car as))
+                          (eq? (car (car as)) 'generic-actual))
+                     (car as))
+                    ((not fallback)
+                     (loop (cdr as) (car as)))
+                    (else (loop (cdr as) fallback))))))
+    (or (cond
+         ((not actual) #f)
+         ((eq? (car actual) 'generic-actual)
+          (let* ((expr (caddr actual))
+                 (name (cond
+                         ((and (pair? expr) (eq? (car expr) 'name))
+                          (cadr expr))
+                         ((and (pair? expr)
+                               (memq (car expr) '(name select)))
+                          (dotted-name expr))
+                         (else #f))))
+            (and name (lookup-type name env))))
+         (else (resolve-type-spec actual env)))
+        (ada-internal-error
+         "Discrete_Random needs a discrete type actual"))))
+
 (define (ast-mentions-symbols? expr names)
   (cond ((symbol? expr) (and (memq expr names) #t))
         ((pair? expr)
@@ -908,6 +1232,14 @@
                     (type-accepts? designated
                                    (location-get
                                     (access-value-cell value))))))))
+    ((random-generator)
+     (and (random-generator? value)
+          (eq? (type-name (random-generator-type value))
+               (type-name type))))
+    ((random-state)
+     (and (random-state? value)
+          (eq? (type-name (random-state-type value))
+               (type-name type))))
     ((file-type) (text-file? value))
     ((picture-type)
      (picture-value? value))
@@ -957,6 +1289,9 @@
 
 (define (copy-value value)
   (cond
+    ((random-state? value)
+     (make-random-state (random-state-type value)
+                        (random-state-value value)))
     ((unbounded-value? value)
      (make-unbounded (string-copy (unbounded-text value))))
     ((bounded-value? value)
@@ -1058,6 +1393,8 @@
                                    (location-get (cdr entry)))
                      (loop (cdr fa)))
                 (loop (cdr fa))))))))
+    ((and (random-state? a) (random-state? b))
+     (random-state-equal? a b))
     ((and (boolean-value? a) (boolean-value? b)) (eq? a b))
     (else (eq? a b))))
 
@@ -1439,6 +1776,7 @@
     (install-wide-wide-package! env)
     (install-utf-encoding-package! env)
     (install-characters-handling! env)
+    (install-float-random-package! env)
     (let ((address-type (make-scalar-type 'address 'integer 0 2305843009213693951)))
       (define-type! 'address address-type env)
       (define-type! 'system.address address-type env)
@@ -5950,6 +6288,9 @@
                value))
          (make-enum-value type (enum-low type))))
     ((access) (null-access))
+    ((random-generator)
+     (make-random-generator type random-default-seed))
+    ((random-state) (make-random-state type 0))
     ((file-type) (make-text-file))
     ((picture-type) (make-picture "" #f))
     ((bounded-string) (make-bounded-value (caddr type) ""))
@@ -8110,6 +8451,19 @@
           (let ((result (execute-numeric-put proc args env)))
             (set! *statement-call* saved-statement-call)
             result))
+         ((and (builtin-data proc)
+               (eq? (car (builtin-data proc)) 'random)
+               (string-suffix? ".uniform" (builtin-name proc))
+               (= (length args) 2))
+          (set! *statement-call* #f)
+          (let* ((gen-expr (assoc-arg-expr args 'gen 0))
+                 (result-expr (assoc-arg-expr args 'result 1))
+                 (gen (eval-expr gen-expr env))
+                 (target (eval-lvalue result-expr env))
+                 (value ((builtin-function proc) (list gen))))
+            (location-set! target value)
+            (set! *statement-call* saved-statement-call)
+            #f))
          ((string=? (builtin-name proc) "ada.strings.fixed.find_token")
           (set! *statement-call* #f)
           (let ((result (execute-find-token args env)))
@@ -9806,6 +10160,8 @@
     ((access-value? value) (access-value-type value))
         ((array-value? value) (array-value-type value))
         ((record-value? value) (record-value-type value))
+        ((random-generator? value) (random-generator-type value))
+        ((random-state? value) (random-state-type value))
         ((text-file? value)
          (list 'file-type 'ada.text_io.file_type))
         ((picture-value? value)
@@ -11504,6 +11860,12 @@
                                                currency fill separator radix)
              (register-package-frame! name frame)
              (mirror-package! name frame env)))
+        ((or (eq? resolved 'discrete_random)
+             (eq? (symbol-last-suffix resolved) 'discrete_random))
+         (let* ((frame (make-frame))
+                (result-type
+                 (resolve-discrete-random-actual actual-specs env)))
+           (install-discrete-random-package! name result-type frame env)))
         ((memq (symbol-last-suffix resolved)
                '(enumeration_io integer_io float_io fixed_io decimal_io))
          (let* ((frame (make-frame))
@@ -12240,6 +12602,7 @@
   (set! *standard-input-pending-newline* #f)
   (set! *current-input-file* #f)
   (set! *text-files* '())
+  (set! *random-reset-count* 0)
   (let ((env (make-global-environment))
         (specs '())
         (bodies '())

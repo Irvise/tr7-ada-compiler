@@ -111,6 +111,13 @@ documented below and in `docs/known-issues.md`.
 - `Ada.Characters.Latin_1` constants and `Ada.Characters.Handling`
   classification, case conversion, basic-letter mapping and ISO-646
   conversion for Character/String and Wide_Character/Wide_String.
+- `Ada.Numerics.Float_Random` and generic
+  `Ada.Numerics.Discrete_Random`: `Generator`/`State`, `Random` and
+  `Uniform` generation, bounded `Random (Gen, First, Last)` for discrete
+  types, `Reset` with/without initiator or saved state, `Save`, `Restore`,
+  and state `Image`/`Value` round-tripping, plus `Max_Image_Width`. The
+  generator is a deterministic Scheme implementation; its sequence is
+  implementation-defined and not GNAT-compatible.
 - Source files are read as byte-oriented Latin-1 text so ACATS ISO-8859
   comment data is preserved.
 - Wide-wide character/string support: `Wide_Wide_Character`,
@@ -239,6 +246,14 @@ documented below and in `docs/known-issues.md`.
   instantiation. Formatted Put supports width/base, Fore/Aft/Exp, and output
   to strings; numeric Get reads from a file, a source string, or the current
   input stream (`Set_Input`).
+- `Ada.Numerics.Float_Random`: `Generator`, `State`,
+  `Uniformly_Distributed`, `Max_Image_Width`, `Random`, `Uniform`, `Reset`,
+  `Save`, `Restore`, `Image`, and `Value`.
+- Generic `Ada.Numerics.Discrete_Random (Result_Subtype)`: `Generator`,
+  `State`, `Result_Subtype`, `Max_Image_Width`, `Random` (default and
+  explicit range), `Uniform`, `Reset`, `Save`, `Restore`, `Image`, and
+  `Value`, including enumeration, integer, modular, character and Boolean
+  result subtypes.
 - Qualified and unqualified names both resolve after `use Ada.Text_IO`.
 
 ## Semantics
@@ -307,8 +322,9 @@ documented below and in `docs/known-issues.md`.
   queries. Exception propagation across tasking or abort is still partial.
 - Quantified expressions, delta aggregates, target names `@` and other newer
   Ada 2022 expression forms. Conditional expressions are supported.
-- Broader Text_IO child packages, `Ada.Numerics.*`, containers and other
-  remaining predefined library packages.
+- Broader Text_IO child packages, `Ada.Numerics.Elementary_Functions` and
+  other numerics beyond random generators, containers and other remaining
+  predefined library packages.
 - Full Unicode tables for wide/wide-wide case conversion; classification and
   conversion cover ASCII, Latin-1, Greek, Cyrillic and common punctuation.
   Source is read as byte-oriented Latin-1 text.

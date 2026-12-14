@@ -52,10 +52,12 @@ authoritative feature matrix is `docs/compiler.md`.
   host-backed `Ada.Text_IO` files, `Ada.Strings.Wide_Fixed`,
   `Ada.Strings.Wide_Bounded`, `Ada.Strings.Wide_Unbounded` (partial), and
   Character/Wide_Character handling. Basic standard input/output/error
-  streams, numeric Get, and Integer_IO/Float_IO/Fixed_IO/Decimal_IO/
-  Enumeration_IO formatting and input are implemented; broader Text_IO
-  child packages, numerics, containers and other library packages are
-  absent.
+  streams, numeric Get, Integer_IO/Float_IO/Fixed_IO/Decimal_IO/
+  Enumeration_IO formatting and input, and Float_Random/Discrete_Random
+  are implemented; broader Text_IO child packages, elementary functions
+  and other numerics, containers and other library packages are absent.
+  The random generator sequence and state encoding are implementation
+  defined and do not match GNAT's Mersenne Twister byte-for-byte.
 - Extensions to `return` values, aggregates and numeric conversions can be
   more permissive than GNAT (for example mixed integer/float arithmetic).
 - Runtime errors that are not a range/index/division check are reported as
