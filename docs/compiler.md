@@ -222,8 +222,9 @@ silently doing something different.
 - `System.Null_Address`.
 - Boolean literals `True`, `False`.
 - `Ada.Text_IO`: `Put_Line`, `Put`, `New_Line`, `Skip_Line`, `Get_Line`,
-  `End_Of_File`, `Set_Output`, `Set_Error`, and standard input/output/error
-  stream files.
+  `End_Of_File`, `Reset`, `Line_Length`, `Page_Length`,
+  `Set_Line_Length`, `Set_Page_Length`, `Set_Output`, `Set_Error`, and
+  standard input/output/error stream files.
 - `Ada.Integer_Text_IO` and `Ada.Float_Text_IO` `Put`/`Get`, plus generic
   `Integer_IO`, `Float_IO`, and `Enumeration_IO` instantiation. Numeric
   `Get` reads from a file or the current input stream (`Set_Input`).

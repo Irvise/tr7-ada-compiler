@@ -68,6 +68,7 @@ Covered by the differential suite:
 | `text_io_files_more` | host-backed Create/Open/Append/Close/Delete, Put_Line, Put, New_Line, Get_Line and Skip_Line |
 | `text_io_streams` | Standard_Output/Set_Output, Integer_Text_IO, Float_Text_IO and Enumeration_IO |
 | `text_io_numeric_get`, `text_io_stdin` | numeric Get from files and Standard_Input |
+| ACATS `cxaa001` | Text_IO Reset, Line_Length/Page_Length and generic object actuals |
 | `wide_strings_ops`, `characters_handling` | wide fixed/bounded string operations, character classification and conversion |
 | `task_interface` | task interfaces, interface-derived tasks, Callable/Terminated and abort |
 | Child units | child package specs/bodies, parent visibility, access-to-subprogram (ACATS `c3a0011`) |
@@ -109,8 +110,8 @@ cxa4012  cxa4013  cxa4014  cxa4015  cxa4016  cxa4017
 cxa4018  cxa4019  cxa4020  cxa4021  cxa4022  cxa4023
 cxa4024  cxa4025  cxa4026  cxa4027  cxa4028  cxa4029
 cxa4030  cxa4031  cxa4032  cxa4033  cxa4035  cxa4036
-cxa4037  cxa4038  cxa4039  cxf3a01  cxf3a02  cxf3a03
-cxf3a04  cxf3a05  cxf3a06  cxf3a07  cxf3a08
+cxa4037  cxa4038  cxa4039  cxaa001  cxf3a01  cxf3a02
+cxf3a03  cxf3a04  cxf3a05  cxf3a06  cxf3a07  cxf3a08
 ```
 
 These cover derived enumeration/Boolean/integer types, base-type ranges,

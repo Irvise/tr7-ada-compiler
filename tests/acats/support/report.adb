@@ -82,9 +82,19 @@ package body Report is
       return X = Y;
    end Equal;
 
-   function Legal_File_Name (N : Integer) return String is
-      pragma Unreferenced (N);
+   function Legal_File_Name return String is
    begin
       return "tr7_ada_test.tmp";
    end Legal_File_Name;
+
+   function Legal_File_Name (Nam : String) return String is
+   begin
+      return "tr7_ada_" & Nam & ".tmp";
+   end Legal_File_Name;
+
+   function Legal_File_Name (Nam : Integer) return String is
+   begin
+      return "tr7_ada_test" & Integer'Image (Nam) & ".tmp";
+   end Legal_File_Name;
+
 end Report;

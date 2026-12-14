@@ -247,10 +247,16 @@
                 (if (qualified-symbol? name)
                     value
                     (loop (cdr frames)
-                          (append acc
-                                  (if (overload-set? value)
-                                      (overload-set-procs value)
-                                      (list value))))))
+                          (let ((new (if (overload-set? value)
+                                         (overload-set-procs value)
+                                         (list value))))
+                            (let add ((xs new) (acc acc))
+                              (cond ((null? xs) acc)
+                                    ((memq (car xs) acc)
+                                     (add (cdr xs) acc))
+                                    (else
+                                     (add (cdr xs)
+                                          (append acc (list (car xs)))))))))))
               (loop (cdr frames) acc))))))
 
 (define (make-overload-set procs) (vector 'overload procs))
@@ -1156,27 +1162,6 @@
 
 (define (make-builtins)
   (list
-    (cons 'ada.text_io.put_line
-          (builtin "ada.text_io.put_line"
-                   (lambda (args)
-                     (let* ((explicit (and (pair? args)
-                                           (text-file? (car args))
-                                           (car args)))
-                            (file (or explicit *current-output-file*))
-                            (rest (if explicit (cdr args) args))
-                            (spacing (if (and (pair? rest)
-                                              (>= (length rest) 2))
-                                         (cadr rest) 1)))
-                       (when (and file (pair? rest))
-                         (text-file-put!
-                          file (value->string-for-output (car rest))))
-                       (let loop ((i 0))
-                         (when (< i spacing)
-                           (if file
-                               (text-file-new-line! file)
-                               (newline))
-                           (loop (+ i 1))))
-                       #f))))
     (cons 'ada.text_io.put
           (builtin "ada.text_io.put"
                    (lambda (args)
@@ -1460,7 +1445,11 @@
        builtins)
       ;; Unqualified names after "use Ada.Text_IO".
       (define-proc! 'put_line
-                   (cdr (assq 'ada.text_io.put_line builtins)) env)
+                   (let ((entry (assq 'ada.text_io.put_line builtins)))
+                     (if entry
+                         (cdr entry)
+                         (lookup-proc 'ada.text_io.put_line env)))
+                   env)
       (define-proc! 'put (cdr (assq 'ada.text_io.put builtins)) env)
       (define-proc! 'new_line
                    (cdr (assq 'ada.text_io.new_line builtins)) env))
@@ -1533,7 +1522,7 @@
 (define *standard-input-offset* 0)
 (define *statement-call* #f)
 
-(define (make-text-file) (vector 'text-file #f 0 #f 0 "" 'file "" 0))
+(define (make-text-file) (vector 'text-file #f 0 #f 0 "" 'file "" 0 0 0))
 (define (text-file? v)
   (and (vector? v) (eq? (vector-ref v 0) 'text-file)))
 (define (text-file-name v) (vector-ref v 1))
@@ -1550,6 +1539,12 @@
   (if (>= (vector-length v) 9) (vector-ref v 8) 0))
 (define (text-file-set-input-text! v text) (vector-set! v 7 text))
 (define (text-file-set-input-offset! v offset) (vector-set! v 8 offset))
+(define (text-file-line-length v)
+  (if (>= (vector-length v) 11) (vector-ref v 9) 0))
+(define (text-file-page-length v)
+  (if (>= (vector-length v) 11) (vector-ref v 10) 0))
+(define (text-file-set-line-length! v n) (vector-set! v 9 n))
+(define (text-file-set-page-length! v n) (vector-set! v 10 n))
 (define (text-file-set-name! v name) (vector-set! v 1 name))
 (define (text-file-set-mode! v mode) (vector-set! v 2 mode))
 (define (text-file-set-open! v flag) (vector-set! v 3 flag))
@@ -1718,9 +1713,11 @@
 (define (install-text-io-package! env)
   (let* ((frame (make-frame))
          (file-type (list 'file-type 'ada.text_io.file_type))
+         (count-type (make-scalar-type 'count 'integer 0 max-integer))
          (mode-type (make-enum-type 'file_mode
                                     '(in_file out_file append_file))))
     (define-type! 'file_type file-type (list frame))
+    (define-type! 'count count-type (list frame))
     (define-type! 'file_mode mode-type (list frame))
     (define-object! 'in_file
                     (make-cell mode-type #f (make-enum-value mode-type 0))
@@ -1811,6 +1808,8 @@
                   (text-file-set-position! file 0)
                   (text-file-set-buffer! file "")
                   (text-file-set-lines! name '())
+                  (text-file-set-line-length! file 0)
+                  (text-file-set-page-length! file 0)
                   #f)))
      (list frame))
     (define-proc!
@@ -1840,6 +1839,8 @@
                      file (if (= mode-index 0) 0 (length lines)))
                     (text-file-set-buffer! file "")
                     (text-file-set-lines! name lines)
+                    (text-file-set-line-length! file 0)
+                    (text-file-set-page-length! file 0)
                     (when (= mode-index 0)
                       (text-file-set-input-text! file (join-lines lines))
                       (text-file-set-input-offset! file 0))
@@ -1886,6 +1887,29 @@
                     (begin (display (value->string-for-output (car args))) #f))))
      (list frame))
     (define-proc!
+     'put_line
+     (builtin "ada.text_io.put_line"
+              (lambda (args)
+                (let* ((explicit (and (pair? args)
+                                      (text-file? (car args))
+                                      (car args)))
+                       (file (or explicit *current-output-file*))
+                       (rest (if explicit (cdr args) args))
+                       (spacing (if (and (pair? rest)
+                                         (>= (length rest) 2))
+                                    (cadr rest) 1)))
+                  (when (and file (pair? rest))
+                    (text-file-put!
+                     file (value->string-for-output (car rest))))
+                  (let loop ((i 0))
+                    (when (< i spacing)
+                      (if file
+                          (text-file-new-line! file)
+                          (newline))
+                      (loop (+ i 1))))
+                  #f)))
+     (list frame))
+    (define-proc!
      'new_line
      (builtin "ada.text_io.new_line"
               (lambda (args)
@@ -1923,6 +1947,64 @@
                                        (text-file-name file))
                                       '())))
                       #f))))
+     (list frame))
+    (define-proc!
+     'line_length
+     (builtin "ada.text_io.line_length"
+              (lambda (args) (text-file-line-length (car args))))
+     (list frame))
+    (define-proc!
+     'page_length
+     (builtin "ada.text_io.page_length"
+              (lambda (args) (text-file-page-length (car args))))
+     (list frame))
+    (define-proc!
+     'set_line_length
+     (builtin "ada.text_io.set_line_length"
+              (lambda (args)
+                (text-file-set-line-length! (car args) (cadr args))
+                #f))
+     (list frame))
+    (define-proc!
+     'set_page_length
+     (builtin "ada.text_io.set_page_length"
+              (lambda (args)
+                (text-file-set-page-length! (car args) (cadr args))
+                #f))
+     (list frame))
+    (define-proc!
+     'reset
+     (builtin "ada.text_io.reset"
+              (lambda (args)
+                (let* ((file (car args))
+                       (mode (if (>= (length args) 2) (cadr args) #f))
+                       (mode-index (if mode (enum-value-index mode)
+                                       (text-file-mode file)))
+                       (name (text-file-name file)))
+                  (when (and (text-file-open? file)
+                             (not (= (text-file-mode file) 0)))
+                    (text-file-flush! file))
+                  (let ((lines
+                         (cond ((= mode-index 0)
+                                (host-file-lines name))
+                               ((= mode-index 1) '())
+                               (else
+                                (if (text-file-open? file)
+                                    (or (text-file-lines name) '())
+                                    (host-file-lines name))))))
+                    (when (= mode-index 1)
+                      (host-write-text-file name '() ""))
+                    (text-file-set-mode! file mode-index)
+                    (text-file-set-open! file #t)
+                    (text-file-set-position!
+                     file (if (= mode-index 0) 0 (length lines)))
+                    (text-file-set-buffer! file "")
+                    (text-file-set-lines! name lines)
+                    (text-file-set-line-length! file 0)
+                    (text-file-set-page-length! file 0)
+                    (text-file-set-input-text! file (join-lines lines))
+                    (text-file-set-input-offset! file 0)
+                    #f))))
      (list frame))
     (register-package-frame! 'ada.text_io frame)
     (register-package-frame! 'text_io frame)
@@ -7171,12 +7253,31 @@
        (if distance (- 100 (* distance 10)) 0)))
     ((and (scalar-type? param) (scalar-type? value)) 1)
     ((and (scalar-type? param) (exact-integer-value? value)) 1)
+    ((and (string-type? param) (string? value)) 5)
+    ((and (string-type? param) (char? value)) 3)
+    ((and (array-type? param) (array-value? value)) 4)
     (else 0)))
 
 (define (overload-score proc args env)
   (let loop ((ps (procedure-params proc)) (as args) (score 0))
     (cond ((null? as) score)
           ((null? ps) score)
+          ((eq? (caar as) 'named)
+           (let* ((name (cadr (car as)))
+                  (entry (let find ((ps ps))
+                           (cond ((null? ps) #f)
+                                 ((eq? (caar ps) name) (car ps))
+                                 (else (find (cdr ps)))))))
+             (if entry
+                 (let ((value
+                        (maybe-eval-for-overload (caddr (car as)) env)))
+                   (if (and (pair? value) (eq? (car value) 'unknown))
+                       (loop (cdr ps) (cdr as) score)
+                       (loop (cdr ps) (cdr as)
+                             (+ score
+                                (overload-argument-score
+                                 (caddr entry) value)))))
+                 (loop (cdr ps) (cdr as) (- score 1000)))))
           ((not (eq? (caar as) 'pos)) (loop (cdr ps) (cdr as) score))
           (else
            (let ((value (maybe-eval-for-overload (car (cdar as)) env)))
@@ -8727,7 +8828,7 @@
         (ada-internal-error "Generic_Bounded_Length needs a bound")
         (eval-expr (generic-actual-expression actual) env))))
 
-(define (subprogram-instance target actuals env name)
+(define (subprogram-instance target actuals env name . object-actuals)
   (let* ((params (procedure-params target))
          (ret (procedure-return target))
          (profile-names
@@ -8746,6 +8847,12 @@
     (for-each (lambda (pair)
                 (define-type! (car pair) (cdr pair) clone-env))
               subst)
+    (when (pair? object-actuals)
+      (for-each
+       (lambda (entry)
+         (define-object! (car entry)
+                         (make-cell #f #t (cdr entry)) clone-env))
+       (car object-actuals)))
     (define-object! '*generic-instance*
                     (make-cell #f #f #t) clone-env)
     (define-proc!
@@ -10579,12 +10686,27 @@
                            (less-case-insensitive (car args) (cadr args)))))
             env)
            (let* ((actual-specs (car (cddddr decl)))
+                  (object-specs
+                   (utf-filter (lambda (spec)
+                                 (eq? (car spec) 'generic-actual))
+                               actual-specs))
+                  (type-specs
+                   (utf-filter (lambda (spec)
+                                 (not (memq (car spec)
+                                            '(generic-actual
+                                              generic-actual-value))))
+                               actual-specs))
+                  (object-bindings
+                   (map (lambda (spec)
+                          (cons (cadr spec)
+                                (eval-expr (caddr spec) env)))
+                        object-specs))
                   (target (or (lookup-proc target-name env)
                               (ada-internal-error
                                (string-append "generic subprogram not found: "
                                               (symbol->string target-name)))))
                   (actuals (map (lambda (spec) (resolve-type-spec spec env))
-                                actual-specs)))
+                                type-specs)))
        (if (overload-set? target)
            (let ((templates
                   (let loop ((ps (overload-set-procs target)) (acc '()))
@@ -10603,7 +10725,7 @@
              (if (null? templates)
                  (ada-internal-error "no generic template found")
                  (set! target (car templates)))))
-       (subprogram-instance target actuals env name)))))
+       (subprogram-instance target actuals env name object-bindings)))))
     ((subprogram-rename)
      (let* ((name (cadr decl))
             (params (resolve-params (cadddr decl) env))

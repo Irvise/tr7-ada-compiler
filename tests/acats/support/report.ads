@@ -13,5 +13,7 @@ package Report is
    function Ident_Wide_Char (X : Wide_Character) return Wide_Character;
    function Ident_Wide_Str (X : Wide_String) return Wide_String;
    function Equal (X, Y : Integer) return Boolean;
-   function Legal_File_Name (N : Integer) return String;
+   function Legal_File_Name return String;
+   function Legal_File_Name (Nam : String) return String;
+   function Legal_File_Name (Nam : Integer) return String;
 end Report;
