@@ -10,11 +10,12 @@ authoritative feature matrix is `docs/compiler.md`.
   constant assignment, undeclared bare-name assignment targets, undeclared
   `use` packages, undeclared bare type references, `others` placement,
   labels/goto resolution, loop `exit` validity, procedure/function `return`
-  forms, `in` parameter/formal-object immutability, and duplicate/overlapping
-  case choices or duplicate exception choices), but not full static name/type
-  resolution, flow analysis,
-  or visibility/ambiguity checking. A typo in an unexecuted value expression
-  is not caught until that branch runs.
+  forms, `in` parameter/formal-object immutability, duplicate/overlapping
+  case choices or duplicate exception choices, and undeclared bare value-name
+  expressions), but not full scope-aware static name/type resolution, flow
+  analysis, or visibility/ambiguity checking. The value-name table is the
+  union of declared/predefined names rather than a strict lexical scope, so
+  an out-of-scope name can still pass static checking and fail at run time.
 - Arithmetic overflow is not checked on intermediate results. Bounds are
   checked when a value is assigned/returned through a bounded type.
 - Integer literals/arithmetic are limited to TR7's 62-bit fixnum range;

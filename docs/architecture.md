@@ -33,9 +33,9 @@ The pipeline lives in standard Scheme libraries under `src/tr7-ada/`:
   aliases/mirroring, `use` import logic and definition helpers
 - `checks.sld` -- AST legality checks for duplicate declarations/parameters/
   literals/components, constant assignment, undeclared assignment/type/use
-  references, `others` placement, duplicate/overlapping case choices and
-  duplicate exception choices, label/`goto`/loop-`exit` targets and
-  procedure/function `return` forms
+  references, undeclared bare value names, `others` placement,
+  duplicate/overlapping case choices and duplicate exception choices,
+  label/`goto`/loop-`exit` targets and procedure/function `return` forms
 - `simple-packages.sld` -- `Ada.Calendar`, `Ada.Exceptions` and `Ada.Tags`
   package frames/helpers
 - `numerics.sld` -- random, elementary and complex numeric helpers and

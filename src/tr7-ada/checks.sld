@@ -199,7 +199,15 @@
     wide_character_set wide_character_sequence wide_character_mapping
     wide_wide_character_set wide_wide_character_sequence
     wide_wide_character_mapping controlled limited_controlled
-    encoding membership))
+    encoding membership is_control is_letter is_lower is_upper is_digit
+    is_decimal_digit is_hexadecimal_digit is_alphanumeric is_special
+    is_line_terminator is_mark is_other_format is_punctuation_connector
+    is_space is_graphic compose_from_cartesian set_re set_im modulus
+    argument_error re im impdef null_unbounded_wide_string
+    compose_from_polar conjugate sqrt log exp ** sin cos tan cot arcsin
+    arccos arctan arccot sinh cosh tanh coth arcsinh arccosh arctanh
+    arccoth argument to_unbounded_wide_string to_wide_string
+    null_unbounded_wide_string abs))
 
 (define (collect-type-names tree acc)
   (cond
@@ -273,11 +281,168 @@
     (else
      (for-each check-type-references tree))))
 
+(define *known-value-names* '())
+
+(define *predefined-value-names*
+  '(
+    * *generic-instance* + - /= < <= =
+    > >= ada address and append append_file argument_error
+    backward blank_when_zero bom_16 bom_16be bom_16le bom_8 boolean both
+    bounded_slice bounded_string bounded_wide_string calendar capacity_error center character character_mapping
+    character_mapping_function character_range character_ranges character_sequence character_set characters clock close
+    col communication_error complex complex_elementary_functions complex_type complex_types constraint_error control_set
+    controlled convert count create current_error current_input current_output data_error
+    day decode default_aft default_base default_exp default_fore default_width delete
+    device_error direction duration e editing element elementary_functions encode
+    encoding encoding_error end_error end_of_file end_of_page equal_case_insensitive error exception_information
+    exception_message exception_name exception_occurrence exceptions expanded_name external_tag false file_mode
+    file_type finalization find_token fixed float float_random float_type forward
+    generator get get_line graphic_set handling head i identity
+    image imaginary in_file index index_non_blank insert inside integer
+    interfaces internal_tag is_basic is_character is_in is_iso_646 is_open is_string
+    is_subset iso_646 j latin_1 layout_error left length less_case_insensitive
+    limited_controlled line line_length long_float long_integer lower_case_map maps max_image_width
+    max_length max_picture_length membership mode_error month move name_error natural
+    new_line new_page not null_address null_bounded_string null_bounded_wide_string null_set null_unbounded_string
+    numerics open or out_file outside overwrite page page_length
+    pi pic_string picture picture_error positive positive_count prepend program_error
+    put put_line random replace_element replace_slice replicate reraise_occurrence reset
+    restore result_subtype right save seconds set_col set_error set_input
+    set_line set_line_length set_output set_page_length short_float short_integer skip_line skip_page
+    slice space standard standard_error standard_input standard_output state status_error
+    storage_error string strings system tag tag_error tags tail
+    tasking_error text_io time time_of to_basic to_bounded_string to_bounded_wide_string to_character
+    to_domain to_iso_646 to_lower to_mapping to_picture to_range to_ranges to_sequence
+    to_set to_string to_unbounded_string to_upper to_wide_character to_wide_string to_wide_wide_character to_wide_wide_string
+    translate translation_error trim trim_end true unbounded unbounded_slice unbounded_string
+    uniform uniformly_distributed upper_case_map use_error utf_16 utf_16_string utf_16_wide_string utf_16be
+    utf_16be_string utf_16le utf_16le_string utf_8 utf_8_string utf_string valid value
+    wide_character wide_character_mapping wide_character_mapping_function wide_character_sequence wide_character_set wide_fixed wide_maps wide_space
+    wide_string wide_wide_character wide_wide_character_mapping wide_wide_character_mapping_function wide_wide_character_sequence wide_wide_character_set wide_wide_fixed wide_wide_maps
+    wide_wide_space wide_wide_string xor year))
+
+(define (collect-value-names tree acc)
+  (cond
+    ((not (pair? tree)) acc)
+    ((symbol? (car tree))
+     (let* ((tag (car tree))
+            (acc
+             (case tag
+               ((object-decl generic-object-decl exception-decl)
+                (append (cadr tree) acc))
+               ((type-decl subtype-decl incomplete-type-decl
+                 task-type-decl task-type-stub protected-type-decl
+                 protected-type-stub package-spec package-body
+                 package-rename package-instantiation
+                 subprogram subprogram-forward subprogram-rename
+                 subprogram-instantiation separate-subprogram-stub
+                 entry-decl task-decl task-body-decl
+                 protected-decl protected-body-decl
+                 protected-entry-body generic-subprogram-decl)
+                (let* ((acc (if (>= (length tree) 2)
+                                (cons (cadr tree) acc)
+                                acc))
+                       (has-params?
+                        (memq tag '(subprogram subprogram-forward
+                                    subprogram-rename entry-decl
+                                    protected-entry-body
+                                    generic-subprogram-decl)))
+                       (acc (if (and has-params? (>= (length tree) 4))
+                                (append (parameter-list-names
+                                         (list-ref tree 3))
+                                        acc)
+                                acc))
+                       (acc (if (and (memq tag '(protected-type-decl
+                                                 protected-decl))
+                                     (>= (length tree) 3)
+                                     (list? (list-ref tree 2)))
+                                (let loop ((ds (list-ref tree 2)) (a acc))
+                                  (cond ((null? ds) a)
+                                        ((and (pair? (car ds))
+                                              (symbol? (caar ds)))
+                                         (loop (cdr ds)
+                                               (cons (caar ds) a)))
+                                        (else (loop (cdr ds) a))))
+                                acc)))
+                  acc))
+               ((accept-stmt)
+                (let* ((acc (if (>= (length tree) 2)
+                                (cons (cadr tree) acc)
+                                acc))
+                       (acc (if (>= (length tree) 4)
+                                (append (parameter-list-names
+                                         (list-ref tree 3))
+                                        acc)
+                                acc)))
+                  acc))
+               ((extended-return)
+                (if (>= (length tree) 2) (cons (cadr tree) acc) acc))
+               ((for for-of)
+                (if (>= (length tree) 2) (cons (cadr tree) acc) acc))
+               ((enum-def)
+                (let* ((lits (cadr tree))
+                       (ls (if (list? lits) lits (list lits))))
+                  (let loop ((xs ls) (a acc))
+                    (cond ((null? xs) a)
+                          ((symbol? (car xs))
+                           (loop (cdr xs) (cons (car xs) a)))
+                          (else (loop (cdr xs) a))))))
+               ((record-def)
+                (let ((fields (cadr tree))
+                      (discs (caddr tree)))
+                  (let loop ((fs (append fields discs)) (a acc))
+                    (cond ((null? fs) a)
+                          ((and (pair? (car fs))
+                                (symbol? (caar fs)))
+                           (loop (cdr fs) (cons (caar fs) a)))
+                          (else (loop (cdr fs) a))))))
+               ((exception-handlers)
+                (let loop ((hs (cadr tree)) (a acc))
+                  (cond ((null? hs) a)
+                        ((and (pair? (car hs))
+                              (>= (length (car hs)) 3)
+                              (symbol? (caddr (car hs))))
+                         (loop (cdr hs) (cons (caddr (car hs)) a)))
+                        (else (loop (cdr hs) a)))))
+               (else acc))))
+       (collect-value-names (cdr tree) acc)))
+    (else
+     (collect-value-names (car tree)
+                          (collect-value-names (cdr tree) acc)))))
+
+(define (collect-unit-value-names units)
+  (let loop ((ts units) (acc '()))
+    (if (null? ts)
+        acc
+        (loop (cdr ts) (collect-value-names (car ts) acc)))))
+
+(define (check-value-references tree)
+  (cond
+    ((not (pair? tree)) #t)
+    ((and (symbol? (car tree))
+          (eq? (car tree) 'name)
+          (= (length tree) 2)
+          (symbol? (cadr tree)))
+     (let ((name (cadr tree)))
+       (when (and (symbol? name)
+                  (not (dotted-symbol? name))
+                  (not (memq name *known-value-names*)))
+         (check-error
+          (string-append "undeclared name '"
+                         (symbol->string name) "'")))))
+    (else
+     (for-each check-value-references tree))))
+
 (define (static-check-units units)
   (set! *known-object-names* (collect-unit-object-names units))
   (set! *known-package-names* (collect-unit-package-names units))
   (set! *known-type-names* (collect-unit-type-names units))
+  (set! *known-value-names*
+        (append (collect-unit-value-names units)
+                *predefined-value-names*
+                *predefined-type-names*))
   (for-each check-type-references units)
+  (for-each check-value-references units)
   (for-each static-check-unit units))
 
 (define (static-check-decl-list decls outer-constants)
