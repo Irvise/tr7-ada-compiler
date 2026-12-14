@@ -14,6 +14,8 @@
     make-scalar-float-type-base
     make-scalar-float-full
     make-fixed-type
+    scalar-small-delta
+    quantize-fixed-value
     make-enum-type
     make-enum-subtype
     make-array-type
@@ -157,7 +159,13 @@
   (list 'scalar name 'float low high base-low base-high
         digits base-digits delta base-delta))
 (define (make-fixed-type name low high digits delta base-delta)
-  (list 'scalar name 'float low high low high digits digits delta base-delta))
+  (let* ((magnitude
+          (and digits delta
+               (* (inexact (- (expt 10 digits) 1)) (inexact delta))))
+         (low (or low (and magnitude (- magnitude))))
+         (high (or high magnitude)))
+    (list 'scalar name 'float low high low high digits digits
+          delta base-delta)))
 (define (make-enum-type name literals) (list 'enum name literals))
 (define (make-enum-subtype name literals low high base-name)
   (list 'enum name literals low high base-name))
@@ -233,6 +241,34 @@
   (if (>= (length t) 10) (list-ref t 9) #f))
 (define (scalar-base-delta t)
   (if (>= (length t) 11) (list-ref t 10) (scalar-delta t)))
+
+(define (scalar-small-delta type)
+  (let ((delta (and (scalar-type? type) (scalar-delta type))))
+    (cond
+      ((not delta) #f)
+      ((scalar-digits type) (inexact delta))
+      (else
+       (let ((delta (inexact delta)))
+         (let loop ((small 1.0))
+           (cond ((> small delta) (loop (/ small 2.0)))
+                 ((<= (* small 2.0) delta) (loop (* small 2.0)))
+                 (else small))))))))
+
+(define (quantize-fixed-value type value)
+  (if (and (scalar-type? type)
+           (eq? (scalar-base type) 'float)
+           (scalar-delta type)
+           (number-value? value))
+      (let ((small (scalar-small-delta type)))
+        (if (and small (> small 0.0))
+            (let* ((raw (/ (inexact value) small))
+                   (nearest (round raw))
+                   (tolerance (* 1.0e-9 (max 1.0 (abs raw)))))
+              (if (< (abs (- raw nearest)) tolerance)
+                  (* small (inexact nearest))
+                  (* small (inexact (truncate raw)))))
+            (inexact value)))
+      value))
 (define (enum-literals t) (caddr t))
 (define (enum-low t)
   (if (>= (length t) 5) (list-ref t 3) 0))
@@ -332,10 +368,11 @@
     (make-array-value-dims type usable-dims elems)))
 
 (define (coerce-value-to-type type value)
-  (cond
-    ((and (character-array-type? type) (string? value))
-     (string->character-array type value))
-    (else value)))
+  (let ((value (quantize-fixed-value type value)))
+    (cond
+      ((and (character-array-type? type) (string? value))
+       (string->character-array type value))
+      (else value))))
 (define (array-value? v)
   (and (vector? v) (eq? (vector-ref v 0) 'array)))
 (define (array-value-type v) (vector-ref v 1))

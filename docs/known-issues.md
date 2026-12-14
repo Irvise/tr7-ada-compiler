@@ -19,8 +19,10 @@ authoritative feature matrix is `docs/compiler.md`.
   GNAT emits Latin-1 bytes for `Character'Image`. ASCII behaviour matches.
 - `'Address`, `'Size`, `'Alignment`, `'Position`, `'First_Bit` and
   `'Last_Bit` are approximations, not a real target layout.
-- Fixed-point values are represented as bounded floats; exact fixed-point
-  scaling for multiplication/division is not modelled.
+- Fixed-point conversion/assignment now quantizes to `Small` and enforces
+  `Delta`/decimal `Digits` bounds, but fixed-point arithmetic is still
+  evaluated through bounded floating values; exact typed multiplication and
+  division scaling is not implemented.
 
 ## Language / runtime
 

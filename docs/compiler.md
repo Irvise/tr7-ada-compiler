@@ -37,8 +37,8 @@ documented below and in `docs/known-issues.md`.
   - enumeration types `type Color is (Red, Green, Blue);`, including
     character literals as enumeration literals.
   - floating point `type T is digits D [range L .. R];`
-  - fixed point `type T is delta D [range L .. R];` (modelled as a bounded
-    floating type during execution).
+  - fixed point `type T is delta D [range L .. R];` (fixed-point scaling
+    and quantization on assignment/conversion).
 - Array types with one or more indexes:
   - constrained: `type Matrix is array (1 .. 5, 1 .. 3) of Integer;`
   - unconstrained: `type Matrix is array (Natural range <>, Natural range <>) of Integer;`
@@ -326,8 +326,12 @@ documented below and in `docs/known-issues.md`.
 - Modular types are modelled as scalar types with bounds `0 .. N-1`. Range
   checks happen on assignment; intermediate modular arithmetic does not wrap
   automatically yet.
-- Fixed-point types are modelled as bounded floating values; exact fixed-point
-  multiplication/division scaling is not implemented.
+- Fixed-point types track `Delta`, `Small`, decimal `Digits` and default
+  decimal bounds. Conversion and assignment quantize to `Small` using
+  truncation toward zero and enforce range checks; ordinary fixed types use
+  the largest power of two not exceeding `Delta` for `Small`, while decimal
+  fixed types use `Delta`. Intermediate fixed-point multiplication/division
+  scaling and typed fixed-point expression semantics remain incomplete.
 - `Integer'Image` includes the leading space for non-negative values, matching
   GNAT. `Character'Image` uses Ada names for control characters (`NUL`, `HT`,
   `DEL`, `RESERVED_128`, ...).
