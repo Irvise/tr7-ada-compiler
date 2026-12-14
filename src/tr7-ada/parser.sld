@@ -1518,7 +1518,7 @@
             (expect-value! ";")
             (list 'separate-body-stub name))
       (if (and (not is-body) (accept-keyword! 'new))
-          (let ((target (expect-ident!)))
+          (let ((target (parse-selected-name)))
             (let ((actuals (if (peek-value? "(")
                                (parse-generic-actual-part)
                                '())))

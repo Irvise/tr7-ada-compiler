@@ -6183,6 +6183,69 @@
         (if entry (append env (cdr entry)) env))
       env))
 
+(define (decimal-valid-picture-value? item picture currency)
+  (if (not (picture-value? picture))
+      #f
+      (let* ((text (editing-uppercase-string (picture-value-string picture)))
+             (radix (let loop ((i 0))
+                      (cond ((>= i (string-length text)) #f)
+                            ((or (char=? (string-ref text i) #\.)
+                                 (char=? (string-ref text i) #\V)) i)
+                            (else (loop (+ i 1))))))
+             (prefix (if radix (substring text 0 radix) text))
+             (capacity
+              (let loop ((i 0) (n 0))
+                (if (>= i (string-length prefix))
+                    n
+                    (loop (+ i 1)
+                          (if (memv (string-ref prefix i)
+                                    '(#\9 #\Z #\* #\# #\$))
+                              (+ n 1) n)))))
+             (capacity (if (string-index-char prefix #\$ 0 0)
+                           (max 0 (- capacity 1))
+                           capacity))
+             (negative (and (number? item) (< item 0)))
+             (sign? (or (string-index-char text #\+ 0 0)
+                        (string-index-char text #\- 0 0)
+                        (string-index-char text #\< 0 0)))
+             (digits (let loop ((v (if (number? item)
+                                       (exact (truncate (abs item)))
+                                       0))
+                                (n 1))
+                       (if (< v 10) n (loop (quotient v 10) (+ n 1))))))
+        (and (or (not negative) sign?)
+             (or (= capacity 0)
+                 (<= digits capacity))))))
+
+(define (install-decimal-output-instance! name num-type frame)
+  (define-proc!
+   'length
+   (builtin "decimal_output.length"
+            (lambda (args)
+              (let* ((pic (car args))
+                     (currency (if (>= (length args) 2) (cadr args) "$"))
+                     (text (picture-value-string pic))
+                     (currency-adjust
+                      (if (string-index-char text #\$ 0 0)
+                          (- (string-length currency) 1)
+                          0))
+                     (v-adjust (if (string-index-char
+                                    (editing-uppercase-string text)
+                                    #\V 0 0)
+                                   -1 0)))
+                (+ (string-length text) currency-adjust v-adjust))))
+   (list frame))
+  (define-proc!
+   'valid
+   (builtin "decimal_output.valid"
+            (lambda (args)
+              (let ((item (car args))
+                    (pic (cadr args))
+                    (currency (if (>= (length args) 3) (caddr args) "$")))
+                (decimal-valid-picture-value? item pic currency))))
+   (list frame))
+  frame)
+
 (define (resolve-protected-operation op env)
   (case (car op)
     ((subprogram-forward)
@@ -6803,8 +6866,16 @@
     ((package-instantiation)
      (let* ((name (cadr decl))
             (target (caddr decl))
-            (actual-specs (cadddr decl))
-            (template (or (find-generic-package-template target)
+            (actual-specs (cadddr decl)))
+       (if (or (eq? target 'editing.decimal_output)
+               (eq? target 'ada.text_io.editing.decimal_output)
+               (eq? target 'decimal_output))
+           (let* ((frame (make-frame))
+                  (num-type (resolve-type-spec (car actual-specs) env)))
+             (install-decimal-output-instance! name num-type frame)
+             (register-package-frame! name frame)
+             (mirror-package! name frame env))
+     (let* ((template (or (find-generic-package-template target)
                           (ada-internal-error
                            (string-append "unknown generic package "
                                           (symbol->string target)))))
@@ -6848,7 +6919,7 @@
            (when (not (eq? signal 'normal))
              (ada-internal-error
               "invalid control signal in generic package body"))))
-       (mirror-package! name frame env)))
+       (mirror-package! name frame env)))))
     ((separate-body-stub)
      (let ((unit (or (find-separate-unit (cadr decl))
                      (ada-internal-error "separate body not found"))))

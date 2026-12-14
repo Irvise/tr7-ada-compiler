@@ -97,7 +97,9 @@ silently doing something different.
   tracking for string slices.
 - `Ada.Text_IO.Editing` picture validation and conversion: `Picture`,
   `Valid`, `To_Picture`, `Pic_String`, `Blank_When_Zero`, `Picture_Error`
-  and `Max_Picture_Length`.
+  and `Max_Picture_Length`. Generic `Decimal_Output` instances provide
+  `Length` and value/currency/picture validation; numeric editing output is
+  still omitted.
 - `Ada.Strings.Unbounded` strings: `Unbounded_String`, `To_Unbounded_String`,
   `To_String`, `Length`, `Slice`, `Head`, `Tail`, `Insert`, `Overwrite`,
   `Replace_Slice`, `Index`, `Index_Non_Blank`, `"*"`, concatenation and
