@@ -42,19 +42,59 @@
        (>= (length decl) 3)
        (caddr decl)))
 
+(define *known-object-names* '())
+
+(define (parameter-list-names params)
+  (let loop ((ps params) (acc '()))
+    (cond ((null? ps) acc)
+          ((and (pair? (car ps)) (symbol? (caar ps)))
+           (loop (cdr ps) (cons (caar ps) acc)))
+          (else (loop (cdr ps) acc)))))
+
+(define (collect-object-names tree acc)
+  (cond
+    ((not (pair? tree)) acc)
+    ((symbol? (car tree))
+     (let* ((tag (car tree))
+            (acc
+             (case tag
+               ((object-decl generic-object-decl)
+                (append (cadr tree) acc))
+               ((subprogram subprogram-forward subprogram-rename
+                 entry-decl accept-stmt protected-entry-body)
+                (if (>= (length tree) 4)
+                    (append (parameter-list-names (list-ref tree 3)) acc)
+                    acc))
+               ((for for-of)
+                (cons (cadr tree) acc))
+               ((task-decl protected-decl)
+                (cons (cadr tree) acc))
+               (else acc))))
+       (collect-object-names (cdr tree) acc)))
+    (else
+     (collect-object-names (car tree)
+                           (collect-object-names (cdr tree) acc)))))
+
+(define (collect-unit-object-names units)
+  (let loop ((ts units) (acc '(true false)))
+    (if (null? ts)
+        acc
+        (loop (cdr ts) (collect-object-names (car ts) acc)))))
+
+(define (static-check-unit unit)
+  (case (car unit)
+    ((program) (static-check-decl (caddr unit) '()))
+    ((subprogram-unit) (static-check-decl (caddr unit) '()))
+    ((package-spec) (static-check-decl-list (caddr unit) '()))
+    ((package-body)
+     (let ((constants (static-check-decl-list (caddr unit) '())))
+       (static-check-statements (cadddr unit) '() constants)))
+    ((separate-unit) (static-check-unit (caddr unit)))
+    (else #t)))
+
 (define (static-check-units units)
-  (for-each
-   (lambda (unit)
-     (case (car unit)
-       ((program) (static-check-decl (caddr unit) '()))
-       ((subprogram-unit) (static-check-decl (caddr unit) '()))
-       ((package-spec) (static-check-decl-list (caddr unit) '()))
-       ((package-body)
-        (let ((constants (static-check-decl-list (caddr unit) '())))
-          (static-check-statements (cadddr unit) '() constants)))
-       ((separate-unit) (static-check-units (list (caddr unit))))
-       (else #t)))
-   units))
+  (set! *known-object-names* (collect-unit-object-names units))
+  (for-each static-check-unit units))
 
 (define (static-check-decl-list decls outer-constants)
   (let ((table
@@ -261,6 +301,12 @@
          (check-error
           (string-append "assignment to constant '"
                          (symbol->string name) "'")))
+       (let ((target (cadr stmt)))
+         (when (and (pair? target) (eq? (car target) 'name)
+                    (not (memq (cadr target) *known-object-names*)))
+           (check-error
+            (string-append "undeclared assignment target '"
+                           (symbol->string (cadr target)) "'"))))
        (static-check-statement (cadr stmt) labels constants)
        (static-check-statement (caddr stmt) labels constants)))
     ((labeled)
