@@ -23,14 +23,16 @@ authoritative feature matrix is `docs/compiler.md`.
 
 - No tasking, protected objects, rendezvous, abort, or asynchronous transfer
   of control.
-- No generics or formal packages.
+- Generic support is limited to formal scalar types and generic subprogram
+  instantiation; generic packages and formal subprograms/objects are not
+  implemented.
 - Basic access types, allocators, discriminated records (including variant
   parts and private full views) are implemented. Controlled, tagged,
   interface and class-wide types are not.
 - No child units, `separate` units, or true separate compilation; passing
   several source files in one invocation is supported as a convenience.
-- Package `private` sections are parsed; full private declarations are
-  available inside the package, but visibility outside is not enforced.
+- Package `private` declarations are hidden from imports and qualified
+  package names; full Ada visibility/legality rules are still approximated.
 - Visibility rules for `use` are approximated (overloads are selected by
   argument count only, with no full ambiguity/type-based resolution, and no
   `use type`).
@@ -45,7 +47,7 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## ACATS
 
-Forty-four tests pass today (see `tests/acats/passing.txt`). Many tests still
+Fifty tests pass today (see `tests/acats/passing.txt`). Many tests still
 fail at unsupported declarations such as fixed-point subtype syntax, nested
-packages, tasking and generics. The harness is
+packages and tasking. The harness is
 honest about this: `make acats` runs only the currently passing list.

@@ -66,6 +66,10 @@ silently doing something different.
 - Subprogram parameters with `in`, `out`, `in out`, and defaults; calls may
   omit trailing defaulted parameters. Renaming declarations
   (`function F ... renames G;`) are supported.
+- Operator-symbol subprogram names (`function "+" ...`), unary and binary
+  operator calls, and operator renaming.
+- Limited generic subprogram support: formal scalar types (`type T is
+  range <>;`) and subprogram instantiation (`function "+" is new G (T);`).
 - Overloads are resolved by argument count and by checking actual argument
   types against parameter types where they can be evaluated.
 - `pragma` is skipped.
@@ -182,8 +186,11 @@ silently doing something different.
   compilation is not modelled).
 - Full visibility rules for `use` (ambiguity detection, local hiding,
   `use type`) are approximated by last-import-wins.
-- Package `private` sections are parsed but their visibility is not enforced.
-- Generic units and formal packages.
+- Package `private` sections are parsed; private declarations are hidden from
+  `use` and package qualification, though full Ada visibility legality is not
+  checked.
+- Generic packages, generic formal objects/subprograms and full generic
+  contract checking.
 - Tasking, protected objects, rendezvous.
 - Controlled types.
 - Tagged types, interfaces, class-wide programming.
