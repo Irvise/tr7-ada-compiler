@@ -509,6 +509,14 @@
           ((eq? (caar fa) (caar fb)) (loop (cdr fa) (cdr fb)))
           (else #f))))
 
+(define (record-has-components? expected value)
+  (let ((names (map car (record-value-fields value))))
+    (let loop ((fields (append (record-discriminants expected)
+                               (record-fields expected))))
+      (cond ((null? fields) #t)
+            ((memq (caar fields) names) (loop (cdr fields)))
+            (else #f)))))
+
 (define (type-accepts? type value)
   (case (type-tag type)
     ((scalar) (scalar-accepts? type value))
@@ -551,7 +559,8 @@
     ((record)
      (and (record-value? value)
           (or (eq? (type-name (record-value-type value)) (type-name type))
-              (record-same-components? (record-value-type value) type))
+              (record-same-components? (record-value-type value) type)
+              (record-has-components? type value))
           (let loop ((constraints (record-constraints type)))
             (cond ((null? constraints) #t)
                   (else

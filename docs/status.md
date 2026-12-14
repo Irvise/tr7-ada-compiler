@@ -66,7 +66,8 @@ c34005d  c34005f  c34005g  c34005i  c34005j  c34005l
 c34005m  c34005o  c34005p  c34005r  c34005s  c34005u
 c34005v  c34006a  c34007a  c34007d  c34007f  c34007g
 c34007i  c34007m  c34007p  c34007r  c34007s  c34007u
-c34007v  c34009d  c34009f  c34009g  c34012a  c34014g
+c34007v  c34009d  c34009f  c34009g  c34009j  c34009l
+c34012a  c34014g
 ```
 
 These cover derived enumeration/Boolean/integer types, base-type ranges,
