@@ -177,9 +177,103 @@
     ((separate-unit) (static-check-unit (caddr unit)))
     (else #t)))
 
+(define *known-type-names* '())
+(define *predefined-type-names*
+  '(integer natural positive short_integer long_integer long_long_integer
+    float short_float long_float long_long_float duration boolean character
+    wide_character wide_wide_character string wide_string wide_wide_string
+    address file_type file_mode count positive_count field number_base time
+    tag exception_occurrence unbounded_string bounded_string character_set
+    character_sequence character_mapping direction trim_end generator state
+    uniformly_distributed complex imaginary result_subtype picture
+    decimal_output state_type storage_offset stream_access wide_bounded_string
+    wide_wide_bounded_string bounded_wide_string bounded_wide_wide_string
+    unbounded_wide_string unbounded_wide_wide_string character_mapping_function
+    wide_character_mapping_function wide_wide_character_mapping_function
+    character_range character_ranges iso_646 utf_string utf_8_string
+    utf_16_string utf_16_wide_string utf_16be_string utf_16le_string
+    wide_character_set wide_character_sequence wide_character_mapping
+    wide_wide_character_set wide_wide_character_sequence
+    wide_wide_character_mapping controlled limited_controlled
+    encoding membership))
+
+(define (collect-type-names tree acc)
+  (cond
+    ((not (pair? tree)) acc)
+    ((symbol? (car tree))
+     (let* ((tag (car tree))
+            (acc
+             (case tag
+               ((type-decl subtype-decl incomplete-type-decl
+                 task-type-decl task-type-stub protected-type-decl
+                 protected-type-stub)
+                (cons (cadr tree) acc))
+               (else acc))))
+       (collect-type-names (cdr tree) acc)))
+    (else
+     (collect-type-names (car tree)
+                         (collect-type-names (cdr tree) acc)))))
+
+(define (collect-unit-type-names units)
+  (let loop ((ts units) (acc '()))
+    (if (null? ts)
+        acc
+        (loop (cdr ts) (collect-type-names (car ts) acc)))))
+
+(define (dotted-symbol? sym)
+  (and (symbol? sym)
+       (let ((text (symbol->string sym)))
+         (let loop ((i 0))
+           (and (< i (string-length text))
+                (or (char=? (string-ref text i) #\.)
+                    (loop (+ i 1))))))))
+
+(define (type-visible? name)
+  (or (memq name *known-type-names*)
+      (memq name *predefined-type-names*)))
+
+(define (list-head items count)
+  (let loop ((xs items) (n count) (acc '()))
+    (if (or (= n 0) (null? xs))
+        (reverse acc)
+        (loop (cdr xs) (- n 1) (cons (car xs) acc)))))
+
+(define (check-type-references tree)
+  (cond
+    ((not (pair? tree)) #t)
+    ((and (symbol? (car tree))
+          (memq (car tree) '(package-instantiation subprogram-instantiation)))
+     (for-each check-type-references
+               (list-head tree (if (eq? (car tree) 'package-instantiation)
+                                   3 4))))
+    ((and (symbol? (car tree))
+          (eq? (car tree) 'type-ref))
+     (let ((name (cadr tree)))
+       (when (and (symbol? name)
+                  (not (dotted-symbol? name))
+                  (not (type-visible? name)))
+         (check-error
+          (string-append "undeclared type '"
+                         (symbol->string name) "'"))))
+     (for-each check-type-references (cdr tree)))
+    ((and (symbol? (car tree))
+          (eq? (car tree) 'class-wide-ref))
+     (let ((name (cadr tree)))
+       (when (and (symbol? name)
+                  (not (dotted-symbol? name))
+                  (not (type-visible? name)))
+         (check-error
+          (string-append "undeclared type '"
+                         (symbol->string name) "'"))))
+     (for-each check-type-references (cdr tree)))
+    (else
+     (for-each check-type-references tree))))
+
 (define (static-check-units units)
   (set! *known-object-names* (collect-unit-object-names units))
   (set! *known-package-names* (collect-unit-package-names units))
+  (set! *known-type-names* (collect-unit-type-names units))
+  (for-each check-type-references units)
   (for-each static-check-unit units))
 
 (define (static-check-decl-list decls outer-constants)
