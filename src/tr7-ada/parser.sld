@@ -107,7 +107,9 @@
       (if (peek-value? ".")
           (begin
             (advance-token!)
-            (loop (cons (symbol->string (expect-ident!)) parts)))
+            (loop (cons (symbol->string
+                         (expect-selected-component-name!))
+                        parts)))
           (string->symbol (string-join (reverse parts) "."))))))
 
 (define (parse-name)
@@ -264,7 +266,14 @@
        (else (parse-error "unexpected operator in expression"))))
     ((int) (advance-token!) (list 'int (token-value tok)))
       ((real) (advance-token!) (list 'real (token-value tok)))
-      ((string) (advance-token!) (list 'string (token-value tok)))
+      ((string)
+       (advance-token!)
+       (let ((value (token-value tok)))
+         (if (and (operator-name? value) (peek-value? "("))
+             (list 'apply
+                   (list 'name (string->symbol value))
+                   (parse-argument-list))
+             (list 'string value))))
       ((char) (advance-token!) (list 'char (token-value tok)))
       ((ident) (parse-name))
       ((keyword)
@@ -743,6 +752,10 @@
          (list 'subprogram-forward name is-function params ret))
         (else
             (expect-keyword! 'is)
+            (if (accept-keyword! 'separate)
+                (begin
+                  (expect-value! ";")
+                  (list 'separate-subprogram-stub name is-function params ret))
             (if (peek-value? "(")
                 (let ((expr (parse-parenthesized)))
                   (expect-value! ";")
@@ -764,7 +777,7 @@
                 (when (and end-name (not (eq? end-name name)))
                   (parse-error "end name does not match subprogram name")))
               (expect-value! ";")
-              (list 'subprogram name is-function params ret decls body))))))))
+              (list 'subprogram name is-function params ret decls body)))))))))
 
 (define (parse-object-declaration)
   (let ((names (let loop ((ns (list (expect-ident!))))
@@ -1378,6 +1391,10 @@
             (list 'package-rename name target))
       (begin
       (expect-keyword! 'is)
+      (if (and is-body (accept-keyword! 'separate))
+          (begin
+            (expect-value! ";")
+            (list 'separate-body-stub name))
       (if (and (not is-body) (accept-keyword! 'new))
           (let ((target (expect-ident!)))
             (let ((actuals (if (peek-value? "(")
@@ -1421,11 +1438,17 @@
              (when (and end-name (not (eq? end-name name)))
                (parse-error "end name does not match package name")))
            (expect-value! ";")
-           (list 'package-spec name all '()))))))))))
+           (list 'package-spec name all '())))))))))))
 
 (define (parse-compilation-unit)
   (let ((contexts (parse-context-clauses)))
     (cond
+      ((accept-keyword! 'separate)
+       (expect-value! "(")
+       (let ((parent (parse-selected-name)))
+         (expect-value! ")")
+         (let ((unit (parse-compilation-unit)))
+           (list 'separate-unit parent unit))))
       ((or (peek-keyword? 'procedure) (peek-keyword? 'function))
        (let ((main (parse-subprogram)))
          (if (not (eq? (car main) 'subprogram))

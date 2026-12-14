@@ -75,6 +75,10 @@ silently doing something different.
   child overrides participating in dispatching calls, package renaming,
   access-to-subprogram types, `'Access`, and modular integer arithmetic
   normalization.
+- Separate package and subprogram bodies (`is separate`), including multiple
+  subunits sharing a parent, and elaboration-time `Program_Error` when an
+  unelaborated subprogram is called. Subprogram renamings may denote
+  qualified operator names such as `P."="`.
 - Tagged-aware overload selection and primitive dispatch for record values.
 - Array aggregate defaults with `<>`, `others => <>`, multiple index choices
   (`2 | 3 =>`), `Default_Value` and `Default_Component_Value`, including
@@ -211,8 +215,9 @@ silently doing something different.
 
 ## Not implemented
 
-- `separate` subprogram bodies and true separate compilation; child package
-  specs/bodies are supported within the combined compilation model.
+- True separate compilation and library-file dependency management;
+  `separate` subunits and child packages are supported within the combined
+  multiple-file compilation model.
 - Full visibility rules for `use` (ambiguity detection, local hiding,
   `use type`) are approximated by last-import-wins.
 - Package `private` sections are parsed; private declarations are hidden from
@@ -222,8 +227,8 @@ silently doing something different.
   checking.
 - Tasking, protected objects, rendezvous.
 - Full controlled-type semantics (anonymous controlled results, complete
-  finalization-order edge cases), `separate` bodies, and remaining
-  class-wide/interface dispatch edge cases.
+  finalization-order edge cases) and remaining class-wide/interface dispatch
+  edge cases.
 - Full concurrent tasking: select `else`, entry queues/counts, real timing,
   task activation/termination rules, abort and protected objects.
 - Some run-time checks (subtype range checks, division by zero, index/slice

@@ -27,6 +27,9 @@ for test in "$@"; do
   cp "$ROOT"/tests/acats/support/report.ads "$out/" 2>/dev/null || true
   cp "$ROOT"/tests/acats/support/report.adb "$out/" 2>/dev/null || true
   case "$test" in
+    c392d*) cp "$ROOT"/tests/acats/support/f392d00.a "$out/" 2>/dev/null || true ;;
+  esac
+  case "$test" in
     c760*|c431a*|c433a*|c393*)
       cp "$ROOT"/tests/acats/support/tctouch.ada "$out/" 2>/dev/null || true
       ;;
@@ -34,11 +37,11 @@ for test in "$@"; do
   # ACATS sources are .ada/.ads/.adb. TEST is a test prefix such as c32001a;
   # all files beginning with that prefix are copied (multi-file tests).
   find "$ACATS_DIR/tests" -type f -iname "$test*" \
-    \( -name '*.ada' -o -name '*.a' -o -name '*.ads' -o -name '*.adb' \) \
+    \( -name '*.ada' -o -name '*.a' -o -name '*.ads' -o -name '*.adb' -o -name '*.am' \) \
     -exec cp {} "$out/" \; 2>/dev/null || true
 
   files=$(find "$out" -maxdepth 1 -type f \
-    \( -name '*.ada' -o -name '*.a' -o -name '*.ads' -o -name '*.adb' \) \
+    \( -name '*.ada' -o -name '*.a' -o -name '*.ads' -o -name '*.adb' -o -name '*.am' \) \
     -print | grep -v '/report\.\(ads\|adb\)$' | sort)
   if [ -z "$files" ]; then
     echo "$test: SKIP (no test sources found)"

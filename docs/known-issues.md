@@ -33,8 +33,9 @@ authoritative feature matrix is `docs/compiler.md`.
   finalization are implemented. Some advanced controlled semantics remain
   missing; full controlled semantics,
   interfaces and full tagged dispatch are not.
-- No child units, `separate` units, or true separate compilation; passing
-  several source files in one invocation is supported as a convenience.
+- `separate` package and subprogram bodies are supported, but there is no
+  true separate compilation; passing several source files in one invocation
+  is supported as a convenience.
 - Package `private` declarations are hidden from imports and qualified
   package names; full Ada visibility/legality rules are still approximated.
 - Visibility rules for `use` are approximated (overloads are selected by
@@ -52,7 +53,7 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## ACATS
 
-Seventy-six tests pass today (see `tests/acats/passing.txt`). Many tests still
+Eighty-one tests pass today (see `tests/acats/passing.txt`). Many tests still
 fail at unsupported declarations such as fixed-point subtype syntax, nested
 packages, advanced tasking and controlled types. The harness is
 honest about this: `make acats` runs only the currently passing list.
