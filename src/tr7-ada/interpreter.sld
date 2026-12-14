@@ -126,12 +126,50 @@
 
 (define (lookup-object name env) (lookup-binding name env 0))
 (define (lookup-type name env) (lookup-binding name env 1))
-(define (lookup-proc name env) (lookup-binding name env 2))
+(define (lookup-proc-local name env)
+  (lookup-binding name env 2))
+(define (lookup-proc name env)
+  (let loop ((frames env) (acc '()))
+    (if (null? frames)
+        (cond ((null? acc) #f)
+              ((null? (cdr acc)) (car acc))
+              (else (make-overload-set (reverse acc))))
+        (let ((entry (assq name (frame-slot (car frames) 2))))
+          (if entry
+              (let ((value (cdr entry)))
+                (loop (cdr frames)
+                      (append acc
+                              (if (overload-set? value)
+                                  (overload-set-procs value)
+                                  (list value)))))
+              (loop (cdr frames) acc))))))
+
+(define (make-overload-set procs) (vector 'overload procs))
+(define (overload-set? v)
+  (and (vector? v) (eq? (vector-ref v 0) 'overload)))
+(define (overload-set-procs v) (vector-ref v 1))
 
 (define (define-in-frame! frame namespace name value)
-  (let ((slot (frame-slot frame namespace)))
-    (frame-set-slot! frame namespace (cons (cons name value) slot))
-    value))
+  (let* ((slot (frame-slot frame namespace))
+         (entry (and (= namespace 2) (assq name slot))))
+    (if (and entry
+             (or (procedure-value? (cdr entry)) (overload-set? (cdr entry)))
+             (or (procedure-value? value) (overload-set? value)))
+        (let* ((existing (cdr entry))
+               (procs (append
+                       (if (overload-set? existing)
+                           (overload-set-procs existing)
+                           (list existing))
+                       (if (overload-set? value)
+                           (overload-set-procs value)
+                           (list value))))
+               (combined (make-overload-set procs)))
+          (frame-set-slot! frame namespace
+                           (cons (cons name combined) slot))
+          combined)
+        (begin
+          (frame-set-slot! frame namespace (cons (cons name value) slot))
+          value))))
 
 (define (define-object! name location env)
   (define-in-frame! (car env) 0 name location))
@@ -191,7 +229,16 @@
         (list (list index-name low high))))
 (define (make-array-type-dims name index-name low high elem base-name dims)
   (list 'array name index-name low high elem base-name dims))
-(define (make-record-type name fields) (list 'record name fields))
+(define (make-record-type name fields)
+  (list 'record name fields '() #f '()))
+(define (make-discriminated-record-type name fields discriminants variants)
+  (list 'record name fields discriminants variants '()))
+(define (make-specialized-record-type name fields constraints)
+  (list 'record name fields '() #f constraints))
+(define (make-record-full name fields discriminants variants constraints)
+  (list 'record name fields discriminants variants constraints))
+(define (make-private-type name) (list 'private name))
+(define (private-type? t) (and (pair? t) (eq? (car t) 'private)))
 (define (make-string-type name low high) (list 'string name low high))
 (define (make-access-type name designated) (list 'access name designated))
 
@@ -236,6 +283,66 @@
 (define (dims->type-dims name dims)
   (map (lambda (d) (list name (cadr d) (caddr d))) dims))
 (define (record-fields t) (caddr t))
+(define (record-discriminants t)
+  (if (>= (length t) 4) (cadddr t) '()))
+(define (record-variants t)
+  (if (>= (length t) 5) (car (cddddr t)) #f))
+(define (record-constraints t)
+  (if (>= (length t) 6) (cadr (cddddr t)) '()))
+(define (discriminated-record-type? t)
+  (and (record-type? t) (pair? (record-discriminants t))))
+
+(define (extend-env env)
+  (cons (make-frame) env))
+
+(define (record-variant-fields variants disc-name disc-value env)
+  (if (not variants)
+      '()
+      (let* ((alts (cadr variants))
+             (chosen
+              (let loop ((rest alts))
+                (cond ((null? rest) '())
+                      ((let choice-loop ((cs (caar rest)))
+                         (cond ((null? cs) #t)
+                               ((eq? (caar cs) 'others-choice) #t)
+                               ((eq? (caar cs) 'range-choice)
+                                (and (number-value? disc-value)
+                                     (>= disc-value
+                                         (eval-expr (car (cdar cs)) env))
+                                     (<= disc-value
+                                         (eval-expr (car (cddr (car cs))) env))))
+                               (else
+                                (value-equal?
+                                 (eval-expr (car (cdar cs)) env)
+                                 disc-value))))
+                       (cdar rest))
+                      (else (loop (cdr rest)))))))
+        chosen)))
+
+(define (resolve-record-field field env)
+  (let* ((type (resolve-type-spec (cadr field) env))
+         (default
+          (if (and (>= (length field) 3) (caddr field))
+              (eval-expr-typed (caddr field) env type)
+              (default-value type))))
+    (list (car field) type default)))
+
+(define (concrete-record-fields type env)
+  ;; Assumes discriminant names are already bound in env. Returns resolved
+  ;; components in declaration order.
+  (let* ((fixed (map (lambda (field) (resolve-record-field field env))
+                     (record-fields type)))
+         (variants (record-variants type))
+         (variant-fields
+          (if variants
+              (let* ((dname (car variants))
+                     (loc (lookup-object dname env))
+                     (dvalue (if loc (location-get loc) #f)))
+                (map (lambda (field) (resolve-record-field field env))
+                     (record-variant-fields variants dname dvalue env)))
+              '())))
+    (append fixed variant-fields)))
+
 (define (string-low t) (caddr t))
 (define (string-high t) (cadddr t))
 
@@ -412,7 +519,16 @@
                          (else #f)))))))
     ((record)
      (and (record-value? value)
-          (eq? (type-name (record-value-type value)) (type-name type))))
+          (eq? (type-name (record-value-type value)) (type-name type))
+          (let loop ((constraints (record-constraints type)))
+            (cond ((null? constraints) #t)
+                  (else
+                   (let ((entry (assq (caar constraints)
+                                      (record-value-fields value))))
+                     (and entry
+                          (value-equal? (location-get (cdr entry))
+                                        (cdar constraints))
+                          (loop (cdr constraints)))))))))
     ((access)
      (and (access-value? value)
           (or (null-access? value)
@@ -733,6 +849,36 @@
            (list (cadr index) (scalar-low it) (scalar-high it))
            (ada-internal-error "invalid array index type"))))))
 
+(define (specialize-record-type-with-constraints base constraints env)
+  (let* ((discs (record-discriminants base))
+         (values (map (lambda (c) (eval-expr c env)) constraints))
+         (env2 (extend-env env)))
+    (if (> (length values) (length discs))
+        (ada-internal-error "too many discriminant constraints"))
+    (let loop ((ds discs) (vs values) (bindings '()))
+      (if (null? ds)
+          (make-specialized-record-type
+           (type-name base)
+           (append
+            (reverse
+             (map (lambda (b)
+                    (list (car b) (cadr b) (caddr b)))
+                  bindings))
+            (concrete-record-fields base env2))
+           (reverse (map (lambda (b) (cons (car b) (caddr b)))
+                         bindings)))
+          (let* ((d (car ds))
+                 (name (car d))
+                 (type (resolve-type-spec (cadr d) env2))
+                 (value (if (pair? vs)
+                            (car vs)
+                            (if (caddr d)
+                                (eval-expr-typed (caddr d) env2 type)
+                                (default-value type)))))
+            (define-object! name (make-cell type #f value) env2)
+            (loop (cdr ds) (if (pair? vs) (cdr vs) '())
+                  (cons (list name type value) bindings)))))))
+
 (define (resolve-type-spec spec env)
   (case (car spec)
     ((type-ref)
@@ -780,59 +926,64 @@
                       (ada-internal-error
                        (string-append "undeclared array type "
                                       (symbol->string base-name))))))
-       (if (access-type? base)
-           (let ((designated (access-type-designated base)))
-             (if (not (array-type? designated))
-                 (ada-internal-error "index constraint requires an array type"))
-             (if (not (= (length constraints)
-                         (length (array-type-dims designated))))
-                 (ada-internal-error "wrong number of array index constraints"))
-             (let ((new-dims
-                    (map (lambda (constraint base-dim)
-                           (let ((bounds
-                                  (if (and (pair? constraint)
-                                           (eq? (car constraint) 'range))
-                                      (list (eval-expr (cadr constraint) env)
-                                            (eval-expr (caddr constraint) env))
-                                      (let ((value (eval-expr constraint env)))
-                                        (if (and (pair? value)
-                                                 (eq? (car value) 'range))
-                                            (list (cadr value) (caddr value))
-                                            (ada-internal-error
-                                             "invalid array index constraint"))))))
-                             (list (car base-dim) (car bounds) (cadr bounds))))
-                         constraints (array-type-dims designated))))
-               (make-access-type
-                (type-name base)
-                (make-array-type-dims
-                 (type-name designated) (array-index-name designated)
-                 (cadr (car new-dims)) (caddr (car new-dims))
-                 (array-element-type designated) (array-base-name designated)
-                 new-dims))))
-           (begin
-       (if (not (array-type? base))
-           (ada-internal-error "index constraint requires an array type"))
-       (if (not (= (length constraints) (length (array-type-dims base))))
-           (ada-internal-error "wrong number of array index constraints"))
-       (let ((dims
-              (map (lambda (constraint base-dim)
-                     (let ((bounds
-                            (if (and (pair? constraint)
-                                     (eq? (car constraint) 'range))
-                                (list (eval-expr (cadr constraint) env)
-                                      (eval-expr (caddr constraint) env))
-                                (let ((value (eval-expr constraint env)))
-                                  (if (and (pair? value)
-                                           (eq? (car value) 'range))
-                                      (list (cadr value) (caddr value))
-                                      (ada-internal-error
-                                       "invalid array index constraint"))))))
-                       (list (car base-dim) (car bounds) (cadr bounds))))
-                   constraints (array-type-dims base))))
-         (make-array-type-dims
-          (type-name base) (array-index-name base)
-          (cadr (car dims)) (caddr (car dims))
-          (array-element-type base) (array-base-name base) dims))))))
+       (cond
+         ((string-type? base)
+          (if (not (= (length constraints) 1))
+              (ada-internal-error "string subtype needs one index range"))
+          (let* ((constraint (car constraints))
+                 (bounds
+                  (if (and (pair? constraint) (eq? (car constraint) 'range))
+                      (list (eval-expr (cadr constraint) env)
+                            (eval-expr (caddr constraint) env))
+                      (let ((v (eval-expr constraint env)))
+                        (if (and (pair? v) (eq? (car v) 'range))
+                            (list (cadr v) (caddr v))
+                            (ada-internal-error "invalid string range"))))))
+            (make-string-type (type-name base) (car bounds) (cadr bounds))))
+         ((record-type? base)
+          (specialize-record-type-with-constraints base constraints env))
+         ((and (access-type? base)
+               (record-type? (access-type-designated base)))
+          (make-access-type
+           (type-name base)
+           (specialize-record-type-with-constraints
+            (access-type-designated base) constraints env)))
+         (else
+          (let ((designated
+                 (if (access-type? base) (access-type-designated base) base)))
+            (if (not (array-type? designated))
+                (ada-internal-error "index constraint requires an array type"))
+            (if (not (= (length constraints)
+                        (length (array-type-dims designated))))
+                (ada-internal-error "wrong number of array index constraints"))
+            (let ((new-dims
+                   (map (lambda (constraint base-dim)
+                          (let ((bounds
+                                 (if (and (pair? constraint)
+                                          (eq? (car constraint) 'range))
+                                     (list (eval-expr (cadr constraint) env)
+                                           (eval-expr (caddr constraint) env))
+                                     (let ((value (eval-expr constraint env)))
+                                       (if (and (pair? value)
+                                                (eq? (car value) 'range))
+                                           (list (cadr value) (caddr value))
+                                           (ada-internal-error
+                                            "invalid array index constraint"))))))
+                            (list (car base-dim) (car bounds) (cadr bounds))))
+                        constraints (array-type-dims designated))))
+              (if (access-type? base)
+                  (make-access-type
+                   (type-name base)
+                   (make-array-type-dims
+                    (type-name designated) (array-index-name designated)
+                    (cadr (car new-dims)) (caddr (car new-dims))
+                    (array-element-type designated)
+                    (array-base-name designated) new-dims))
+                  (make-array-type-dims
+                   (type-name designated) (array-index-name designated)
+                   (cadr (car new-dims)) (caddr (car new-dims))
+                   (array-element-type designated)
+                   (array-base-name designated) new-dims))))))))
     ((array-spec)
      (let* ((indices (cadr spec))
             (elem-spec (caddr spec))
@@ -1053,10 +1204,106 @@
              (raise-constraint!
               "wrong number of array aggregate components")))))))
 
+(define (assoc-named-expression assocs name)
+  (let loop ((rest assocs))
+    (cond ((null? rest) #f)
+          ((and (eq? (caar rest) 'named) (eq? (car (cdar rest)) name))
+           (car (cdr (cdar rest))))
+          (else (loop (cdr rest))))))
+
+(define (positional-assoc-expression assocs n)
+  (let loop ((rest assocs) (i 0))
+    (cond ((null? rest) #f)
+          ((eq? (caar rest) 'pos)
+           (if (= i n) (car (cdar rest)) (loop (cdr rest) (+ i 1))))
+          (else (loop (cdr rest) i)))))
+
+(define (concrete-record-type-for-aggregate type assocs env)
+  (let* ((discs (record-discriminants type))
+         (constraints (record-constraints type))
+         (env2 (extend-env env))
+         (entries
+          (let loop ((ds discs) (index 0) (acc '()))
+            (if (null? ds)
+                (reverse acc)
+                (let* ((d (car ds))
+                       (name (car d))
+                       (dtype (resolve-type-spec (cadr d) env2))
+                       (named (assoc-named-expression assocs name))
+                       (pos (positional-assoc-expression assocs index))
+                       (constrained (assq name constraints))
+                       (value
+                        (cond
+                          (named (eval-expr-typed named env2 dtype))
+                          (pos (eval-expr-typed pos env2 dtype))
+                          (constrained (cdr constrained))
+                          ((caddr d)
+                           (eval-expr-typed (caddr d) env2 dtype))
+                          (else
+                           (raise-constraint!
+                            "discriminated record needs discriminant values")))))
+                  (define-object! name (make-cell dtype #t value) env2)
+                  (loop (cdr ds) (+ index 1)
+                        (cons (list name dtype value) acc)))))))
+    (make-record-full
+     (type-name type)
+     (append entries (concrete-record-fields type env2))
+     '() #f constraints)))
+
+(define (eval-string-aggregate assocs type env)
+  (let* ((low (or (string-low type) 1))
+         (high (string-high type)))
+    (if (not high)
+        (raise-constraint! "unconstrained string aggregate needs a bound"))
+    (let* ((n (+ (- high low) 1))
+           (chars (make-vector n #\space))
+           (used (make-vector n #f))
+           (next 0))
+      (define (put! index ch)
+        (let ((offset (- index low)))
+          (if (or (< offset 0) (>= offset n))
+              (raise-constraint! "string aggregate index out of range"))
+          (if (not (char? ch))
+              (raise-constraint! "string aggregate component must be a character"))
+          (vector-set! chars offset ch)
+          (vector-set! used offset #t)))
+      (for-each
+       (lambda (assoc)
+         (case (car assoc)
+           ((pos)
+            (if (>= next n)
+                (raise-constraint! "too many string aggregate components"))
+            (let ((value (eval-expr (cadr assoc) env)))
+              (put! (+ low next) value)
+              (set! next (+ next 1))))
+           ((named)
+            (let* ((index-expr (cadr assoc))
+                   (index (if (symbol? index-expr)
+                              (eval-expr (list 'name index-expr) env)
+                              (eval-expr index-expr env)))
+                   (value (eval-expr (caddr assoc) env)))
+              (if (and (pair? index) (eq? (car index) 'range))
+                  (let loop ((i (cadr index)))
+                    (when (<= i (caddr index))
+                      (put! i value)
+                      (loop (+ i 1))))
+                  (put! index value))))
+           ((others)
+            (let ((value (eval-expr (cadr assoc) env)))
+              (let loop ((i 0))
+                (when (< i n)
+                  (if (vector-ref used i)
+                      (loop (+ i 1))
+                      (begin (put! (+ low i) value)
+                             (loop (+ i 1))))))))
+           (else (ada-internal-error "invalid string aggregate"))))
+       assocs)
+      (list->string (vector->list chars)))))
+
 (define (eval-aggregate assocs type env)
   (cond
     ((string-type? type)
-     (ada-internal-error "string aggregates are not supported yet"))
+     (eval-string-aggregate assocs type env))
     ((array-type? type)
      (let ((dims (array-type-dims type)))
        (if (any (lambda (d) (or (not (cadr d)) (not (caddr d)))) dims)
@@ -1068,6 +1315,10 @@
         type dims
         (eval-array-dim assocs dims (array-element-type type) env))))
     ((record-type? type)
+     (if (discriminated-record-type? type)
+         (eval-aggregate assocs
+                         (concrete-record-type-for-aggregate type assocs env)
+                         env)
      (let* ((fields (record-fields type))
             (n (length fields))
             (cells (map (lambda (field)
@@ -1240,7 +1491,7 @@
                        (loop (+ i 1)))))))
             (else (ada-internal-error "invalid record aggregate"))))
         assocs)
-       (make-record-value type cells)))
+       (make-record-value type cells))))
     (else (ada-internal-error "aggregate requires an array or record type"))))
 
 ;; ---------------------------------------------------------------------------
@@ -1436,10 +1687,15 @@
                                   (symbol->string (caddr expr))))))))))
         (let ((base (eval-expr (cadr expr) env)))
           (cond
-            ((and (access-value? base) (eq? (caddr expr) 'all))
-             (if (null-access? base)
-                 (raise-constraint! "dereference of null access")
-                 (location-get (access-value-cell base))))
+            ((access-value? base)
+             (let ((target (dereference-access base)))
+               (if (eq? (caddr expr) 'all)
+                   target
+                   (if (record-value? target)
+                       (location-get
+                        (record-field-location target (caddr expr)))
+                       (ada-internal-error
+                        "access target has no such component")))))
             ((record-value? base)
              (location-get (record-field-location base (caddr expr))))
             (else
@@ -1734,6 +1990,19 @@
   (cond
     ((builtin? proc)
      (apply (builtin-function proc) (list (eval-args-values args env))))
+    ((overload-set? proc)
+     (let ((matching
+            (let loop ((ps (overload-set-procs proc)) (acc '()))
+              (cond ((null? ps) (reverse acc))
+                    ((= (length (procedure-params (car ps))) (length args))
+                     (loop (cdr ps) (cons (car ps) acc)))
+                    (else (loop (cdr ps) acc))))))
+       (cond
+         ((null? matching)
+          (ada-internal-error "no matching overload for call"))
+         ((null? (cdr matching))
+          (eval-procedure-call (car matching) args env))
+         (else (eval-procedure-call (car matching) args env)))))
     ((procedure-value? proc)
      (call-closure proc args env))
     (else (ada-internal-error "attempt to call a non-procedure"))))
@@ -1758,11 +2027,14 @@
         (max 1 (dims-length (array-type-dims type)))))
     ((access) 64)
     ((record)
+     (if (discriminated-record-type? type)
+         32
      (let loop ((fields (record-fields type)) (total 0))
        (if (null? fields)
            total
            (loop (cdr fields)
-                 (+ total (type-size-bits (cadr (car fields))))))))
+                 (+ total (type-size-bits (cadr (car fields)))))))))
+    ((private) 0)
     (else 0)))
 
 (define (value-size-bits value)
@@ -2845,6 +3117,7 @@
                 (make-scalar-type name 'integer 0 (- (eval-expr (cadr def) env) 1)))
                ((access-def)
                 (make-access-type name (resolve-type-spec (cadr def) env)))
+               ((private-def) (make-private-type name))
                ((fixed-def)
                 (let ((low (if (caddr def) (eval-expr (caddr def) env) #f))
                       (high (if (cadddr def) (eval-expr (cadddr def) env) #f))
@@ -2867,15 +3140,23 @@
                    name (car (car dims)) (cadr (car dims)) (caddr (car dims))
                    elem name dims)))
                ((record-def)
-                (make-record-type
-                 name
-                 (map (lambda (field)
-                        (let ((type (resolve-type-spec (cadr field) env)))
-                          (list (car field) type
-                                (if (and (>= (length field) 3) (caddr field))
-                                    (eval-expr (caddr field) env)
-                                    (default-value type)))))
-                      (cadr def))))
+                (let ((fields (cadr def))
+                      (discriminants (caddr def))
+                      (variants (cadddr def)))
+                  (if (null? discriminants)
+                      (make-record-type
+                       name
+                       (map (lambda (field)
+                              (let ((type (resolve-type-spec (cadr field) env)))
+                                (list (car field) type
+                                      (if (and (>= (length field) 3)
+                                               (caddr field))
+                                          (eval-expr (caddr field) env)
+                                          (default-value type)))))
+                            fields))
+                      (make-discriminated-record-type
+                       name fields discriminants
+                       variants))))
                ((derived-def)
                 (let* ((base (resolve-type-spec (cadr def) env))
                        (digits (and (caddr def) (eval-expr (caddr def) env)))
@@ -2920,7 +3201,13 @@
                                name (access-type-designated base)))
                     (else base))))
                (else (ada-internal-error "unsupported type definition")))))
-       (define-type! name descriptor env)
+       (let ((existing (lookup-type name env)))
+         (if (and existing (private-type? existing))
+             (begin
+               (set-car! existing (car descriptor))
+               (set-cdr! existing (cdr descriptor))
+               (set! descriptor existing))
+             (define-type! name descriptor env)))
        (if (enum-type? descriptor)
            (let loop ((literals (enum-literals descriptor)) (i 0))
              (when (pair? literals)
@@ -2996,8 +3283,8 @@
                    (if r (resolve-type-spec r env) #f)))
             (decls (cadr (cddddr decl)))
             (body (caddr (cddddr decl)))
-            (existing (lookup-proc name env)))
-       (if (procedure-forward? existing)
+            (existing (lookup-proc-local name env)))
+       (if (and existing (procedure-forward? existing))
            (procedure-complete! existing params ret decls body)
            (define-proc! name
                          (make-procedure name params ret decls body env)

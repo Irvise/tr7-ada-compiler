@@ -54,7 +54,12 @@ silently doing something different.
   `type T is new Base;`.
 - Access types (`type P is access Integer;`), including constrained access
   subtypes, `null`, allocators (`new T'(...)`), `.all`, implicit
-  dereference for record components/array indexing, and access equality. Derived enumerations accept their parent's literals
+  dereference for record components/array indexing, and access equality.
+- Discriminated records with defaults and variant parts:
+  `type T (K : Kind := A; N : Natural := 1) is record ... case K is ...`;
+  constrained subtypes and allocators such as `T (A, 3)` and
+  `new T'(A, 3, ...)`; discriminant-dependent component types.
+- Private type declarations with full record views in package private parts. Derived enumerations accept their parent's literals
   and support explicit conversion back to the parent.
 - Subprogram parameters with `in`, `out`, `in out`, and defaults.
 - `pragma` is skipped.
@@ -173,7 +178,7 @@ silently doing something different.
 - Package `private` sections are parsed but their visibility is not enforced.
 - Generic units and formal packages.
 - Tasking, protected objects, rendezvous.
-- Access types, allocators, controlled types.
+- Controlled types.
 - Tagged types, interfaces, class-wide programming.
 - Some run-time checks (subtype range checks, division by zero, index/slice
   bounds) raise a catchable `Constraint_Error`. Other interpreter errors and

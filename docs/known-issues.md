@@ -24,14 +24,16 @@ authoritative feature matrix is `docs/compiler.md`.
 - No tasking, protected objects, rendezvous, abort, or asynchronous transfer
   of control.
 - No generics or formal packages.
-- Basic access types and allocators are implemented. Controlled, tagged,
+- Basic access types, allocators, discriminated records (including variant
+  parts and private full views) are implemented. Controlled, tagged,
   interface and class-wide types are not.
-- Access types with discriminants are not implemented yet.
 - No child units, `separate` units, or true separate compilation; passing
   several source files in one invocation is supported as a convenience.
-- Package `private` sections are parsed but visibility is not enforced.
-- Visibility rules for `use` are approximated (last-import-wins, no
-  ambiguity diagnosis, no `use type`).
+- Package `private` sections are parsed; full private declarations are
+  available inside the package, but visibility outside is not enforced.
+- Visibility rules for `use` are approximated (overloads are selected by
+  argument count only, with no full ambiguity/type-based resolution, and no
+  `use type`).
 - Named array aggregates are limited to one-dimensional integer indexes.
 - Named multi-dimensional aggregate associations are not implemented;
   positional/nested aggregates and `others` are.
@@ -43,7 +45,7 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## ACATS
 
-Twenty tests pass today (see `tests/acats/passing.txt`). Many tests still
+Thirty tests pass today (see `tests/acats/passing.txt`). Many tests still
 fail at unsupported declarations such as fixed-point subtype syntax, nested
-packages, discriminants, access types, generics and tasking. The harness is
+packages, tasking and generics. The harness is
 honest about this: `make acats` runs only the currently passing list.

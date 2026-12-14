@@ -38,14 +38,15 @@ c34004a  c34004c  c34005a  c34005c
 c34005d  c34005f  c34005g  c34005i
 c34005j  c34005l  c34005m  c34006a
 c34007a  c34007d  c34007f  c34007g
-c34007i  c34007m  c34007v
+c34007i  c34007m  c34007r  c34007s
+c34007u  c34007v
 ```
 
 ## Roadmap to ACATS
 
 1. Static name/type resolution (`--check` beyond structure).
 2. Packages, child units and separate compilation.
-3. Access types, allocators, controlled types.
+3. Discriminated records, controlled and tagged types.
 4. Exceptions (`raise`, handlers, propagated exceptions).
 5. Generics and formal packages.
 6. Tasking and protected objects.

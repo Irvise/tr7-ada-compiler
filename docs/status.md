@@ -16,7 +16,7 @@ stdout and exit status. GNAT is used only as an oracle.
 Latest result:
 
 ```
-48 passed, 0 failed, 0 skipped
+49 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -47,11 +47,12 @@ Covered by the differential suite:
 | `exceptions`, `exception_reraise`, `catch_constraint`, `catch_index` | user exceptions, messages, handlers, re-raise, nested blocks, catchable constraint/index errors |
 | `for_of`, `record_defaults`, `character_enum`, `character_enum_compare`, `qualified_expression`, `membership`, `derived_enum_conversion` | Ada 2012 array iteration, record defaults, character enums, qualified expressions, membership tests, derived enum conversions |
 | ACATS `c34005a` | unconstrained array types, array subtype/object constraints, slices, array concatenation, package-local arrays |
+| `access_discriminants` | access types, allocators, implicit dereference, discriminated records with variant parts, private full views |
 | `errors/*` | constant components, character/float subtype violations, string length changes, uncaught `raise`, loop-variable assignment, undeclared names must fail |
 
 ## Not yet verified
 
-Tasking, generics, access types, exceptions, child units, and the full
+Tasking, generics, child units, tagged/controlled types, and the full
 predefined library are not implemented. See `docs/compiler.md`.
 
 ACATS is vendored as `third_party/acats`. The current bootstrap passes a
@@ -64,7 +65,8 @@ c34004a  c34004c  c34005a  c34005c
 c34005d  c34005f  c34005g  c34005i
 c34005j  c34005l  c34005m  c34006a
 c34007a  c34007d  c34007f  c34007g
-c34007i  c34007m  c34007v
+c34007i  c34007m  c34007r  c34007s
+c34007u  c34007v
 ```
 
 These cover derived enumeration/Boolean/integer types, base-type ranges,
