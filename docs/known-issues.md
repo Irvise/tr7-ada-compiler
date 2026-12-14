@@ -36,9 +36,10 @@ authoritative feature matrix is `docs/compiler.md`.
   entries, families, select/terminate, delay statements, abort, protected
   objects, and draining runnable task tails on master completion exist, but
   entry queues, timing and preemption are simulated.
-- Generic support is limited to formal scalar/enumeration types plus generic
-  subprogram and package instantiation; formal objects/subprograms/packages
-  and full generic contract checking are not implemented.
+- Generic support includes formal scalar/enumeration types, formal objects,
+  generic package formal subprograms, and generic subprogram/package
+  instantiation; formal packages, formal subprogram defaults and full
+  generic contract checking are not implemented.
 - Basic access types, allocators, discriminated records, tagged records,
   type extensions, class-wide parameter matching and basic package-level
   controlled initialization/adjust/finalization, allocation and per-scope

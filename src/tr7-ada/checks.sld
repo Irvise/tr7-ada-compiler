@@ -33,7 +33,7 @@
     ((type-decl subtype-decl package-spec package-rename
       package-instantiation task-decl task-type-decl
       protected-decl protected-type-decl protected-type-stub
-      protected-stub)
+      protected-stub generic-subprogram-decl)
      (list (cadr decl)))
     (else '())))
 
@@ -64,7 +64,8 @@
                ((object-decl generic-object-decl)
                 (append (cadr tree) acc))
                ((subprogram subprogram-forward subprogram-rename
-                 entry-decl accept-stmt protected-entry-body)
+                 entry-decl accept-stmt protected-entry-body
+                 generic-subprogram-decl)
                 (if (>= (length tree) 4)
                     (append (parameter-list-names (list-ref tree 3)) acc)
                     acc))
@@ -478,6 +479,9 @@
           '()
           (if (caddr decl) 'function 'procedure)))))
     ((subprogram-forward subprogram-rename)
+     (when (>= (length decl) 4)
+       (check-parameters (list-ref decl 3))))
+    ((generic-subprogram-decl)
      (when (>= (length decl) 4)
        (check-parameters (list-ref decl 3))))
     ((use-clause)

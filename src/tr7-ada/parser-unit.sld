@@ -128,6 +128,21 @@
         (loop (cons (parse-entry-declaration) entries))
         (reverse entries))))
 
+(define (parse-generic-formal-subprogram)
+  (expect-keyword! 'with)
+  (let* ((is-function (peek-keyword? 'function)))
+    (if is-function
+        (expect-keyword! 'function)
+        (expect-keyword! 'procedure))
+    (let* ((name (expect-ident!))
+           (params (if (peek-value? "(") (parse-parameter-list) '()))
+           (ret (if is-function
+                    (begin (expect-keyword! 'return)
+                           (parse-type-spec))
+                    #f)))
+      (expect-value! ";")
+      (list 'generic-subprogram-decl name is-function params ret))))
+
 (define (parse-generic-object-declaration)
   (let ((names (let loop ((ns (list (expect-ident!))))
                  (if (accept-value! ",")
@@ -743,6 +758,8 @@
          (cond
            ((peek-keyword? 'type)
             (loop-formals (cons (parse-type-declaration) formals)))
+           ((peek-keyword? 'with)
+            (loop-formals (cons (parse-generic-formal-subprogram) formals)))
            ((peek-ident?)
             (loop-formals (cons (parse-generic-object-declaration) formals)))
            (else

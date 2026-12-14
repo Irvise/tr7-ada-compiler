@@ -4680,6 +4680,12 @@
                (append (reverse
                         (map (lambda (n) (list 'object n mode type)) names))
                        acc))))
+      ((eq? (caar rest) 'generic-subprogram-decl)
+       (let ((decl (car rest)))
+         (loop (cdr rest)
+               (cons (list 'subprogram (cadr decl) (caddr decl)
+                           (cadddr decl) (car (cddddr decl)))
+                     acc))))
       (else (loop (cdr rest) acc)))))
 
 (define (generic-actual-expression spec)
@@ -4707,6 +4713,23 @@
     (if (not actual)
         (ada-internal-error "Generic_Bounded_Length needs a bound")
         (eval-expr (generic-actual-expression actual) env))))
+
+(define (generic-actual-subprogram-name expr)
+  (cond
+    ((symbol? expr) expr)
+    ((and (pair? expr) (eq? (car expr) 'name)) (cadr expr))
+    ((and (pair? expr) (memq (car expr) '(name select)))
+     (dotted-name expr))
+    (else #f)))
+
+(define (resolve-generic-actual-subprogram expr env)
+  (let* ((name (generic-actual-subprogram-name expr))
+         (suffix (and name (symbol-last-suffix name))))
+    (or (and name (lookup-proc name env))
+        (and suffix (lookup-proc suffix env))
+        (ada-internal-error
+         (string-append "generic subprogram actual not found: "
+                        (if name (symbol->string name) "<invalid>"))))))
 
 (define (subprogram-instance target actuals env name . object-actuals)
   (let* ((params (procedure-params target))
@@ -5751,7 +5774,7 @@
      (define-type! (cadr decl) (make-private-type (cadr decl)) env))
     ((extension-private-def)
      (define-type! (cadr decl) (make-private-type (cadr decl)) env))
-    ((generic-object-decl) (if #f #f))
+    ((generic-object-decl generic-subprogram-decl) (if #f #f))
     ((task-type-decl)
      (let* ((progenitors (if (>= (length decl) 4) (cadddr decl) '()))
             (interfaces
@@ -5870,25 +5893,34 @@
            (ada-internal-error "generic package actual count mismatch"))
        (for-each
         (lambda (formal actual-spec)
-          (if (eq? (car formal) 'type)
-              (define-in-frame! formal-frame 1 (cadr formal)
-                                (resolve-type-spec actual-spec env))
-              (let* ((name (cadr formal))
-                     (mode (caddr formal))
-                     (type (resolve-type-spec (cadddr formal) env))
-                     (actual-expr (generic-actual-expression actual-spec)))
-                (if (memq mode '(out in-out))
-                    (define-object! name (eval-lvalue actual-expr env)
-                                    (list formal-frame))
-                    (let ((value
-                           (copy-value
-                            (require-type type
-                                          (eval-expr-typed actual-expr env type)
-                                          (symbol->string name)))))
-                      (when (record-value? value)
-                        (record-value-set-constrained! value #t))
-                      (define-object! name (make-cell type #t value)
-                                      (list formal-frame)))))))
+          (case (car formal)
+            ((type)
+             (define-in-frame! formal-frame 1 (cadr formal)
+                               (resolve-type-spec actual-spec env)))
+            ((subprogram)
+             (let* ((expr (generic-actual-expression actual-spec))
+                    (proc (resolve-generic-actual-subprogram expr env)))
+               (define-proc! (cadr formal) proc (list formal-frame))))
+            (else
+             (let* ((name (cadr formal))
+                    (mode (caddr formal))
+                    (type (resolve-type-spec (cadddr formal) env))
+                    (actual-expr (generic-actual-expression actual-spec)))
+               (if (memq mode '(out in-out))
+                   (define-object! name (eval-lvalue actual-expr env)
+                                   (list formal-frame))
+                   (let ((value
+                          (copy-value
+                           (require-type type
+                                         (eval-expr-typed actual-expr env type)
+                                         (symbol->string name)))))
+                     (when (record-value? value)
+                       (record-value-set-constrained! value #t))
+                     (define-object! name
+                                     (make-cell type
+                                                (if (eq? mode 'in) #f #t)
+                                                value)
+                                     (list formal-frame))))))))
         formals actual-specs)
        (register-package-frame! name frame)
        (apply-use-clauses! (cadddr spec) frame env)
