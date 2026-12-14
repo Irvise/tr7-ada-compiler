@@ -88,9 +88,11 @@ documented below and in `docs/known-issues.md`.
   statements across nested statements, loops and blocks, including forward
   and backward jumps. Unreachable labels do not disturb control flow.
 - Static legality pass over parsed units: rejects duplicate declarations in
-  a declarative region, duplicate enumeration literals, duplicate record
-  components/discriminants, duplicate labels in a statement list, and
-  unresolved `goto` targets. Runs for both `--check` and execution.
+  a declarative region, duplicate subprogram/entry/accept parameters,
+  duplicate enumeration literals, duplicate record components/discriminants,
+  duplicate labels in a statement list, unresolved `goto` targets, assignment
+  to bare-name constants, and misplaced/multiple `others` choices in case
+  alternatives and exception handlers. Runs for both `--check` and execution.
 - Expression functions (`function F return T is (Expr);`) and extended
   returns without a `do` part.
 - Controlled-type support: `Ada.Finalization.Controlled`, derived controlled

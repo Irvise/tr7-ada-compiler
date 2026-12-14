@@ -31,9 +31,11 @@ The pipeline lives in standard Scheme libraries under `src/tr7-ada/`:
   array/access/record helpers and discrete-position utilities
 - `env.sld` -- frames, namespaces, lookup, visibility helpers, package frames/
   aliases/mirroring, `use` import logic and definition helpers
-- `checks.sld` -- AST legality checks for duplicate declarations/literals/
-  components and label/`goto` target resolution
-- `simple-packages.sld` -- `Ada.Calendar` and `Ada.Exceptions` package frames
+- `checks.sld` -- AST legality checks for duplicate declarations/parameters/
+  literals/components, constant assignment, `others` placement and
+  label/`goto` target resolution
+- `simple-packages.sld` -- `Ada.Calendar`, `Ada.Exceptions` and `Ada.Tags`
+  package frames/helpers
 - `interpreter.sld` -- semantic packages, evaluator and execution (remaining
   systems are being split into predefined-package and evaluator modules)
 
