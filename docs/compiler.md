@@ -91,9 +91,10 @@ documented below and in `docs/known-issues.md`.
   a declarative region, duplicate subprogram/entry/accept parameters,
   duplicate enumeration literals, duplicate record components/discriminants,
   duplicate labels in a statement list, unresolved `goto` targets, assignment
-  to bare-name constants, undeclared bare-name assignment targets, and
+  to bare-name constants, undeclared bare-name assignment targets,
   misplaced/multiple `others` choices in case alternatives and exception
-  handlers. Runs for both `--check` and execution.
+  handlers, and `use`/`use type` clauses naming undeclared packages. Runs for
+  both `--check` and execution.
 - Expression functions (`function F return T is (Expr);`) and extended
   returns without a `do` part.
 - Controlled-type support: `Ada.Finalization.Controlled`, derived controlled

@@ -81,12 +81,97 @@
         acc
         (loop (cdr ts) (collect-object-names (car ts) acc)))))
 
+(define *known-package-names* '())
+(define *predefined-package-names*
+  '(ada system standard interfaces
+    calendar tags exceptions finalization text_io integer_text_io
+    float_text_io editing strings maps fixed unbounded latin_1 handling
+    characters conversions numerics float_random discrete_random
+    elementary_functions complex_types complex_elementary_functions
+    wide_maps wide_fixed wide_unbounded wide_wide_maps wide_wide_fixed
+    wide_characters wide_wide_characters))
+
+(define (collect-package-names tree acc)
+  (cond
+    ((not (pair? tree)) acc)
+    ((symbol? (car tree))
+     (let* ((tag (car tree))
+            (acc
+             (case tag
+               ((package-spec package-body package-rename package-instantiation)
+                (cons (cadr tree) acc))
+               (else acc))))
+       (collect-package-names (cdr tree) acc)))
+    (else
+     (collect-package-names (car tree)
+                            (collect-package-names (cdr tree) acc)))))
+
+(define (collect-unit-package-names units)
+  (let loop ((ts units) (acc '()))
+    (if (null? ts)
+        acc
+        (loop (cdr ts) (collect-package-names (car ts) acc)))))
+
+(define (package-parent-name name)
+  (let* ((text (symbol->string name))
+         (last (let loop ((i (- (string-length text) 1)))
+                 (and (>= i 0)
+                      (if (char=? (string-ref text i) #\.) i
+                          (loop (- i 1)))))))
+    (and last (> last 0)
+         (string->symbol
+          (substring text 0 last)))))
+
+(define (package-first-name name)
+  (let* ((text (symbol->string name))
+         (dot (let loop ((i 0))
+                (cond ((>= i (string-length text)) #f)
+                      ((char=? (string-ref text i) #\.) i)
+                      (else (loop (+ i 1)))))))
+    (string->symbol (if dot (substring text 0 dot) text))))
+
+(define (package-visible? name)
+  (or (memq name *predefined-package-names*)
+      (memq name *known-package-names*)
+      (memq (package-first-name name) *known-package-names*)
+      (string-prefix? "ada." (symbol->string name))
+      (string-prefix? "system." (symbol->string name))))
+
+(define (static-check-use name)
+  (when (and (symbol? name) (not (package-visible? name)))
+    (check-error
+     (string-append "use of undeclared package '"
+                    (symbol->string name) "'"))))
+
+(define (static-check-use-type selected)
+  (let ((parent (and (symbol? selected) (package-parent-name selected))))
+    (when parent
+      (static-check-use parent))))
+
+(define (static-check-contexts contexts)
+  (for-each
+   (lambda (clause)
+     (case (car clause)
+       ((use-clause) (static-check-use (cadr clause)))
+       ((use-type-clause)
+        (static-check-use-type (cadr clause)))
+       (else #t)))
+   contexts))
+
 (define (static-check-unit unit)
   (case (car unit)
-    ((program) (static-check-decl (caddr unit) '()))
-    ((subprogram-unit) (static-check-decl (caddr unit) '()))
-    ((package-spec) (static-check-decl-list (caddr unit) '()))
+    ((program)
+     (static-check-contexts (cadr unit))
+     (static-check-decl (caddr unit) '()))
+    ((subprogram-unit)
+     (static-check-contexts (cadr unit))
+     (static-check-decl (caddr unit) '()))
+    ((package-spec)
+     (static-check-contexts (cadddr unit))
+     (static-check-decl-list (caddr unit) '()))
     ((package-body)
+     (when (>= (length unit) 5)
+       (static-check-contexts (list-ref unit 4)))
      (let ((constants (static-check-decl-list (caddr unit) '())))
        (static-check-statements (cadddr unit) '() constants)))
     ((separate-unit) (static-check-unit (caddr unit)))
@@ -94,6 +179,7 @@
 
 (define (static-check-units units)
   (set! *known-object-names* (collect-unit-object-names units))
+  (set! *known-package-names* (collect-unit-package-names units))
   (for-each static-check-unit units))
 
 (define (static-check-decl-list decls outer-constants)
@@ -227,6 +313,10 @@
     ((subprogram-forward subprogram-rename)
      (when (>= (length decl) 4)
        (check-parameters (list-ref decl 3))))
+    ((use-clause)
+     (static-check-use (cadr decl)))
+    ((use-type-clause)
+     (static-check-use-type (cadr decl)))
     ((package-spec)
      (if (>= (length decl) 3)
          (static-check-decl-list (list-ref decl 2) '())))
