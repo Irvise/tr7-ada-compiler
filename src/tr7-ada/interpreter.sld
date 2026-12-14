@@ -9398,7 +9398,7 @@
                       (list (list 'pos left-expr) (list 'pos right-expr))
                       env))))))))
 
-(define (eval-binary op left-expr right-expr env)
+(define (eval-binary-default op left-expr right-expr env)
   (case op
     ((and-then)
      (let ((left (eval-expr left-expr env)))
@@ -9501,6 +9501,36 @@
                  (boolean-array-map left right (lambda (a b) (if (eq? a b) #f #t))))
                 (else (ada-internal-error "xor requires booleans"))))
          (else (ada-internal-error "unknown binary operator")))))))))
+
+(define (inferred-fixed-type expr env)
+  (let ((type (guard (e (#t #f))
+                 (infer-expression-type expr env))))
+    (and (fixed-scalar-type? type) type)))
+
+(define (matching-fixed-comparison-type left-expr right-expr env)
+  (let ((left-type (inferred-fixed-type left-expr env))
+        (right-type (inferred-fixed-type right-expr env)))
+    (and left-type right-type
+         (eq? (type-name left-type) (type-name right-type))
+         left-type)))
+
+(define (eval-binary op left-expr right-expr env)
+  (if (memq op '(< <= > >= = /=))
+      (let ((fixed-type
+             (matching-fixed-comparison-type left-expr right-expr env)))
+        (if fixed-type
+            (let ((left (eval-expr-typed left-expr env fixed-type))
+                  (right (eval-expr-typed right-expr env fixed-type)))
+              (case op
+                ((=) (if (value-equal? left right) #t #f))
+                ((/=) (if (value-equal? left right) #f #t))
+                ((<) (compare-values left right <))
+                ((>) (compare-values left right >))
+                ((<=) (compare-values left right <=))
+                ((>=) (compare-values left right >=))
+                (else (ada-internal-error "unknown comparison operator"))))
+            (eval-binary-default op left-expr right-expr env)))
+      (eval-binary-default op left-expr right-expr env)))
 
 (define (numeric-pair a b)
   (and (number-value? a) (number-value? b)))

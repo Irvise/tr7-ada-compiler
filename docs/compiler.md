@@ -333,8 +333,9 @@ documented below and in `docs/known-issues.md`.
   fixed types use `Delta`. In typed contexts (assignments, initialisations,
   parameters and returns), fixed-point `+ - * /` expressions are evaluated
   and quantized with the target fixed type's `Small`, including nested
-  expressions. Fixed-point comparisons and context-free expressions still use
-  ordinary floating evaluation.
+  expressions. Comparisons are evaluated with fixed context when both sides
+  resolve to the same fixed type; context-free expressions retain their
+  floating universal-real value (for example `Float (X * Y)`).
 - `Integer'Image` includes the leading space for non-negative values, matching
   GNAT. `Character'Image` uses Ada names for control characters (`NUL`, `HT`,
   `DEL`, `RESERVED_128`, ...).

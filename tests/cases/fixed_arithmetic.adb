@@ -34,6 +34,15 @@ begin
    R := R / 3.0;
    Put_Line ("divr=" & Float'Image (Float (R)));
 
+   Z := X * Y;
+   Put_Line ("conv=" & Float'Image (Float (X * Y)));
+   if X * Y = Z then
+      Put_Line ("eq=TRUE");
+   else
+      Put_Line ("eq=FALSE");
+   end if;
+   Put_Line ("rel=" & Boolean'Image (X * Y > Z and then X * Y <= Z));
+
    V := 1.236;
    X := F (V);
    Y := F (V + 1.0);
