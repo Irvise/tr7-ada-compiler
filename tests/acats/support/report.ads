@@ -11,4 +11,5 @@ package Report is
    function Ident_Char (X : Character) return Character;
    function Ident_Str (X : String) return String;
    function Equal (X, Y : Integer) return Boolean;
+   function Legal_File_Name (N : Integer) return String;
 end Report;

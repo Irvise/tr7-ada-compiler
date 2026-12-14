@@ -875,6 +875,7 @@
                     (type-accepts? designated
                                    (location-get
                                     (access-value-cell value))))))))
+    ((file-type) (text-file? value))
     ((picture-type)
      (picture-value? value))
     ((unbounded-string)
@@ -923,6 +924,7 @@
   (cond
     ((unbounded-value? value)
      (make-unbounded (string-copy (unbounded-text value))))
+    ((text-file? value) value)
     ((string? value) (string-copy value))
     ((array-value? value)
      (let* ((elems (array-value-elems value))
@@ -1119,15 +1121,22 @@
     (cons 'ada.text_io.put
           (builtin "ada.text_io.put"
                    (lambda (args)
-                     (if (null? args)
-                         (ada-internal-error "Put needs one argument")
-                         (display (value->string-for-output (car args)))))))
+                     (cond ((null? args)
+                            (ada-internal-error "Put needs one argument"))
+                           ((and (>= (length args) 2)
+                                 (text-file? (car args)))
+                            (text-file-put! (car args) (cadr args))
+                            #f)
+                           (else
+                            (display (value->string-for-output (car args))))))))
     (cons 'ada.text_io.new_line
           (builtin "ada.text_io.new_line"
                    (lambda (args)
-                     (let ((n (if (null? args) 1 (car args))))
-                       (let loop ((i 0))
-                         (when (< i n) (newline) (loop (+ i 1))))))))
+                     (if (and (pair? args) (text-file? (car args)))
+                         (begin (text-file-new-line! (car args)) #f)
+                         (let ((n (if (null? args) 1 (car args))))
+                           (let loop ((i 0))
+                             (when (< i n) (newline) (loop (+ i 1)))))))))
     (cons 'ada.integer_text_io.put
           (builtin "ada.integer_text_io.put"
                    (lambda (args)
@@ -1320,6 +1329,7 @@
     (install-strings-package! env)
     (install-unbounded-package! env)
     (install-editing-package! env)
+    (install-text-io-package! env)
     (let ((address-type (make-scalar-type 'address 'integer 0 2305843009213693951)))
       (define-type! 'address address-type env)
       (define-type! 'system.address address-type env)
@@ -1390,6 +1400,183 @@
 (define *translation-error* #f)
 (define *picture-error* #f)
 (define *layout-error* #f)
+(define *text-files* '())
+
+(define (make-text-file) (vector 'text-file #f #f #t 0 ""))
+(define (text-file? v)
+  (and (vector? v) (eq? (vector-ref v 0) 'text-file)))
+(define (text-file-name v) (vector-ref v 1))
+(define (text-file-mode v) (vector-ref v 2))
+(define (text-file-open? v) (vector-ref v 3))
+(define (text-file-position v) (vector-ref v 4))
+(define (text-file-buffer v) (vector-ref v 5))
+(define (text-file-set-name! v name) (vector-set! v 1 name))
+(define (text-file-set-mode! v mode) (vector-set! v 2 mode))
+(define (text-file-set-open! v flag) (vector-set! v 3 flag))
+(define (text-file-set-position! v pos) (vector-set! v 4 pos))
+(define (text-file-set-buffer! v text) (vector-set! v 5 text))
+(define (text-file-lines name)
+  (let ((entry (assoc name *text-files*)))
+    (and entry (cdr entry))))
+(define (text-file-set-lines! name lines)
+  (let ((entry (assoc name *text-files*)))
+    (if entry
+        (set-cdr! entry lines)
+        (set! *text-files* (cons (cons name lines) *text-files*)))))
+(define (text-file-put! file text)
+  (text-file-set-buffer! file
+                         (string-append (text-file-buffer file) text)))
+(define (text-file-new-line! file)
+  (let* ((name (text-file-name file))
+         (lines (or (text-file-lines name) '())))
+    (text-file-set-lines! name
+                          (append lines (list (text-file-buffer file))))
+    (text-file-set-buffer! file "")))
+
+(define (install-text-io-package! env)
+  (let* ((frame (make-frame))
+         (file-type (list 'file-type 'ada.text_io.file_type))
+         (mode-type (make-enum-type 'file_mode
+                                    '(in_file out_file append_file))))
+    (define-type! 'file_type file-type (list frame))
+    (define-type! 'file_mode mode-type (list frame))
+    (define-object! 'in_file
+                    (make-cell mode-type #f (make-enum-value mode-type 0))
+                    (list frame))
+    (define-object! 'out_file
+                    (make-cell mode-type #f (make-enum-value mode-type 1))
+                    (list frame))
+    (define-object! 'append_file
+                    (make-cell mode-type #f (make-enum-value mode-type 2))
+                    (list frame))
+    (let ((use-error (make-exception-object 'ada.text_io.use_error))
+          (name-error (make-exception-object 'ada.text_io.name_error)))
+      (define-object! 'use_error (make-cell #f #f use-error) (list frame))
+      (define-object! 'name_error (make-cell #f #f name-error) (list frame)))
+    (define-proc!
+     'create
+     (builtin "ada.text_io.create"
+              (lambda (args)
+                (let* ((file (car args))
+                       (mode (cadr args))
+                       (name-value (caddr args))
+                       (name (if (string? name-value)
+                                 name-value name-value)))
+                  (text-file-set-name! file name)
+                  (text-file-set-mode! file
+                                       (enum-value-index mode))
+                  (text-file-set-open! file #t)
+                  (text-file-set-position! file 0)
+                  (text-file-set-buffer! file "")
+                  (text-file-set-lines! name '())
+                  #f)))
+     (list frame))
+    (define-proc!
+     'open
+     (builtin "ada.text_io.open"
+              (lambda (args)
+                (let* ((file (car args))
+                       (mode (cadr args))
+                       (name (caddr args))
+                       (mode-index (enum-value-index mode))
+                       (lines (or (text-file-lines name) '())))
+                  (text-file-set-name! file name)
+                  (text-file-set-mode! file mode-index)
+                  (text-file-set-open! file #t)
+                  (text-file-set-position!
+                   file (if (= mode-index 0) 0 (length lines)))
+                  (text-file-set-buffer! file "")
+                  (text-file-set-lines! name lines)
+                  #f)))
+     (list frame))
+    (define-proc!
+     'close
+     (builtin "ada.text_io.close"
+              (lambda (args)
+                (let ((file (car args)))
+                  (when (and (text-file-open? file)
+                             (not (= (text-file-mode file) 0))
+                             (> (string-length (text-file-buffer file)) 0))
+                    (text-file-new-line! file))
+                  (text-file-set-open! file #f)
+                  #f)))
+     (list frame))
+    (define-proc!
+     'delete
+     (builtin "ada.text_io.delete"
+              (lambda (args)
+                (let ((file (car args)))
+                  (when (text-file-name file)
+                    (set! *text-files*
+                          (let loop ((fs *text-files*))
+                            (cond ((null? fs) '())
+                                  ((equal? (car (car fs))
+                                           (text-file-name file))
+                                   (cdr fs))
+                                  (else (cons (car fs) (loop (cdr fs))))))))
+                  (text-file-set-open! file #f)
+                  #f)))
+     (list frame))
+    (define-proc!
+     'is_open
+     (builtin "ada.text_io.is_open"
+              (lambda (args) (text-file-open? (car args))))
+     (list frame))
+    (define-proc!
+     'put
+     (builtin "ada.text_io.put"
+              (lambda (args)
+                (if (and (pair? args) (text-file? (car args)))
+                    (begin (text-file-put! (car args) (cadr args)) #f)
+                    (begin (display (value->string-for-output (car args))) #f))))
+     (list frame))
+    (define-proc!
+     'new_line
+     (builtin "ada.text_io.new_line"
+              (lambda (args)
+                (if (and (pair? args) (text-file? (car args)))
+                    (begin (text-file-new-line! (car args)) #f)
+                    (begin (newline) #f))))
+     (list frame))
+    (define-proc!
+     'skip_line
+     (builtin "ada.text_io.skip_line"
+              (lambda (args)
+                (let* ((file (car args))
+                       (count (if (and (>= (length args) 2)
+                                       (number? (cadr args)))
+                                  (cadr args) 1)))
+                  (text-file-set-position!
+                   file (+ (text-file-position file) count))
+                  #f)))
+     (list frame))
+    (define-proc!
+     'get_line
+     (builtin "ada.text_io.get_line"
+              (lambda (args) #f))
+     (list frame))
+    (register-package-frame! 'ada.text_io frame)
+    (register-package-frame! 'text_io frame)
+    (mirror-package! 'ada.text_io frame env)
+    (mirror-package! 'text_io frame env)))
+
+(define (execute-get-line args env)
+  (let* ((file (eval-expr (assoc-value-expr (list-ref args 0)) env))
+         (target (eval-expr (assoc-value-expr (list-ref args 1)) env))
+         (last-location (eval-lvalue (assoc-value-expr (list-ref args 2)) env))
+         (lines (or (text-file-lines (text-file-name file)) '()))
+         (position (text-file-position file))
+         (line (if (< position (length lines))
+                   (list-ref lines position) "")))
+    (let ((count (min (string-length target) (string-length line))))
+      (let loop ((i 0))
+        (when (< i count)
+          (string-set! target i (string-ref line i))
+          (loop (+ i 1)))))
+    (text-file-set-position! file (+ position 1))
+    (location-set! last-location (string-length line))
+    #f))
+
 
 (define (editing-uppercase-string string)
   (list->string
@@ -2641,6 +2828,7 @@
                value))
          (make-enum-value type (enum-low type))))
     ((access) (null-access))
+    ((file-type) (make-text-file))
     ((picture-type) (make-picture "" #f))
     ((unbounded-string) (make-unbounded ""))
     ((tag-type) (make-tag #f ""))
@@ -4621,10 +4809,22 @@
 (define (eval-procedure-call proc args env)
   (cond
     ((builtin? proc)
-     (if (string=? (builtin-name proc) "ada.strings.fixed.find_token")
-         (execute-find-token args env)
-         (apply (builtin-function proc) (list (eval-args-values args env)))))
+     (cond
+       ((string=? (builtin-name proc) "ada.strings.fixed.find_token")
+        (execute-find-token args env))
+       ((string=? (builtin-name proc) "ada.text_io.get_line")
+        (execute-get-line args env))
+       (else
+        (apply (builtin-function proc) (list (eval-args-values args env))))))
     ((overload-set? proc)
+     (if (let loop ((ps (overload-set-procs proc)))
+           (cond ((null? ps) #t)
+                 ((builtin? (car ps)) (loop (cdr ps)))
+                 (else #f)))
+         (let loop ((ps (overload-set-procs proc)))
+           (if (builtin? (car ps))
+               (eval-procedure-call (car ps) args env)
+               (loop (cdr ps))))
      (let* ((first-proc
              (let loop ((ps (overload-set-procs proc)))
                (cond ((null? ps) #f)
@@ -4648,7 +4848,7 @@
                           ((procedure-value? (car ps))
                            (loop (cdr ps) (cons (car ps) acc)))
                           (else (loop (cdr ps) acc))))))))
-       (eval-procedure-call (select-overload combined args env) args env)))
+       (eval-procedure-call (select-overload combined args env) args env))))
     ((procedure-value? proc)
      (let* ((name (procedure-name proc))
             (all (if (and (pair? args)
@@ -6168,6 +6368,8 @@
     ((access-value? value) (access-value-type value))
         ((array-value? value) (array-value-type value))
         ((record-value? value) (record-value-type value))
+        ((text-file? value)
+         (list 'file-type 'ada.text_io.file_type))
         ((picture-value? value)
          (list 'picture-type 'ada.text_io.editing.picture))
         ((unbounded-value? value) (make-unbounded-type 'unbounded_string))
@@ -6658,8 +6860,13 @@
    'put
    (builtin "decimal_output.put"
             (lambda (args)
-              (let* ((target (and (pair? args) (string? (car args)) (car args)))
-                     (rest (if target (cdr args) args))
+              (let* ((file (and (pair? args) (text-file? (car args))
+                                (car args)))
+                     (target (and (pair? args) (string? (car args))
+                                  (car args)))
+                     (rest (cond (file (cdr args))
+                                 (target (cdr args))
+                                 (else args)))
                      (item (car rest))
                      (pic (cadr rest))
                      (currency (if (>= (length rest) 3)
@@ -6671,27 +6878,30 @@
                      (radix-mark (if (>= (length rest) 6)
                                      (cadr (cddddr rest)) default-radix))
                      (result (decimal-image-render item pic currency fill
-                                                  separator radix-mark)))
-                (if target
-                    (begin
-                      (if (> (string-length result) (string-length target))
-                          (raise (list 'ada-exception *layout-error*
-                                       "edited output does not fit")))
-                      (let ((start (- (string-length target)
-                                      (string-length result))))
-                        (let loop ((i 0))
-                          (when (< i (string-length target))
-                            (string-set! target i #\space)
-                            (loop (+ i 1))))
-                        (let loop ((i 0))
-                          (when (< i (string-length result))
-                            (string-set! target (+ start i)
-                                         (string-ref result i))
-                            (loop (+ i 1)))))
-                      #f)
-                    (begin
-                      (display result)
-                      #f)))))
+                                                   separator radix-mark)))
+                (cond
+                  (file
+                   (text-file-put! file result)
+                   #f)
+                  (target
+                   (if (> (string-length result) (string-length target))
+                       (raise (list 'ada-exception *layout-error*
+                                    "edited output does not fit")))
+                   (let ((start (- (string-length target)
+                                   (string-length result))))
+                     (let loop ((i 0))
+                       (when (< i (string-length target))
+                         (string-set! target i #\space)
+                         (loop (+ i 1))))
+                     (let loop ((i 0))
+                       (when (< i (string-length result))
+                         (string-set! target (+ start i)
+                                      (string-ref result i))
+                         (loop (+ i 1)))))
+                   #f)
+                  (else
+                   (display result)
+                   #f)))))
    (list frame))
   frame)
 
@@ -7894,7 +8104,8 @@
     (cond
       ((not source-frame)
        (if (not (or (string-prefix? "ada." (symbol->string package-name))
-                    (eq? package-name 'system)))
+                    (eq? package-name 'system)
+                    (eq? package-name 'ada)))
            (ada-internal-error
             (string-append "use of unknown package "
                            (symbol->string package-name)))))
@@ -7959,6 +8170,7 @@
   (set! *record-specialized-from* '())
   (set! *tag-registry* '())
   (set! *string-lower-bounds* '())
+  (set! *text-files* '())
   (let ((env (make-global-environment))
         (specs '())
         (bodies '())

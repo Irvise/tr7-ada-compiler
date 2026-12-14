@@ -95,6 +95,9 @@ silently doing something different.
   `Translate`, `Replace_Slice`, operator `"*"` string construction,
   `Direction`, `Trim_End`, membership and padding support, plus lower-bound
   tracking for string slices.
+- Basic file-backed `Ada.Text_IO`: `File_Type`, `Create`, `Open`, `Close`,
+  `Delete`, `Is_Open`, `Put`, `New_Line`, `Get_Line`, and `Skip_Line` using an
+  in-memory file model.
 - `Ada.Text_IO.Editing` picture validation and conversion: `Picture`,
   `Valid`, `To_Picture`, `Pic_String`, `Blank_When_Zero`, `Picture_Error`
   and `Max_Picture_Length`. Generic `Decimal_Output` instances provide

@@ -71,4 +71,10 @@ package body Report is
    begin
       return X = Y;
    end Equal;
+
+   function Legal_File_Name (N : Integer) return String is
+      pragma Unreferenced (N);
+   begin
+      return "tr7_ada_test.tmp";
+   end Legal_File_Name;
 end Report;
