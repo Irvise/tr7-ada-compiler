@@ -21,6 +21,9 @@
           (scheme inexact)
           (srfi 69)
           (tr7-ada util)
+          (tr7-ada state)
+          (tr7-ada values)
+          (tr7-ada env)
           (tr7-ada parser))
   (begin
 
@@ -28,17 +31,10 @@
 ;;; Small helpers
 ;; ---------------------------------------------------------------------------
 
-(define *return-type* #f)
-(define *trace?* #f)
-(define *call-stack* '())
 
 (define (set-trace! value) (set! *trace?* value))
 (define (call-stack) *call-stack*)
 
-(define *current-exception* #f)
-(define *current-stmt* #f)
-(define *predefined-exceptions* '())
-(define *argument-error* #f)
 
 (define (predefined-exception name)
   (let ((entry (assq name *predefined-exceptions*)))
@@ -101,270 +97,6 @@
     (if (< i 0) acc (loop (- i 1) (cons i acc)))))
 
 ;; ---------------------------------------------------------------------------
-;;; Locations
-;; ---------------------------------------------------------------------------
-
-(define (make-location type mutable? getter setter)
-  (vector 'loc type mutable? getter setter))
-
-(define (location? x) (and (vector? x) (eq? (vector-ref x 0) 'loc)))
-(define (location-type l) (vector-ref l 1))
-(define (location-mutable? l) (vector-ref l 2))
-(define (location-get l) ((vector-ref l 3)))
-(define (location-set! l value)
-  (if (not (location-mutable? l))
-      (ada-internal-error "attempt to modify a constant")
-      ((vector-ref l 4) value)))
-
-(define (make-cell type mutable? value)
-  (let ((box (vector value)))
-    (make-location type mutable?
-                   (lambda () (vector-ref box 0))
-                   (lambda (v) (vector-set! box 0 v)))))
-
-;; ---------------------------------------------------------------------------
-;;; Environments
-;; ---------------------------------------------------------------------------
-
-;; A frame is #(objects types procedures), each an alist name -> binding.
-(define (make-frame) (vector '() '() '() '()))
-(define (frame-slot frame index) (vector-ref frame index))
-(define (frame-set-slot! frame index value) (vector-set! frame index value))
-(define *private-scope* #f)
-(define *hidden-procedures* '())
-
-(define (hide-procedure! proc)
-  (unless (memq proc *hidden-procedures*)
-    (set! *hidden-procedures* (cons proc *hidden-procedures*))))
-
-(define (procedure-hidden? proc)
-  (and (memq proc *hidden-procedures*) #t))
-
-(define (mark-hidden! frame namespace name)
-  (let* ((hidden (vector-ref frame 3))
-         (entry (assq namespace hidden)))
-    (if entry
-        (unless (memq name (cdr entry))
-          (set-cdr! entry (cons name (cdr entry))))
-        (vector-set! frame 3
-                     (cons (cons namespace (list name)) hidden)))))
-
-(define (hidden-name? frame namespace name)
-  (let ((entry (assq namespace (vector-ref frame 3))))
-    (and entry (memq name (cdr entry)) #t)))
-
-(define *main-program-name* #f)
-
-(define (program-qualified-suffix name)
-  (and (symbol? name) *main-program-name*
-       (let* ((prefix (string-append
-                       (symbol->string *main-program-name*) "."))
-              (text (symbol->string name)))
-         (and (string-prefix? prefix text)
-              (> (string-length text) (string-length prefix))
-              (string->symbol
-               (substring text (string-length prefix)
-                          (string-length text)))))))
-
-(define (symbol-last-suffix name)
-  (and (symbol? name)
-       (let* ((text (symbol->string name))
-              (last (let loop ((i (- (string-length text) 1)))
-                      (and (>= i 0)
-                           (if (char=? (string-ref text i) #\.) i
-                               (loop (- i 1)))))))
-         (and last
-              (< (+ last 1) (string-length text))
-              (string->symbol
-               (substring text (+ last 1) (string-length text)))))))
-
-(define (inherited-child-name name)
-  (and (symbol? name)
-       (let* ((text (symbol->string name))
-              (last (let loop ((i (- (string-length text) 1)))
-                      (and (>= i 0)
-                           (if (char=? (string-ref text i) #\.) i
-                               (loop (- i 1))))))
-              (prev (and last
-                         (let loop ((i (- last 1)))
-                           (and (>= i 0)
-                                (if (char=? (string-ref text i) #\.) i
-                                    (loop (- i 1))))))))
-         (and prev
-              (string->symbol
-               (string-append (substring text 0 prev)
-                              "." (substring text (+ last 1)
-                                             (string-length text))))))))
-
-(define (expand-package-alias name)
-  (and (symbol? name)
-       (let* ((text (symbol->string name))
-              (dot (let loop ((i 0))
-                     (cond ((>= i (string-length text)) #f)
-                           ((char=? (string-ref text i) #\.) i)
-                           (else (loop (+ i 1)))))))
-         (and dot
-              (let* ((prefix (string->symbol (substring text 0 dot)))
-                     (entry (assq prefix *package-aliases*)))
-                (and entry
-                     (string->symbol
-                      (string-append
-                       (symbol->string (cdr entry))
-                       (substring text dot (string-length text))))))))))
-
-(define (lookup-binding name env namespace)
-  (let loop ((frames env))
-    (if (null? frames)
-        (let ((expanded (expand-package-alias name)))
-          (if expanded
-              (lookup-binding expanded env namespace)
-              (let ((short (or (program-qualified-suffix name)
-                               (inherited-child-name name))))
-                (and short (lookup-binding short env namespace)))))
-        (let ((entry (assq name (frame-slot (car frames) namespace))))
-          (if entry
-              (cdr entry)
-              (loop (cdr frames)))))))
-
-(define (lookup-object name env) (lookup-binding name env 0))
-(define (lookup-type name env) (lookup-binding name env 1))
-(define (lookup-proc-local name env)
-  (lookup-binding name env 2))
-(define (qualified-symbol? name)
-  (and (symbol? name)
-       (let ((text (symbol->string name)))
-         (let loop ((i 0))
-           (and (< i (string-length text))
-                (or (char=? (string-ref text i) #\.)
-                    (loop (+ i 1))))))))
-
-(define (lookup-proc name env)
-  (let loop ((frames env) (acc '()))
-    (if (null? frames)
-        (cond ((null? acc)
-               (let ((expanded (expand-package-alias name)))
-                 (or (and expanded (lookup-proc expanded env))
-                     (let ((short (or (program-qualified-suffix name)
-                                      (inherited-child-name name))))
-                       (and short (lookup-proc short env))))))
-              ((null? (cdr acc)) (car acc))
-              (else (make-overload-set (reverse acc))))
-        (let ((entry (assq name (frame-slot (car frames) 2))))
-          (if entry
-              (let ((value (cdr entry)))
-                (if (qualified-symbol? name)
-                    value
-                    (loop (cdr frames)
-                          (let ((new (if (overload-set? value)
-                                         (overload-set-procs value)
-                                         (list value))))
-                            (let add ((xs new) (acc acc))
-                              (cond ((null? xs) acc)
-                                    ((let loop ((ys acc))
-                                       (cond ((null? ys) #f)
-                                             ((same-procedure-binding?
-                                               (car xs) (car ys)) #t)
-                                             (else (loop (cdr ys)))))
-                                     (add (cdr xs) acc))
-                                    (else
-                                     (add (cdr xs)
-                                          (append acc (list (car xs)))))))))))
-              (loop (cdr frames) acc))))))
-
-(define (make-overload-set procs) (vector 'overload procs))
-(define (overload-set? v)
-  (and (vector? v) (eq? (vector-ref v 0) 'overload)))
-(define (overload-set-procs v) (vector-ref v 1))
-
-(define (procedure-profile-matches? proc params ret)
-  (and (= (length (procedure-params proc)) (length params))
-       (let loop ((old (procedure-params proc)) (new params))
-         (cond ((null? old) #t)
-               ((eq? (type-name (caddr (car old)))
-                     (type-name (caddr (car new))))
-                (loop (cdr old) (cdr new)))
-               (else #f)))
-       (let ((old-ret (procedure-return proc)))
-         (or (and (not old-ret) (not ret))
-             (and old-ret ret
-                  (eq? (type-name old-ret) (type-name ret)))))))
-
-(define (procedure-same-profile? a b)
-  (and (procedure-value? a) (procedure-value? b)
-       (= (length (procedure-params a)) (length (procedure-params b)))
-       (let ((ra (procedure-return a)) (rb (procedure-return b)))
-         (or (and (not ra) (not rb))
-             (and ra rb (eq? (type-name ra) (type-name rb)))))
-       (let loop ((pa (procedure-params a)) (pb (procedure-params b)))
-         (cond ((null? pa) #t)
-               ((and (eq? (type-name (caddr (car pa)))
-                          (type-name (caddr (car pb))))
-                     (eq? (cadr (car pa)) (cadr (car pb))))
-                (loop (cdr pa) (cdr pb)))
-               (else #f)))))
-
-(define (define-in-frame! frame namespace name value)
-  (let* ((slot (frame-slot frame namespace))
-         (entry (assq name slot))
-         (private-proc (and *private-scope* (= namespace 2))))
-    (when (and *private-scope* (not entry))
-      (mark-hidden! frame namespace name))
-    (when private-proc
-      (for-each hide-procedure!
-                (if (overload-set? value)
-                    (overload-set-procs value)
-                    (list value))))
-    (if (and entry
-             (or (procedure-value? (cdr entry)) (overload-set? (cdr entry)))
-             (or (procedure-value? value) (overload-set? value)))
-        (let* ((existing (cdr entry))
-               (new-procs (if (overload-set? value)
-                              (overload-set-procs value)
-                              (list value)))
-               (old-procs (if (overload-set? existing)
-                              (overload-set-procs existing)
-                              (list existing)))
-               (procs (append
-                       (let loop ((ps old-procs) (acc '()))
-                         (cond
-                           ((null? ps) (reverse acc))
-                           ((and (not (and private-proc entry))
-                                 (procedure-value? (car ps))
-                                 (procedure-value? (car new-procs))
-                                 (procedure-same-profile? (car ps)
-                                                          (car new-procs)))
-                            (loop (cdr ps) acc))
-                           (else (loop (cdr ps) (cons (car ps) acc)))))
-                       new-procs))
-               (combined (make-overload-set procs)))
-          (frame-set-slot! frame namespace
-                           (cons (cons name combined) slot))
-          combined)
-        (begin
-          (frame-set-slot! frame namespace
-                           (cons (cons name value)
-                                 (let loop ((s slot) (acc '()))
-                                   (cond ((null? s) (reverse acc))
-                                         ((eq? (caar s) name) (loop (cdr s) acc))
-                                         (else (loop (cdr s) (cons (car s) acc)))))))
-          value))))
-
-(define (define-object! name location env)
-  (define-in-frame! (car env) 0 name location))
-(define (define-type! name descriptor env)
-  (define-in-frame! (car env) 1 name descriptor))
-(define (define-proc! name closure env)
-  (when (and (memq name '(= /= < <= > >= + - * / ** & and or xor not
-                         abs mod rem))
-             (or (procedure-value? closure) (overload-set? closure)))
-    (set! *user-operator-defined?* #t))
-  (define-in-frame! (car env) 2 name closure))
-
-(define (global-lookup-object name env) (lookup-object name env))
-(define (global-lookup-proc name env) (lookup-proc name env))
-(define (global-lookup-type name env) (lookup-type name env))
-
-;; ---------------------------------------------------------------------------
 ;;; Type descriptors
 ;; ---------------------------------------------------------------------------
 
@@ -374,8 +106,6 @@
 ;; record:  (record name ((field type) ...))
 ;; string:  (string name low high)
 
-(define (type-tag t) (car t))
-(define (type-name t) (cadr t))
 (define (scalar-type? t) (and (pair? t) (eq? (car t) 'scalar)))
 (define (enum-type? t) (and (pair? t) (eq? (car t) 'enum)))
 (define (array-type? t) (and (pair? t) (eq? (car t) 'array)))
@@ -435,12 +165,6 @@
 (define (task-value-set-resume! v k) (vector-set! v 2 k))
 (define (task-value-set-done! v flag) (vector-set! v 3 flag))
 (define (task-value-set-frame! v frame) (vector-set! v 4 frame))
-(define *task-bodies* '())
-(define *activated-tasks* '())
-(define *controlled-objects* '())
-(define *current-task-entry* #f)
-(define *suspended-tasks* '())
-(define *protected-bodies* '())
 
 (define (make-protected-type name discriminants ops components env
                             bindings template)
@@ -469,7 +193,6 @@
 (define random-modulus 2147483647)
 (define random-seed-limit 2147483646)
 (define random-max-image-width 128)
-(define *random-reset-count* 0)
 
 (define (make-random-generator type state)
   (vector 'random-generator type state))
@@ -786,7 +509,6 @@
         (ada-internal-error
          "Discrete_Random needs a discrete type actual"))))
 
-(define *complex-type-registry* '())
 
 (define (register-complex-record-type! complex-type real-type imaginary-type)
   (set! *complex-type-registry*
@@ -1289,8 +1011,6 @@
     (cond ((null? rest) (reverse acc))
           ((eq? (car rest) item) (loop (cdr rest) acc))
           (else (loop (cdr rest) (cons (car rest) acc))))))
-(define *current-task* #f)
-(define *task-return* #f)
 
 (define (make-class-wide-type name base) (list 'class-wide name base))
 (define (class-wide-type? t) (and (pair? t) (eq? (car t) 'class-wide)))
@@ -1887,68 +1607,6 @@
 ;; ---------------------------------------------------------------------------
 ;;; Built-in packages
 ;; ---------------------------------------------------------------------------
-
-(define (builtin-dispatch-kind name data)
-  (cond
-    ((and (pair? data) (eq? (car data) 'math)) 'math)
-    ((and (pair? data) (eq? (car data) 'complex)) 'complex)
-    ((and (pair? data) (eq? (car data) 'complex-math)) 'complex-math)
-    ((and (pair? data) (eq? (car data) 'random)
-          (string-suffix? ".uniform" name))
-     'random-uniform)
-    ((member name '("ada.integer_text_io.get" "integer_io.get"
-                    "ada.float_text_io.get" "float_io.get"
-                    "fixed_io.get" "decimal_io.get"))
-     'get)
-    ((member name '("integer_io.put" "float_io.put"
-                    "fixed_io.put" "decimal_io.put"
-                    "enumeration_io.put"))
-     'put)
-    ((string=? name "ada.strings.fixed.find_token") 'find-token)
-    ((string=? name "bounded.find_token") 'bounded-find-token)
-    ((string=? name "ada.strings.unbounded.find_token")
-     'unbounded-find-token)
-    ((string=? name "ada.text_io.get_line") 'get-line)
-    (else 'generic)))
-
-(define (builtin name fn . data)
-  (let ((payload (if (null? data) #f (car data))))
-    (vector 'builtin name fn
-            (builtin-dispatch-kind name payload)
-            payload)))
-(define (builtin? v) (and (vector? v) (eq? (vector-ref v 0) 'builtin)))
-(define (builtin-name v) (vector-ref v 1))
-(define (builtin-function v) (vector-ref v 2))
-(define (builtin-kind v) (vector-ref v 3))
-(define (builtin-data v)
-  (if (>= (vector-length v) 5) (vector-ref v 4) #f))
-(define (same-builtin-data? a b)
-  (let ((da (builtin-data a))
-        (db (builtin-data b)))
-    (cond
-      ((and (not da) (not db)) #t)
-      ((and da db (eq? (car da) 'io))
-       (and (eq? (car db) 'io)
-            (eq? (cadr da) (cadr db))
-            (eq? (caddr da) (caddr db))
-            (eq? (list-ref da 3) (list-ref db 3))))
-      (else #f))))
-
-(define *builtin-bounded-max* '())
-(define (register-builtin-bounded-max! proc max)
-  (set! *builtin-bounded-max* (cons (cons proc max) *builtin-bounded-max*)))
-(define (builtin-bounded-max proc)
-  (let ((entry (assq proc *builtin-bounded-max*)))
-    (and entry (cdr entry))))
-
-(define (same-procedure-binding? a b)
-  (or (eq? a b)
-      (and (builtin? a) (builtin? b)
-           (string=? (builtin-name a) (builtin-name b))
-           (equal? (builtin-bounded-max a) (builtin-bounded-max b))
-           (same-builtin-data? a b))
-      (and (overload-set? a) (overload-set? b)
-           (equal? (overload-set-procs a) (overload-set-procs b)))))
 
 (define (display-value value)
   (cond
@@ -2935,12 +2593,6 @@
 ;;; Type resolution
 ;; ---------------------------------------------------------------------------
 
-(define *anonymous-type-counter* 0)
-(define *derived-type-parents* '())
-(define *generic-formal-type-names* '())
-(define *tagged-type-parents* '())
-(define *type-interfaces* '())
-(define *interface-types* '())
 
 (define (register-type-interfaces! name interfaces)
   (set! *type-interfaces*
@@ -2954,36 +2606,9 @@
   (let ((interfaces (interfaces-of (type-name type))))
     (or (record-descendant-of? type base-name)
         (and interfaces (memq base-name interfaces)))))
-(define *constrained-record-types* '())
-(define *type-default-values* '())
-(define *modular-types* '())
-(define *type-qualified-names* '())
-(define *record-type-envs* '())
-(define *record-specialized-from* '())
-(define *tag-registry* '())
-(define *ada-tag-error* #f)
-(define *string-lower-bounds* (make-hash-table eq? hash-by-identity))
-(define *string-upper-bounds* (make-hash-table eq? hash-by-identity))
-(define *translation-error* #f)
-(define *picture-error* #f)
-(define *layout-error* #f)
-(define *data-error* #f)
-(define *strings-length-error* #f)
-(define *strings-index-error* #f)
-(define *strings-pattern-error* #f)
-(define *encoding-error* #f)
 
 (define (raise-encoding-error! message)
   (raise (list 'ada-exception *encoding-error* message)))
-(define *text-files* '())
-(define *current-output-file* #f)
-(define *current-error-file* #f)
-(define *current-input-file* #f)
-(define *standard-input-buffer* "")
-(define *standard-input-offset* 0)
-(define *standard-input-pending-newline* #f)
-(define *statement-call* #f)
-(define *user-operator-defined?* #f)
 
 (define (make-text-file) (vector 'text-file #f 0 #f 0 "" 'file "" 0 0 0 1 1 1))
 (define (text-file? v)
@@ -5269,7 +4894,6 @@
           (and (or (not (vector-ref a i)) (vector-ref b i))
                (loop (+ i 1)))))))
 
-(define *identity-mapping-templates* '())
 
 (define (identity-mapping-template size)
   (let ((entry (assq size *identity-mapping-templates*)))
@@ -6995,8 +6619,6 @@
 
 (define (raise-tag-error! message)
   (raise (list 'ada-exception *ada-tag-error* message)))
-(define *type-default-component-values* '())
-(define *component-default-override* #f)
 
 (define (mark-tagged-type! name parent-name)
   (set! *tagged-type-parents* (cons (cons name parent-name) *tagged-type-parents*)))
@@ -8370,7 +7992,6 @@
                                     (symbol->string name)
                                     " in " (display-to-string *current-stmt*))))))))))
 
-(define *dotted-name-cache* (make-hash-table eq? hash-by-identity))
 
 (define (dotted-name expr)
   (cond
@@ -10825,56 +10446,6 @@
 ;; ---------------------------------------------------------------------------
 ;;; Subprograms and calls
 ;; ---------------------------------------------------------------------------
-
-(define (procedure-value? v)
-  (and (vector? v) (eq? (vector-ref v 0) 'proc)))
-(define (procedure-name v) (vector-ref v 1))
-(define (procedure-params v) (vector-ref v 2))
-(define (procedure-return v) (vector-ref v 3))
-(define (procedure-decls v) (vector-ref v 4))
-(define (procedure-body v) (vector-ref v 5))
-(define (procedure-env v) (vector-ref v 6))
-(define (procedure-forward? v)
-  (and (procedure-value? v)
-       (null? (procedure-decls v))
-       (null? (procedure-body v))))
-(define *derived-procedures* '())
-(define *primitive-procedures* '())
-
-(define (mark-primitive! proc type-name)
-  (unless (assq proc *primitive-procedures*)
-    (set! *primitive-procedures*
-          (cons (cons proc type-name) *primitive-procedures*))))
-
-(define (procedure-primitive? proc)
-  (and (assq proc *primitive-procedures*) #t))
-
-(define (register-derived-procedure! original derived)
-  (let ((entry (assq original *derived-procedures*)))
-    (if entry
-        (set-cdr! entry (cons derived (cdr entry)))
-        (set! *derived-procedures*
-              (cons (cons original (list derived)) *derived-procedures*)))))
-
-(define (propagate-completion! original decls body)
-  (let ((entry (assq original *derived-procedures*)))
-    (when entry
-      (for-each (lambda (derived)
-                  (when (procedure-forward? derived)
-                    (vector-set! derived 4 decls)
-                    (vector-set! derived 5 body)))
-                (cdr entry)))))
-
-(define (procedure-complete! v params ret decls body)
-  (vector-set! v 2 params)
-  (vector-set! v 3 ret)
-  (vector-set! v 4 decls)
-  (vector-set! v 5 body)
-  (propagate-completion! v decls body)
-  v)
-
-(define (make-procedure name params ret decls body env)
-  (vector 'proc name params ret decls body env))
 
 (define (type-name-matches? type name)
   (and (pair? type) (eq? (type-name type) name)))
@@ -13499,9 +13070,6 @@
 ;;; Multi-unit programs and packages
 ;; ---------------------------------------------------------------------------
 
-(define *package-frames* '())
-(define *package-aliases* '())
-(define *separate-units* '())
 
 (define (find-separate-unit name)
   (let ((entry (assq name *separate-units*)))
@@ -13516,7 +13084,6 @@
 (define (separate-unit-name body)
   (let ((decl (separate-unit-decl body)))
     (and (pair? decl) (cadr decl))))
-(define *generic-package-templates* '())
 
 (define (find-generic-package-template name)
   (let ((entry (assq name *generic-package-templates*)))

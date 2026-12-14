@@ -1,0 +1,183 @@
+;;; Shared locations, type names, procedure/builtin descriptors and overload sets.
+(define-library (tr7-ada values)
+  (export
+    make-location
+    location?
+    location-type
+    location-mutable?
+    location-get
+    location-set!
+    make-cell
+    type-tag
+    type-name
+    make-overload-set
+    overload-set?
+    overload-set-procs
+    procedure-value?
+    procedure-name
+    procedure-params
+    procedure-return
+    procedure-decls
+    procedure-body
+    procedure-env
+    procedure-forward?
+    mark-primitive!
+    procedure-primitive?
+    register-derived-procedure!
+    propagate-completion!
+    procedure-complete!
+    make-procedure
+    builtin-dispatch-kind
+    builtin
+    builtin?
+    builtin-name
+    builtin-function
+    builtin-kind
+    builtin-data
+    same-builtin-data?
+    register-builtin-bounded-max!
+    builtin-bounded-max
+    same-procedure-binding?)
+  (import (scheme base)
+          (scheme char)
+          (tr7-ada util)
+          (tr7-ada state))
+  (begin
+
+(define (make-location type mutable? getter setter)
+  (vector 'loc type mutable? getter setter))
+
+(define (location? x) (and (vector? x) (eq? (vector-ref x 0) 'loc)))
+(define (location-type l) (vector-ref l 1))
+(define (location-mutable? l) (vector-ref l 2))
+(define (location-get l) ((vector-ref l 3)))
+(define (location-set! l value)
+  (if (not (location-mutable? l))
+      (ada-internal-error "attempt to modify a constant")
+      ((vector-ref l 4) value)))
+
+(define (make-cell type mutable? value)
+  (let ((box (vector value)))
+    (make-location type mutable?
+                   (lambda () (vector-ref box 0))
+                   (lambda (v) (vector-set! box 0 v)))))
+
+(define (type-tag t) (car t))
+(define (type-name t) (cadr t))
+
+(define (make-overload-set procs) (vector 'overload procs))
+(define (overload-set? v)
+  (and (vector? v) (eq? (vector-ref v 0) 'overload)))
+(define (overload-set-procs v) (vector-ref v 1))
+
+
+(define (procedure-value? v)
+  (and (vector? v) (eq? (vector-ref v 0) 'proc)))
+(define (procedure-name v) (vector-ref v 1))
+(define (procedure-params v) (vector-ref v 2))
+(define (procedure-return v) (vector-ref v 3))
+(define (procedure-decls v) (vector-ref v 4))
+(define (procedure-body v) (vector-ref v 5))
+(define (procedure-env v) (vector-ref v 6))
+(define (procedure-forward? v)
+  (and (procedure-value? v)
+       (null? (procedure-decls v))
+       (null? (procedure-body v))))
+
+(define (mark-primitive! proc type-name)
+  (unless (assq proc *primitive-procedures*)
+    (set! *primitive-procedures*
+          (cons (cons proc type-name) *primitive-procedures*))))
+
+(define (procedure-primitive? proc)
+  (and (assq proc *primitive-procedures*) #t))
+
+(define (register-derived-procedure! original derived)
+  (let ((entry (assq original *derived-procedures*)))
+    (if entry
+        (set-cdr! entry (cons derived (cdr entry)))
+        (set! *derived-procedures*
+              (cons (cons original (list derived)) *derived-procedures*)))))
+
+(define (propagate-completion! original decls body)
+  (let ((entry (assq original *derived-procedures*)))
+    (when entry
+      (for-each (lambda (derived)
+                  (when (procedure-forward? derived)
+                    (vector-set! derived 4 decls)
+                    (vector-set! derived 5 body)))
+                (cdr entry)))))
+
+(define (procedure-complete! v params ret decls body)
+  (vector-set! v 2 params)
+  (vector-set! v 3 ret)
+  (vector-set! v 4 decls)
+  (vector-set! v 5 body)
+  (propagate-completion! v decls body)
+  v)
+
+(define (make-procedure name params ret decls body env)
+  (vector 'proc name params ret decls body env))
+
+(define (builtin-dispatch-kind name data)
+  (cond
+    ((and (pair? data) (eq? (car data) 'math)) 'math)
+    ((and (pair? data) (eq? (car data) 'complex)) 'complex)
+    ((and (pair? data) (eq? (car data) 'complex-math)) 'complex-math)
+    ((and (pair? data) (eq? (car data) 'random)
+          (string-suffix? ".uniform" name))
+     'random-uniform)
+    ((member name '("ada.integer_text_io.get" "integer_io.get"
+                    "ada.float_text_io.get" "float_io.get"
+                    "fixed_io.get" "decimal_io.get"))
+     'get)
+    ((member name '("integer_io.put" "float_io.put"
+                    "fixed_io.put" "decimal_io.put"
+                    "enumeration_io.put"))
+     'put)
+    ((string=? name "ada.strings.fixed.find_token") 'find-token)
+    ((string=? name "bounded.find_token") 'bounded-find-token)
+    ((string=? name "ada.strings.unbounded.find_token")
+     'unbounded-find-token)
+    ((string=? name "ada.text_io.get_line") 'get-line)
+    (else 'generic)))
+
+(define (builtin name fn . data)
+  (let ((payload (if (null? data) #f (car data))))
+    (vector 'builtin name fn
+            (builtin-dispatch-kind name payload)
+            payload)))
+(define (builtin? v) (and (vector? v) (eq? (vector-ref v 0) 'builtin)))
+(define (builtin-name v) (vector-ref v 1))
+(define (builtin-function v) (vector-ref v 2))
+(define (builtin-kind v) (vector-ref v 3))
+(define (builtin-data v)
+  (if (>= (vector-length v) 5) (vector-ref v 4) #f))
+(define (same-builtin-data? a b)
+  (let ((da (builtin-data a))
+        (db (builtin-data b)))
+    (cond
+      ((and (not da) (not db)) #t)
+      ((and da db (eq? (car da) 'io))
+       (and (eq? (car db) 'io)
+            (eq? (cadr da) (cadr db))
+            (eq? (caddr da) (caddr db))
+            (eq? (list-ref da 3) (list-ref db 3))))
+      (else #f))))
+
+(define (register-builtin-bounded-max! proc max)
+  (set! *builtin-bounded-max* (cons (cons proc max) *builtin-bounded-max*)))
+(define (builtin-bounded-max proc)
+  (let ((entry (assq proc *builtin-bounded-max*)))
+    (and entry (cdr entry))))
+
+(define (same-procedure-binding? a b)
+  (or (eq? a b)
+      (and (builtin? a) (builtin? b)
+           (string=? (builtin-name a) (builtin-name b))
+           (equal? (builtin-bounded-max a) (builtin-bounded-max b))
+           (same-builtin-data? a b))
+      (and (overload-set? a) (overload-set? b)
+           (equal? (overload-set-procs a) (overload-set-procs b)))))
+
+))
