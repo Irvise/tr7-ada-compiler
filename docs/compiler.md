@@ -95,6 +95,10 @@ silently doing something different.
   `Translate`, `Replace_Slice`, operator `"*"` string construction,
   `Direction`, `Trim_End`, membership and padding support, plus lower-bound
   tracking for string slices.
+- `Ada.Strings.Unbounded` strings: `Unbounded_String`, `To_Unbounded_String`,
+  `To_String`, `Length`, `Slice`, `Head`, `Tail`, `Insert`, `Overwrite`,
+  `Replace_Slice`, `Index`, `Index_Non_Blank`, `"*"`, concatenation and
+  relational operators.
 - `Ada.Strings.Maps` character sets and sequences: `Character_Set`,
   `Character_Sequence`, `Character_Mapping`, `To_Set`, `To_Sequence`,
   `To_Mapping`, `Value`, `Is_In`, `Is_Subset`, `Null_Set`, `Identity`, and

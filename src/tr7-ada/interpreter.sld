@@ -875,6 +875,8 @@
                     (type-accepts? designated
                                    (location-get
                                     (access-value-cell value))))))))
+    ((unbounded-string)
+     (unbounded-value? value))
     ((tag-type)
      (tag-value? value))
     ((protected-type)
@@ -917,6 +919,8 @@
 
 (define (copy-value value)
   (cond
+    ((unbounded-value? value)
+     (make-unbounded (string-copy (unbounded-text value))))
     ((string? value) (string-copy value))
     ((array-value? value)
      (let* ((elems (array-value-elems value))
@@ -981,6 +985,8 @@
               (or (>= i (vector-length ea))
                   (and (value-equal? (vector-ref ea i) (vector-ref eb i))
                        (loop (+ i 1))))))))
+    ((and (unbounded-value? a) (unbounded-value? b))
+     (string=? (unbounded-text a) (unbounded-text b)))
     ((and (tag-value? a) (tag-value? b))
      (string-ci=? (tag-value-name a) (tag-value-name b)))
     ((and (record-value? a) (record-value? b))
@@ -1310,6 +1316,7 @@
     (install-calendar-package! env)
     (install-tags-package! env)
     (install-strings-package! env)
+    (install-unbounded-package! env)
     (let ((address-type (make-scalar-type 'address 'integer 0 2305843009213693951)))
       (define-type! 'address address-type env)
       (define-type! 'system.address address-type env)
@@ -1572,6 +1579,181 @@
                                  (char->integer (string-ref result i))))
         (loop (+ i 1))))
     result))
+
+(define (make-unbounded-type name) (list 'unbounded-string name))
+(define (unbounded-type? t)
+  (and (pair? t) (eq? (car t) 'unbounded-string)))
+(define (make-unbounded text) (vector 'unbounded text))
+(define (unbounded-value? v)
+  (and (vector? v) (eq? (vector-ref v 0) 'unbounded)))
+(define (unbounded-text v) (vector-ref v 1))
+
+(define (install-unbounded-package! env)
+  (let* ((frame (make-frame))
+         (type (make-unbounded-type 'unbounded_string)))
+    (define-type! 'unbounded_string type (list frame))
+    (define-proc!
+     'to_unbounded_string
+     (builtin "ada.strings.unbounded.to_unbounded_string"
+              (lambda (args)
+                (let ((value (car args)))
+                  (make-unbounded
+                   (if (unbounded-value? value)
+                       (unbounded-text value)
+                       value)))))
+     (list frame))
+    (define-proc!
+     'to_string
+     (builtin "ada.strings.unbounded.to_string"
+              (lambda (args) (unbounded-text (car args))))
+     (list frame))
+    (define-proc!
+     'length
+     (builtin "ada.strings.unbounded.length"
+              (lambda (args) (string-length (unbounded-text (car args)))))
+     (list frame))
+    (define-proc!
+     'slice
+     (builtin "ada.strings.unbounded.slice"
+              (lambda (args)
+                (let* ((text (unbounded-text (car args)))
+                       (low (cadr args))
+                       (high (caddr args)))
+                  (substring text (- low 1) high))))
+     (list frame))
+    (define-proc!
+     'index
+     (builtin "ada.strings.unbounded.index"
+              (lambda (args)
+                (let ((text (unbounded-text (car args)))
+                      (pattern (cadr args)))
+                  (cond
+                    ((character-set-value? pattern)
+                     (let ((membership
+                            (if (and (>= (length args) 3)
+                                     (enum-value? (caddr args))
+                                     (= (enum-value-index (caddr args)) 1))
+                                'outside 'inside))
+                           (direction
+                            (if (>= (length args) 4)
+                                (strings-direction-index (cadddr args))
+                                0)))
+                       (string-index-set text pattern membership
+                                         (= direction 1))))
+                    (else
+                     (let* ((pattern (if (unbounded-value? pattern)
+                                         (unbounded-text pattern)
+                                         pattern))
+                            (direction
+                             (if (and (>= (length args) 3)
+                                      (enum-value? (caddr args)))
+                                 (strings-direction-index (caddr args))
+                                 0))
+                            (found
+                             (if (= direction 0)
+                                 (string-find text pattern 0)
+                                 (let loop ((i (- (string-length text)
+                                                  (string-length pattern))))
+                                   (cond ((< i 0) #f)
+                                         ((string=? (substring text i
+                                                               (+ i (string-length pattern)))
+                                                    pattern)
+                                          i)
+                                         (else (loop (- i 1))))))))
+                       (if found (+ found 1) 0)))))))
+     (list frame))
+    (define-proc!
+     'index_non_blank
+     (builtin "ada.strings.unbounded.index_non_blank"
+              (lambda (args)
+                (let* ((text (unbounded-text (car args)))
+                       (direction (if (>= (length args) 2)
+                                      (strings-direction-index (cadr args))
+                                      0)))
+                  (if (= direction 0)
+                      (string-index-non-blank text)
+                      (let loop ((i (- (string-length text) 1)))
+                        (cond ((< i 0) 0)
+                              ((char=? (string-ref text i) #\space)
+                               (loop (- i 1)))
+                              (else (+ i 1))))))))
+     (list frame))
+    (define-proc!
+     'tail
+     (builtin "ada.strings.unbounded.tail"
+              (lambda (args)
+                (let ((pad (if (>= (length args) 3) (caddr args) #\space)))
+                  (make-unbounded
+                   (string-tail (unbounded-text (car args)) (cadr args))
+                   ))))
+     (list frame))
+    (define-proc!
+     'head
+     (builtin "ada.strings.unbounded.head"
+              (lambda (args)
+                (make-unbounded
+                 (string-head (unbounded-text (car args)) (cadr args)))))
+     (list frame))
+    (define-proc!
+     'insert
+     (builtin "ada.strings.unbounded.insert"
+              (lambda (args)
+                (let* ((text (unbounded-text (car args)))
+                       (before (cadr args))
+                       (item-value (caddr args))
+                       (item (if (unbounded-value? item-value)
+                                 (unbounded-text item-value)
+                                 item-value)))
+                  (make-unbounded
+                   (string-append (substring text 0 (- before 1))
+                                  item
+                                  (substring text (- before 1)
+                                             (string-length text)))))))
+     (list frame))
+    (define-proc!
+     'overwrite
+     (builtin "ada.strings.unbounded.overwrite"
+              (lambda (args)
+                (let* ((text (unbounded-text (car args)))
+                       (position (cadr args))
+                       (item-value (caddr args))
+                       (item (if (unbounded-value? item-value)
+                                 (unbounded-text item-value)
+                                 item-value))
+                       (start (- position 1))
+                       (prefix (substring text 0 (min start (string-length text))))
+                       (suffix-start (min (+ start (string-length item))
+                                          (string-length text))))
+                  (make-unbounded
+                   (string-append prefix item (substring text suffix-start
+                                                         (string-length text)))))))
+     (list frame))
+    (define-proc!
+     'replace_slice
+     (builtin "ada.strings.unbounded.replace_slice"
+              (lambda (args)
+                (let* ((text (unbounded-text (car args)))
+                       (low (cadr args))
+                       (high (caddr args))
+                       (by-value (cadddr args))
+                       (by (if (unbounded-value? by-value)
+                               (unbounded-text by-value)
+                               by-value))
+                       (start (- low 1))
+                       (end (min high (string-length text))))
+                  (make-unbounded
+                   (string-append (substring text 0 start)
+                                  by
+                                  (substring text end (string-length text)))))))
+     (list frame))
+    (define-proc!
+     '*
+     (builtin "ada.strings.unbounded.*"
+              (lambda (args)
+                (make-unbounded (make-string (car args) (cadr args)))))
+     (list frame))
+    (register-package-frame! 'ada.strings.unbounded frame)
+    (mirror-package! 'ada.strings.unbounded frame env)))
 
 (define (install-strings-package! env)
   (let* ((strings-frame (make-frame))
@@ -2307,6 +2489,7 @@
                value))
          (make-enum-value type (enum-low type))))
     ((access) (null-access))
+    ((unbounded-string) (make-unbounded ""))
     ((tag-type) (make-tag #f ""))
     ((protected-type) (make-protected-object type))
     ((task-type) (make-task-value type))
@@ -5152,7 +5335,16 @@
     (make-array-value result-type 1 total result)))
 
 (define (concat-values a b)
-  (cond ((and (string? a) (string? b)) (string-append a b))
+  (cond
+    ((or (unbounded-value? a) (unbounded-value? b))
+     (let ((pa (cond ((unbounded-value? a) (unbounded-text a))
+                     ((string? a) a) ((char? a) (string a))
+                     (else (ada-internal-error "invalid & operand"))))
+           (pb (cond ((unbounded-value? b) (unbounded-text b))
+                     ((string? b) b) ((char? b) (string b))
+                     (else (ada-internal-error "invalid & operand")))))
+       (make-unbounded (string-append pa pb))))
+    ((and (string? a) (string? b)) (string-append a b))
         ((and (string? a) (char? b)) (string-append a (string b)))
         ((and (char? a) (string? b)) (string-append (string a) b))
         ((and (char? a) (char? b)) (string-append (string a) (string b)))
@@ -5188,6 +5380,8 @@
                         ((< ca cb) (op -1 0))
                         ((> ca cb) (op 1 0))
                         (else (loop (+ i 1))))))))))
+        ((and (unbounded-value? a) (unbounded-value? b))
+         (compare-values (unbounded-text a) (unbounded-text b) op))
         ((and (string? a) (string? b))
          (cond ((eq? op <) (string<? a b))
                ((eq? op >) (string>? a b))
@@ -5821,6 +6015,7 @@
     ((access-value? value) (access-value-type value))
         ((array-value? value) (array-value-type value))
         ((record-value? value) (record-value-type value))
+        ((unbounded-value? value) (make-unbounded-type 'unbounded_string))
         ((tag-value? value) (list 'tag-type 'ada.tags.tag))
         ((protected-value? value) (protected-value-type value))
         (else (ada-internal-error "cannot infer the type of a constant"))))
