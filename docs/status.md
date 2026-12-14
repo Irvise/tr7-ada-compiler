@@ -63,13 +63,14 @@ Covered by the differential suite:
 | `task_interface` | task interfaces, interface-derived tasks, Callable/Terminated and abort |
 | Child units | child package specs/bodies, parent visibility, package renaming, access-to-subprogram |
 | Separate units | separate package/subprogram bodies, elaboration-time Program_Error |
+| Protected objects | protected types/objects, procedures, functions, entries and barriers |
 | `errors/*` | constant components, character/float subtype violations, string length changes, uncaught `raise`, loop-variable assignment, undeclared names must fail |
 
 ## Not yet verified
 
-Full tasking/rendezvous semantics, advanced generic contracts, true
-separate compilation, full controlled/tagged edge cases and most of the
-predefined library are not implemented. See `docs/compiler.md`.
+Full tasking/rendezvous semantics, real protected-entry queuing, advanced
+generic contracts, true separate compilation, full controlled/tagged edge
+cases and most of the predefined library are not implemented. See `docs/compiler.md`.
 
 ACATS is vendored as `third_party/acats`. The current bootstrap passes a
 first small set of official tests (run `make acats`):
@@ -88,7 +89,7 @@ c34018a  c35003a  c35003b  c35003d  c37402a  c37403a
 c38102d  c38108d  c39006c  c392005  c392d02  c392d03
 c393007  c394001  c394002  c394003  c3a0011  c3a0012
 c431001  c431002  c433002  c433003  c433004  c433005
-c433006  c760002  c761001
+c433006  c760002  c761001  c940006  c940011
 ```
 
 These cover derived enumeration/Boolean/integer types, base-type ranges,

@@ -379,6 +379,32 @@
 (define *controlled-objects* '())
 (define *current-task-entry* #f)
 (define *suspended-tasks* '())
+(define *protected-bodies* '())
+
+(define (make-protected-type name ops components env)
+  (list 'protected-type name ops components env))
+(define (protected-type? t)
+  (and (pair? t) (eq? (car t) 'protected-type)))
+(define (protected-type-ops t) (caddr t))
+(define (protected-type-components t) (cadddr t))
+(define (protected-type-env t) (car (cddddr t)))
+
+(define (make-protected-value type frame)
+  (vector 'protected-value type frame))
+(define (protected-value? v)
+  (and (vector? v) (eq? (vector-ref v 0) 'protected-value)))
+(define (protected-value-type v) (vector-ref v 1))
+(define (protected-value-frame v) (vector-ref v 2))
+
+(define (make-protected-object type)
+  (let* ((frame (make-frame))
+         (env (cons frame (protected-type-env type))))
+    (exec-declarations (protected-type-components type) env)
+    (make-protected-value type frame)))
+
+(define (protected-operation-info key name)
+  (let ((entry (assq key *protected-bodies*)))
+    (and entry (assq name (cdr entry)))))
 
 (define (remove-eq item items)
   (let loop ((rest items) (acc '()))
@@ -715,6 +741,10 @@
                     (type-accepts? designated
                                    (location-get
                                     (access-value-cell value))))))))
+    ((protected-type)
+     (and (protected-value? value)
+          (eq? (type-name (protected-value-type value))
+               (type-name type))))
     ((task-type)
      (and (task-value? value)
           (eq? (type-name (task-value-type value))
@@ -1373,6 +1403,7 @@
                value))
          (make-enum-value type (enum-low type))))
     ((access) (null-access))
+    ((protected-type) (make-protected-object type))
     ((task-type) (make-task-value type))
     ((string)
      (if (string-high type)
@@ -1470,6 +1501,20 @@
                         (vector-set! elems offset value))
                       (vector-set! used offset #t)))
                   (cond
+                    ((and (symbol? index-expr)
+                          (let ((choice-type (lookup-type index-expr env)))
+                            (and choice-type
+                                 (eq? (type-name choice-type)
+                                      (car dim)))))
+                     (let loop ((i (discrete-position (cadr dim))))
+                       (when (<= i (discrete-position (caddr dim)))
+                         (let* ((offset (- i (discrete-position (cadr dim))))
+                                (component
+                                 (eval-expr-typed (caddr assoc) env elem-type)))
+                           (unless (box-expression? component)
+                             (vector-set! elems offset component))
+                           (vector-set! used offset #t))
+                         (loop (+ i 1)))))
                     ((and (pair? index) (eq? (car index) 'range))
                      (let loop ((i (discrete-position (cadr index))))
                        (when (<= i (discrete-position (caddr index)))
@@ -2344,15 +2389,20 @@
             (else
              (let ((base (eval-expr (cadr expr) env)))
                (cond
+                 ((protected-value? base)
+                  (protected-select base (caddr expr) env))
                  ((access-value? base)
                   (let ((target (dereference-access base)))
-                    (if (eq? (caddr expr) 'all)
-                        target
-                        (if (record-value? target)
-                            (location-get
-                             (record-field-location target (caddr expr)))
-                            (ada-internal-error
-                             "access target has no such component")))))
+                    (cond
+                      ((eq? (caddr expr) 'all) target)
+                      ((protected-value? target)
+                       (protected-select target (caddr expr) env))
+                      ((record-value? target)
+                       (location-get
+                        (record-field-location target (caddr expr))))
+                      (else
+                       (ada-internal-error
+                        "access target has no such component")))))
                  ((record-value? base)
                   (location-get
                    (record-field-location base (caddr expr))))
@@ -2362,15 +2412,20 @@
                                   (symbol->string (caddr expr))))))))))
         (let ((base (eval-expr (cadr expr) env)))
           (cond
+            ((protected-value? base)
+             (protected-select base (caddr expr) env))
             ((access-value? base)
              (let ((target (dereference-access base)))
-               (if (eq? (caddr expr) 'all)
-                   target
-                   (if (record-value? target)
-                       (location-get
-                        (record-field-location target (caddr expr)))
-                       (ada-internal-error
-                        "access target has no such component")))))
+               (cond
+                 ((eq? (caddr expr) 'all) target)
+                 ((protected-value? target)
+                  (protected-select target (caddr expr) env))
+                 ((record-value? target)
+                  (location-get
+                   (record-field-location target (caddr expr))))
+                 (else
+                  (ada-internal-error
+                   "access target has no such component")))))
             ((record-value? base)
              (location-get (record-field-location base (caddr expr))))
             (else
@@ -2415,6 +2470,80 @@
               (set! *task-return* caller)
               (resume 'resume))))))
      tasks)))
+
+(define (protected-body-operations key)
+  (let ((entry (assq key *protected-bodies*)))
+    (and entry (cdr entry))))
+
+(define (make-protected-method-frame obj)
+  (let* ((type (protected-value-type obj))
+         (key (type-name type))
+         (components (protected-value-frame obj))
+         (frame (make-frame))
+         (ops (or (protected-body-operations key) '())))
+    (for-each
+     (lambda (info)
+       (let* ((proc (cadr info))
+              (env (cons frame
+                         (cons components (procedure-env proc)))))
+         (define-proc! (car info)
+                       (make-procedure (procedure-name proc)
+                                       (procedure-params proc)
+                                       (procedure-return proc)
+                                       (procedure-decls proc)
+                                       (procedure-body proc)
+                                       env)
+                       (list frame))))
+     ops)
+    frame))
+
+(define (call-protected-operation obj op-name arg-asts caller-env)
+  (let* ((type (protected-value-type obj))
+         (key (type-name type))
+         (info (protected-operation-info key op-name)))
+    (if (not info)
+        (ada-internal-error
+         (string-append "unknown protected operation "
+                        (symbol->string op-name))))
+    (let* ((proc (cadr info))
+           (condition (caddr info))
+           (components (protected-value-frame obj))
+           (methods (make-protected-method-frame obj))
+           (env (cons methods
+                      (cons components (procedure-env proc))))
+           (target (make-procedure (procedure-name proc)
+                                   (procedure-params proc)
+                                   (procedure-return proc)
+                                   (procedure-decls proc)
+                                   (procedure-body proc)
+                                   env)))
+      (let loop ()
+        (if (or (not condition) (eval-expr condition env))
+            (call-closure target arg-asts caller-env)
+            (if *current-task*
+                (begin (yield-current-task!) (loop))
+                (raise-program-error!
+                 (string-append "protected entry barrier closed for "
+                                (symbol->string op-name)))))))))
+
+(define (protected-select base name env)
+  (if (protected-operation-info (type-name (protected-value-type base))
+                                name)
+      (call-protected-operation base name '() env)
+      (ada-internal-error
+       (string-append "no protected operation "
+                      (symbol->string name)))))
+
+(define (protected-application-info base-expr env)
+  (and (pair? base-expr)
+       (eq? (car base-expr) 'select)
+       (let ((value (guard (e (#t #f))
+                      (eval-expr (cadr base-expr) env))))
+         (let ((value (if (access-value? value)
+                          (dereference-access value)
+                          value)))
+           (and (protected-value? value)
+                (list value (caddr base-expr)))))))
 
 (define (call-task-entry task entry-name index args caller-env)
   (let* ((type (task-value-type task))
@@ -2692,18 +2821,27 @@
   (let* ((base-expr (cadr expr))
          (args (caddr expr))
          (full (dotted-name base-expr))
+         (protected-info (protected-application-info base-expr env))
          (task-info (task-entry-call-info base-expr args env)))
-    (if task-info
+    (cond
+      (protected-info
+       (call-protected-operation (car protected-info)
+                                 (cadr protected-info) args env))
+      (task-info
         (call-task-entry (car task-info) (cadr task-info)
-                         (caddr task-info) (cadddr task-info) env)
-    (begin
-    (define (call-object value)
-      (cond
-        ((array-value? value) (eval-index value args env))
-        ((string? value) (eval-string-index value args env))
-        ((access-value? value) (call-object (dereference-access value)))
-        ((vector? value) (eval-procedure-call value args env))
-        (else (ada-internal-error "value is not callable"))))
+                         (caddr task-info) (cadddr task-info) env))
+      (else
+    (letrec
+        ((call-object
+          (lambda (value)
+            (cond
+              ((array-value? value) (eval-index value args env))
+              ((string? value) (eval-string-index value args env))
+              ((access-value? value)
+               (call-object (dereference-access value)))
+              ((vector? value) (eval-procedure-call value args env))
+              (else
+               (ada-internal-error "value is not callable"))))))
     (let ((location (and full (lookup-object full env))))
       (cond
         ((and full (lookup-proc full env) (pair? args))
@@ -2748,7 +2886,7 @@
                  (eval-procedure-call base args env))
                 (else (ada-internal-error "value is not callable"))))))))
            (else
-            (call-object (eval-expr base-expr env)))))))))))
+            (call-object (eval-expr base-expr env))))))))))))
 
 (define (eval-positional-values args env)
   (map (lambda (assoc)
@@ -4659,10 +4797,95 @@
     ((access-value? value) (access-value-type value))
         ((array-value? value) (array-value-type value))
         ((record-value? value) (record-value-type value))
+        ((protected-value? value) (protected-value-type value))
         (else (ada-internal-error "cannot infer the type of a constant"))))
+
+(define (resolve-protected-operation op env)
+  (case (car op)
+    ((subprogram-forward)
+     (let ((name (cadr op))
+           (is-function (caddr op))
+           (params (resolve-params (cadddr op) env))
+           (ret (let ((r (car (cddddr op))))
+                  (if r (resolve-type-spec r env) #f))))
+       (list name (if is-function 'function 'procedure) params ret #f)))
+    ((entry-decl)
+     (list (cadr op) 'entry
+           (resolve-params (cadddr op) env) #f (caddr op)))
+    (else (ada-internal-error "invalid protected operation"))))
+
+(define (exec-protected-body-decl decl env)
+  (let* ((name (cadr decl))
+         (items (caddr decl))
+         (ops
+          (map
+           (lambda (item)
+             (case (car item)
+               ((subprogram)
+                (let* ((opname (cadr item))
+                       (params (resolve-params (cadddr item) env))
+                       (ret (let ((r (car (cddddr item))))
+                              (if r (resolve-type-spec r env) #f)))
+                       (decls (cadr (cddddr item)))
+                       (body (caddr (cddddr item))))
+                  (list opname
+                        (make-procedure opname params ret decls body env)
+                        #f)))
+               ((protected-entry-body)
+                (let* ((opname (cadr item))
+                       (family (caddr item))
+                       (params (resolve-params (cadddr item) env))
+                       (condition (car (cddddr item)))
+                       (decls (cadr (cddddr item)))
+                       (body (caddr (cddddr item))))
+                  (list opname
+                        (make-procedure opname params #f decls body env)
+                        condition)))
+               (else (ada-internal-error
+                      "invalid protected body operation"))))
+           items)))
+    (set! *protected-bodies*
+          (cons (cons name ops) *protected-bodies*))))
 
 (define (exec-declaration decl env)
   (case (car decl)
+    ((protected-type-decl)
+     (let* ((name (cadr decl))
+            (ops (map (lambda (op)
+                        (resolve-protected-operation op env))
+                      (caddr decl)))
+            (components (cadddr decl))
+            (type (make-protected-type name ops components env))
+            (existing (lookup-type name env)))
+       (if (and existing (private-type? existing))
+           (begin
+             (set-car! existing (car type))
+             (set-cdr! existing (cdr type)))
+           (define-type! name type env))))
+    ((protected-type-stub)
+     (define-type! (cadr decl)
+                   (make-protected-type (cadr decl) '() '() env)
+                   env))
+    ((protected-decl)
+     (let* ((name (cadr decl))
+            (ops (map (lambda (op)
+                        (resolve-protected-operation op env))
+                      (caddr decl)))
+            (components (cadddr decl))
+            (type (make-protected-type name ops components env)))
+       (define-type! name type env)
+       (define-object! name
+                       (make-cell type #f (make-protected-object type))
+                       env)))
+    ((protected-stub)
+     (let* ((name (cadr decl))
+            (type (make-protected-type name '() '() env)))
+       (define-type! name type env)
+       (define-object! name
+                       (make-cell type #f (make-protected-object type))
+                       env)))
+    ((protected-body-decl)
+     (exec-protected-body-decl decl env))
     ((object-decl)
      (let* ((names (cadr decl))
             (constant (caddr decl))
