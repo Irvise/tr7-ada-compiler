@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-109 passed, 0 failed, 0 skipped
+113 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -31,6 +31,7 @@ Covered by the differential suite:
 | `numeric` | floats, conversions, `mod`/`rem`, booleans, chars, `'Pos`/`'Val`/`'Succ`/`'Pred`, defaults, named arguments, subtype attributes |
 | `loops` | `while`, plain `loop`/`exit`, `declare` blocks, constants, array element assignment |
 | `exit_labels` | named loop labels, `exit` of inner/outer loops, function returns |
+| `parameter_modes` | `in`/`out`/`in out` parameter copying and aliasing semantics |
 | `goto_labels` | Ada 83 labels (`<<label>>` and identifier labels), forward/backward `goto`, loops, and block exit |
 | `nested` | nested functions, captured variables, mutual recursion, forward declarations |
 | `alias` | `in out` aliasing of an array element |
@@ -86,7 +87,7 @@ Covered by the differential suite:
 | Predefined library | `Ada.Calendar`, `Ada.Tags`, `Ada.Characters.Latin_1`, `Ada.Characters.Handling`, `Ada.Strings.Fixed/Maps/Bounded/Unbounded`, `Ada.Strings.Wide_Maps/Wide_Fixed/Wide_Bounded/Wide_Unbounded` (partial), wide-wide maps and fixed, `Ada.Text_IO.Editing` pictures and `Decimal_Output`, plus host-backed `Ada.Text_IO` files, standard streams, page/line/column formatting, Integer_IO/Float_IO/Fixed_IO/Decimal_IO/Enumeration_IO, `Ada.Numerics.Float_Random`/`Discrete_Random`, `Elementary_Functions`/`Generic_Elementary_Functions`, and `Complex_Types`/`Complex_Elementary_Functions` with generic forms |
 | `fixed_semantics` | fixed-point `Delta`/`Small`, decimal default bounds, conversion quantization, truncation/range checks |
 | `fixed_arithmetic` | typed fixed-point arithmetic, nested expressions, converted operands, float conversion and fixed comparisons |
-| `errors/*` | constant components, character/float subtype violations, string length changes, uncaught `raise`, loop-variable assignment, undeclared names/types/use packages, duplicate declarations/parameters/record components/enum literals, assignment to constants, misplaced `others`, unresolved `goto`, `exit` outside a loop/unknown label, and illegal `return` forms must fail |
+| `errors/*` | constant components, character/float subtype violations, string length changes, uncaught `raise`, loop-variable and `in`-parameter assignment, undeclared names/types/use packages, duplicate declarations/parameters/record components/enum literals/case choices, assignment to constants, misplaced `others`, unresolved `goto`, `exit` outside a loop/unknown label, and illegal `return` forms must fail |
 
 ## Not yet verified
 

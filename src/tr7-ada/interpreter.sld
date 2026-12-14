@@ -5251,7 +5251,7 @@
              (if default
                  (define-object!
                   name
-                  (make-cell type #t
+                  (make-cell type (if (eq? mode 'in) #f #t)
                              (register-string-bound-for-type!
                               type
                               (require-type
@@ -5273,7 +5273,7 @@
                (when (record-value? value)
                  (record-value-set-constrained! value #t))
                (register-string-bound-for-type! type value)
-               (define-object! name (make-cell type #t value)
+               (define-object! name (make-cell type (if (eq? mode 'in) #f #t) value)
                                (list frame))))))
         (loop (+ index 1))))))
 

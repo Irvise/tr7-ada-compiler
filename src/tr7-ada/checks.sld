@@ -38,9 +38,12 @@
     (else '())))
 
 (define (constant-object? decl)
-  (and (eq? (car decl) 'object-decl)
-       (>= (length decl) 3)
-       (caddr decl)))
+  (or (and (eq? (car decl) 'object-decl)
+           (>= (length decl) 3)
+           (caddr decl))
+      (and (eq? (car decl) 'generic-object-decl)
+           (>= (length decl) 3)
+           (eq? (caddr decl) 'in))))
 
 (define *known-object-names* '())
 
@@ -323,26 +326,44 @@
            (loop (cdr ps) (cons (caar ps) acc)))
           (else (loop (cdr ps) acc)))))
 
+(define (parameter-in-constants params)
+  (let loop ((ps params) (acc '()))
+    (cond ((null? ps) acc)
+          ((and (pair? (car ps))
+                (symbol? (caar ps))
+                (eq? (cadr (car ps)) 'in))
+           (loop (cdr ps) (cons (caar ps) acc)))
+          (else (loop (cdr ps) acc)))))
+
 (define (check-parameters params)
   (check-unique-names (parameter-names params) "parameter"))
 
 (define (check-case-alternatives alts)
-  (let loop ((as alts) (saw-others #f))
-    (cond
-      ((null? as) #t)
-      (else
-       (let* ((choices (car (car as)))
-              (other? (any (lambda (choice)
-                             (and (pair? choice)
-                                  (eq? (car choice) 'others-choice)))
-                           choices)))
-         (when (and saw-others #t)
-           (check-error "case statement has multiple others alternatives"))
-         (when (and other? (> (length choices) 1))
-           (check-error "others must be the only choice in a case alternative"))
-         (when (and other? (pair? (cdr as)))
-           (check-error "others must be the last case alternative"))
-         (loop (cdr as) (and other? #t)))))))
+  (let ((seen '()))
+    (let loop ((as alts) (saw-others #f))
+      (cond
+        ((null? as) #t)
+        (else
+         (let* ((choices (car (car as)))
+                (other? (any (lambda (choice)
+                               (and (pair? choice)
+                                    (eq? (car choice) 'others-choice)))
+                             choices)))
+           (for-each
+            (lambda (choice)
+              (unless (and (pair? choice)
+                           (eq? (car choice) 'others-choice))
+                (when (member choice seen)
+                  (check-error "duplicate case choice"))
+                (set! seen (cons choice seen))))
+            choices)
+           (when (and saw-others #t)
+             (check-error "case statement has multiple others alternatives"))
+           (when (and other? (> (length choices) 1))
+             (check-error "others must be the only choice in a case alternative"))
+           (when (and other? (pair? (cdr as)))
+             (check-error "others must be the last case alternative"))
+           (loop (cdr as) (and other? #t))))))))
 
 (define (check-exception-handlers handlers)
   (let loop ((hs handlers))
@@ -404,7 +425,9 @@
          (check-parameters params)
          (static-check-statements
           (list-ref decl 6) '()
-          (remove-names param-names constants) '()
+          (append (parameter-in-constants params)
+                  (remove-names param-names constants))
+          '()
           (if (caddr decl) 'function 'procedure)))))
     ((subprogram-forward subprogram-rename)
      (when (>= (length decl) 4)
@@ -436,7 +459,11 @@
                                     outer-constants))
                 (constants
                  (static-check-decl-list (list-ref decl 5) base)))
-           (static-check-statements (list-ref decl 6) '() constants '() 'procedure)))))
+           (static-check-statements
+            (list-ref decl 6) '()
+            (append (parameter-in-constants params)
+                    (remove-names (parameter-names params) constants))
+            '() 'procedure)))))
     ((protected-type-decl protected-decl)
      (when (>= (length decl) 5)
        (when (>= (length decl) 3)
@@ -499,7 +526,8 @@
   (cond
     ((and (pair? target) (eq? (car target) 'name))
      (and (memq (cadr target) constants) (cadr target)))
-    ((and (pair? target) (eq? (car target) 'select))
+    ((and (pair? target)
+          (memq (car target) '(select apply)))
      (immutable-assignment-target (cadr target) constants))
     (else #f)))
 
@@ -582,7 +610,9 @@
      (when (>= (length stmt) 5)
        (let* ((params (list-ref stmt 3))
               (param-names (parameter-names params))
-              (body-constants (remove-names param-names constants)))
+              (body-constants
+               (append (parameter-in-constants params)
+                       (remove-names param-names constants))))
          (check-parameters params)
          (static-check-statements (list-ref stmt 4) labels body-constants
                                   loops 'procedure))))

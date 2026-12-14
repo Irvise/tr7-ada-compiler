@@ -9,8 +9,9 @@ authoritative feature matrix is `docs/compiler.md`.
   checks (duplicate declarations/parameters/enum literals/record components,
   constant assignment, undeclared bare-name assignment targets, undeclared
   `use` packages, undeclared bare type references, `others` placement,
-  labels/goto resolution, loop `exit` validity, and procedure/function
-  `return` forms), but not full static name/type resolution, flow analysis,
+  labels/goto resolution, loop `exit` validity, procedure/function `return`
+  forms, `in` parameter/formal-object immutability, and duplicate case
+  choices), but not full static name/type resolution, flow analysis,
   or visibility/ambiguity checking. A typo in an unexecuted value expression
   is not caught until that branch runs.
 - Arithmetic overflow is not checked on intermediate results. Bounds are
