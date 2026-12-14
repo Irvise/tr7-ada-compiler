@@ -1338,6 +1338,7 @@
     (install-editing-package! env)
     (install-text-io-package! env)
     (install-wide-strings-package! env)
+    (install-wide-wide-package! env)
     (let ((address-type (make-scalar-type 'address 'integer 0 2305843009213693951)))
       (define-type! 'address address-type env)
       (define-type! 'system.address address-type env)
@@ -1773,6 +1774,219 @@
     (mirror-package! 'wide_maps wm-frame env)
     (mirror-package! 'wide_fixed wf-frame env)
     (mirror-package! 'ada.characters.handling handling-frame env)))
+
+(define (wide-wide-lower-char ch)
+  (let ((code (char->integer ch)))
+    (integer->char
+     (cond ((and (>= code 65) (<= code 90)) (+ code 32))
+           ((and (>= code #x391) (<= code #x3A1)) (+ code 32))
+           ((and (>= code #x3A3) (<= code #x3A9)) (+ code 32))
+           (else code)))))
+
+(define (wide-wide-upper-char ch)
+  (let ((code (char->integer ch)))
+    (integer->char
+     (cond ((and (>= code 97) (<= code 122)) (- code 32))
+           ((and (>= code #x3B1) (<= code #x3C1)) (- code 32))
+           ((and (>= code #x3C3) (<= code #x3C9)) (- code 32))
+           (else code)))))
+
+(define (wide-wide-map-string text proc)
+  (list->string (map proc (string->list text))))
+
+(define (wide-wide-classification name ch)
+  (let ((code (char->integer ch)))
+    (case name
+      ((is_control) (or (< code 32) (= code 127)))
+      ((is_letter) (or (and (>= code 65) (<= code 90))
+                       (and (>= code 97) (<= code 122))
+                       (and (>= code #x391) (<= code #x3C9))))
+      ((is_lower) (or (and (>= code 97) (<= code 122))
+                      (and (>= code #x3B1) (<= code #x3C9))))
+      ((is_upper) (or (and (>= code 65) (<= code 90))
+                      (and (>= code #x391) (<= code #x3A9))))
+      ((is_digit) (and (>= code 48) (<= code 57)))
+      ((is_hexadecimal_digit)
+       (or (and (>= code 48) (<= code 57))
+           (and (>= code 65) (<= code 70))
+           (and (>= code 97) (<= code 102))))
+      ((is_alphanumeric)
+       (or (wide-wide-classification 'is_letter ch)
+           (wide-wide-classification 'is_digit ch)))
+      ((is_special) (or (and (>= code 33) (<= code 47))
+                        (and (>= code 58) (<= code 64))
+                        (and (>= code 91) (<= code 96))
+                        (and (>= code 123) (<= code 126))))
+      ((is_line_terminator) (or (= code 10) (= code 13)))
+      ((is_mark) #f)
+      ((is_other_format) (or (= code 173) (= code #x200B)))
+      ((is_punctuation_connector) (= code 95))
+      ((is_space) (or (= code 32) (and (>= code 9) (<= code 13))))
+      ((is_graphic) (and (>= code 32) (/= code 127)))
+      (else #f))))
+
+(define (install-wide-wide-package! env)
+  (define-type! 'wide_wide_character
+               (make-scalar-type 'wide_wide_character 'character
+                                 (integer->char 0) (integer->char 65535))
+               env)
+  (define-type! 'wide_wide_string (make-string-type 'wide_wide_string 1 #f)
+               env)
+  (let* ((wm-frame (make-frame))
+         (wf-frame (make-frame))
+         (handling-frame (make-frame))
+         (conversions-frame (make-frame))
+         (boolean-type (lookup-type 'boolean env))
+         (character-type (lookup-type 'character env))
+         (sequence-type (make-string-type 'wide_wide_character_sequence 1 #f))
+         (set-dims (list (list 'wide_wide_character 0 65535)))
+         (set-type (make-array-type-dims
+                    'wide_wide_character_set 'wide_wide_character 0 65535
+                    boolean-type 'wide_wide_character_set set-dims))
+         (mapping-type (make-array-type-dims
+                        'wide_wide_character_mapping 'wide_wide_character
+                        0 65535 character-type
+                        'wide_wide_character_mapping set-dims)))
+    (define-type! 'wide_wide_character_sequence sequence-type (list wm-frame))
+    (define-type! 'wide_wide_character_set set-type (list wm-frame))
+    (define-type! 'wide_wide_character_mapping mapping-type (list wm-frame))
+    (define-type! 'wide_wide_character_mapping_function
+                 (make-access-type 'wide_wide_character_mapping_function #f)
+                 (list wm-frame))
+    (define-object! 'identity
+                    (make-cell mapping-type #f
+                               (identity-character-mapping mapping-type))
+                    (list wm-frame))
+    (define-object! 'null_set
+                    (make-cell set-type #f
+                               (make-empty-character-set set-type))
+                    (list wm-frame))
+    (define-proc!
+     'to_set
+     (builtin "ada.strings.wide_wide_maps.to_set"
+              (lambda (args)
+                (character-set-from-value set-type (car args))))
+     (list wm-frame))
+    (define-proc!
+     'to_sequence
+     (builtin "ada.strings.wide_wide_maps.to_sequence"
+              (lambda (args) (character-set-to-string (car args))))
+     (list wm-frame))
+    (define-proc!
+     'is_in
+     (builtin "ada.strings.wide_wide_maps.is_in"
+              (lambda (args)
+                (vector-ref (array-value-elems (cadr args))
+                            (char->integer (car args)))))
+     (list wm-frame))
+    (define-proc!
+     'is_subset
+     (builtin "ada.strings.wide_wide_maps.is_subset"
+              (lambda (args)
+                (character-set-subset? (car args) (cadr args))))
+     (list wm-frame))
+    (define-proc!
+     'value
+     (builtin "ada.strings.wide_wide_maps.value"
+              (lambda (args)
+                (vector-ref (array-value-elems (car args))
+                            (char->integer (cadr args)))))
+     (list wm-frame))
+    (define-proc!
+     'to_mapping
+     (builtin "ada.strings.wide_wide_maps.to_mapping"
+              (lambda (args)
+                (let* ((from (bounded-as-text (car args)))
+                       (to (bounded-as-text (cadr args)))
+                       (from (if (char? from) (string from) from))
+                       (to (if (char? to) (string to) to)))
+                  (if (not (= (string-length from) (string-length to)))
+                      (raise (list 'ada-exception *translation-error*
+                                   "unequal mapping lengths")))
+                  (let ((mapping (identity-character-mapping mapping-type))
+                        (seen (make-vector
+                               (vector-length
+                                (array-value-elems
+                                 (identity-character-mapping mapping-type)))
+                               #f)))
+                    (let loop ((i 0))
+                      (when (< i (string-length from))
+                        (let* ((fc (string-ref from i))
+                               (index (char->integer fc)))
+                          (if (vector-ref seen index)
+                              (raise (list 'ada-exception *translation-error*
+                                           "repeated mapping source"))
+                              (begin
+                                (vector-set! seen index #t)
+                                (vector-set! (array-value-elems mapping)
+                                             index (string-ref to i)))))
+                        (loop (+ i 1))))
+                    mapping))))
+     (list wm-frame))
+    (for-each
+     (lambda (proc-name)
+       (let ((proc (lookup-proc (symbol-append 'ada.strings.maps. proc-name)
+                                env)))
+         (when proc (define-proc! proc-name proc (list wm-frame)))))
+     '(or and xor not))
+    (for-each
+     (lambda (proc-name)
+       (let ((proc (lookup-proc (symbol-append 'ada.strings.fixed. proc-name)
+                                env)))
+         (when proc (define-proc! proc-name proc (list wf-frame)))))
+     '(index count trim replace_slice *))
+    (define-proc!
+     'to_lower
+     (builtin "ada.wide_wide_characters.handling.to_lower"
+              (lambda (args)
+                (let ((value (car args)))
+                  (if (string? value)
+                      (wide-wide-map-string value wide-wide-lower-char)
+                      (wide-wide-lower-char value)))))
+     (list handling-frame))
+    (define-proc!
+     'to_upper
+     (builtin "ada.wide_wide_characters.handling.to_upper"
+              (lambda (args)
+                (let ((value (car args)))
+                  (if (string? value)
+                      (wide-wide-map-string value wide-wide-upper-char)
+                      (wide-wide-upper-char value)))))
+     (list handling-frame))
+    (for-each
+     (lambda (name)
+       (define-proc!
+        name
+        (builtin (string-append "ada.wide_wide_characters.handling."
+                                (symbol->string name))
+                 (lambda (args) (wide-wide-classification name (car args))))
+        (list handling-frame)))
+     '(is_control is_letter is_lower is_upper is_digit
+       is_hexadecimal_digit is_alphanumeric is_special is_line_terminator
+       is_mark is_other_format is_punctuation_connector is_space is_graphic))
+    (define-proc!
+     'to_wide_wide_character
+     (builtin "ada.characters.conversions.to_wide_wide_character"
+              (lambda (args) (car args)))
+     (list conversions-frame))
+    (define-proc!
+     'to_wide_wide_string
+     (builtin "ada.characters.conversions.to_wide_wide_string"
+              (lambda (args) (car args)))
+     (list conversions-frame))
+    (register-package-frame! 'ada.strings.wide_wide_maps wm-frame)
+    (register-package-frame! 'ada.strings.wide_wide_fixed wf-frame)
+    (register-package-frame! 'wide_wide_maps wm-frame)
+    (register-package-frame! 'wide_wide_fixed wf-frame)
+    (register-package-frame! 'ada.wide_wide_characters.handling
+                             handling-frame)
+    (register-package-frame! 'ada.characters.conversions conversions-frame)
+    (mirror-package! 'ada.strings.wide_wide_maps wm-frame env)
+    (mirror-package! 'ada.strings.wide_wide_fixed wf-frame env)
+    (mirror-package! 'wide_wide_maps wm-frame env)
+    (mirror-package! 'wide_wide_fixed wf-frame env)
+    (mirror-package! 'ada.wide_wide_characters.handling handling-frame env)
+    (mirror-package! 'ada.characters.conversions conversions-frame env)))
 
 (define (install-editing-package! env)
   (let* ((frame (make-frame))
@@ -2888,11 +3102,21 @@
                                      (list (eval-expr (cadr constraint) env)
                                            (eval-expr (caddr constraint) env))
                                      (let ((value (eval-expr constraint env)))
-                                       (if (and (pair? value)
-                                                (eq? (car value) 'range))
-                                           (list (cadr value) (caddr value))
-                                           (ada-internal-error
-                                            "invalid array index constraint"))))))
+                                       (cond
+                                         ((and (pair? value)
+                                               (eq? (car value) 'range))
+                                          (list (cadr value) (caddr value)))
+                                         ((and (pair? value) (scalar-type? value))
+                                          (list (scalar-low value)
+                                                (scalar-high value)))
+                                         ((and (pair? value) (enum-type? value))
+                                          (list (make-enum-value value
+                                                                 (enum-low value))
+                                                (make-enum-value value
+                                                                 (enum-high value))))
+                                         (else
+                                          (ada-internal-error
+                                           "invalid array index constraint")))))))
                             (list (car base-dim) (car bounds) (cadr bounds))))
                         constraints (array-type-dims designated))))
               (if (access-type? base)
@@ -3315,7 +3539,15 @@
 
 (define (eval-string-aggregate assocs type env)
   (let* ((low (or (string-low type) 1))
-         (high (string-high type)))
+         (given-high (string-high type))
+         (positional? (and (pair? assocs)
+                           (let loop ((as assocs))
+                             (or (null? as)
+                                 (and (eq? (caar as) 'pos)
+                                      (loop (cdr as)))))))
+         (high (or given-high
+                   (and positional?
+                        (+ low (length assocs) -1)))))
     (if (not high)
         (raise-constraint! "unconstrained string aggregate needs a bound"))
     (let* ((n (+ (- high low) 1))
@@ -6530,6 +6762,9 @@
      (string-append "call of unelaborated subprogram "
                     (symbol->string (procedure-name proc)))))
   (if (and (pair? (procedure-body proc))
+           (eq? (car (procedure-body proc)) 'object-rename))
+      (eval-name (cadr (procedure-body proc)) caller-env)
+  (if (and (pair? (procedure-body proc))
            (eq? (car (procedure-body proc)) 'rename))
       (let ((target (cadr (procedure-body proc))))
         (if (and (pair? target) (eq? (car target) 'operator))
@@ -6582,7 +6817,7 @@
                    (ada-internal-error "procedure returned a value"))))
           (else (ada-internal-error "invalid control signal in procedure")))))
           (finalize-controlled-in-frame! frame)
-          result))))))
+          result)))))))
 
 ;; ---------------------------------------------------------------------------
 ;;; Declarations
@@ -8064,12 +8299,19 @@
                           (and suffix (lookup-proc suffix env)))
                         (let ((op (dotted-operator-suffix target-name)))
                           (and op (list 'operator op)))
+                        (and (lookup-object target-name env)
+                             (list 'object-rename target-name))
                         (ada-internal-error
                          (string-append "renamed subprogram not found: "
                                         (symbol->string target-name))))))
        (define-proc! name
-                     (make-procedure name params ret '()
-                                     (list 'rename target) env)
+                     (make-procedure
+                      name params ret '()
+                      (if (and (pair? target)
+                               (eq? (car target) 'object-rename))
+                          target
+                          (list 'rename target))
+                      env)
                      env)))
     ((subprogram)
      (let* ((name (cadr decl))
