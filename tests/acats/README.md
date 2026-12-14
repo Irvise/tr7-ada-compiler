@@ -60,7 +60,7 @@ cxa4030  cxa4031  cxa4032  cxa4033  cxa4035  cxa4036
 cxa4037  cxa4038  cxa4039  cxa5016  cxaa001  cxaa002
 cxaa003  cxaa004  cxaa005  cxaa006  cxaa007  cxaa008
 cxaa009  cxaa010  cxf3a01  cxf3a02  cxf3a03  cxf3a04
-cxf3a05  cxf3a06  cxf3a07  cxf3a08
+cxf3a05  cxf3a06  cxf3a07  cxf3a08  cxg1001  cxg1004
 ```
 
 ## Roadmap to ACATS

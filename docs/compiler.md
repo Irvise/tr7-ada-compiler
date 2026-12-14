@@ -119,6 +119,15 @@ documented below and in `docs/known-issues.md`.
   `Arcsinh`, `Arccosh`, `Arctanh`, and `Arccoth`, including named
   parameters, default arguments, cycle scaling, and `Argument_Error` /
   `Constraint_Error` argument checks.
+- `Ada.Numerics.Complex_Types` and generic
+  `Ada.Numerics.Generic_Complex_Types`: `Complex` record and `Imaginary`
+  types, `i`/`j`, component accessors and setters, Cartesian/polar
+  construction, modulus/argument, conjugate, mixed real/imaginary/complex
+  arithmetic, comparisons, `"**"` with integer exponents, and `"abs"`.
+- `Ada.Numerics.Complex_Elementary_Functions` and generic
+  `Ada.Numerics.Generic_Complex_Elementary_Functions`: complex `Sqrt`,
+  `Log`, `Exp` (including `Imaginary`), `"**"`, trigonometric, inverse
+  trigonometric, hyperbolic and inverse hyperbolic functions.
 - `Ada.Numerics.Float_Random` and generic
   `Ada.Numerics.Discrete_Random`: `Generator`/`State`, `Random` and
   `Uniform` generation, bounded `Random (Gen, First, Last)` for discrete
@@ -260,6 +269,16 @@ documented below and in `docs/known-issues.md`.
   `Sin`, `Cos`, `Tan`, `Cot`, `Arcsin`, `Arccos`, `Arctan`, `Arccot`,
   `Sinh`, `Cosh`, `Tanh`, `Coth`, `Arcsinh`, `Arccosh`, `Arctanh`, and
   `Arccoth`.
+- `Ada.Numerics.Complex_Types` and generic
+  `Ada.Numerics.Generic_Complex_Types`: `Complex`, `Imaginary`, `i`, `j`,
+  `Re`, `Im`, `Set_Re`, `Set_Im`, `Compose_From_Cartesian`,
+  `Compose_From_Polar`, `Modulus`, `"abs"`, `Argument`, `Conjugate`, and
+  the complex/real/imaginary arithmetic and comparison operators.
+- `Ada.Numerics.Complex_Elementary_Functions` and generic
+  `Ada.Numerics.Generic_Complex_Elementary_Functions`: complex `Sqrt`,
+  `Log`, `Exp`, `"**"`, `Sin`, `Cos`, `Tan`, `Cot`, `Arcsin`, `Arccos`,
+  `Arctan`, `Arccot`, `Sinh`, `Cosh`, `Tanh`, `Coth`, `Arcsinh`,
+  `Arccosh`, `Arctanh`, and `Arccoth`.
 - `Ada.Numerics.Float_Random`: `Generator`, `State`,
   `Uniformly_Distributed`, `Max_Image_Width`, `Random`, `Uniform`, `Reset`,
   `Save`, `Restore`, `Image`, and `Value`.
@@ -336,9 +355,10 @@ documented below and in `docs/known-issues.md`.
   queries. Exception propagation across tasking or abort is still partial.
 - Quantified expressions, delta aggregates, target names `@` and other newer
   Ada 2022 expression forms. Conditional expressions are supported.
-- Broader Text_IO child packages, complex numerics, matrices/vectors and
-  other numerics beyond scalar elementary functions and random generators,
-  containers and other remaining predefined library packages.
+- Broader Text_IO child packages (including `Complex_IO`), complex arrays,
+  matrices/vectors, and other numerics beyond scalar/complex elementary
+  functions and random generators, containers and other remaining
+  predefined library packages.
 - Full Unicode tables for wide/wide-wide case conversion; classification and
   conversion cover ASCII, Latin-1, Greek, Cyrillic and common punctuation.
   Source is read as byte-oriented Latin-1 text.

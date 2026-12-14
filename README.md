@@ -10,8 +10,8 @@ an oracle/checker in the test suite, never by the compiler itself.
 > **Status:** partial Ada 2022 implementation. The lexer, parser, semantic
 > environment and interpreter cover a substantial subset: packages, generics,
   access/tagged/protected types, cooperative tasking, exceptions, strings,
-> UTF encoding, editing, host-backed `Ada.Text_IO`, numeric elementary
-> functions and random generators. See
+> UTF encoding, editing, host-backed `Ada.Text_IO`, scalar/complex
+> elementary functions and random generators. See
 > [`docs/compiler.md`](docs/compiler.md) for the supported subset and
 > [`docs/known-issues.md`](docs/known-issues.md) for remaining gaps.
 

@@ -16,7 +16,7 @@ stdout and exit status. GNAT is used only as an oracle.
 Latest result:
 
 ```
-89 passed, 0 failed, 0 skipped
+90 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -73,12 +73,13 @@ Covered by the differential suite:
 | `machine_rounding` | `S'Machine_Rounding` on float types |
 | `numerics_random` | `Ada.Numerics.Float_Random` and `Discrete_Random`: reset, save/restore, state Image/Value, bounded ranges and default initialization |
 | `numerics_elementary` | `Ada.Numerics` constants/exceptions, `Elementary_Functions` and generic instances: algebraic, trigonometric, inverse, hyperbolic functions, cycle parameters and errors |
+| `numerics_complex` | `Complex_Types` and `Complex_Elementary_Functions` plus generic instances: complex/imaginary arithmetic, polar/cartesian, component updates and complex elementary functions |
 | `wide_strings_ops`, `characters_handling` | wide fixed/bounded string operations, character classification and conversion |
 | `task_interface` | task interfaces, interface-derived tasks, Callable/Terminated and abort |
 | Child units | child package specs/bodies, parent visibility, access-to-subprogram (ACATS `c3a0011`) |
 | Separate units | separate package/subprogram bodies, elaboration-time `Program_Error` (ACATS `c3a0012`) |
 | Protected objects | protected types/objects, discriminants, procedures, functions, entries and barriers (`protected_objects`, `protected_discriminants`) |
-| Predefined library | `Ada.Calendar`, `Ada.Tags`, `Ada.Characters.Latin_1`, `Ada.Characters.Handling`, `Ada.Strings.Fixed/Maps/Bounded/Unbounded`, `Ada.Strings.Wide_Maps/Wide_Fixed/Wide_Bounded/Wide_Unbounded` (partial), wide-wide maps and fixed, `Ada.Text_IO.Editing` pictures and `Decimal_Output`, plus host-backed `Ada.Text_IO` files, standard streams, page/line/column formatting, Integer_IO/Float_IO/Fixed_IO/Decimal_IO/Enumeration_IO, `Ada.Numerics.Float_Random`/`Ada.Numerics.Discrete_Random`, and `Ada.Numerics.Elementary_Functions`/`Generic_Elementary_Functions` |
+| Predefined library | `Ada.Calendar`, `Ada.Tags`, `Ada.Characters.Latin_1`, `Ada.Characters.Handling`, `Ada.Strings.Fixed/Maps/Bounded/Unbounded`, `Ada.Strings.Wide_Maps/Wide_Fixed/Wide_Bounded/Wide_Unbounded` (partial), wide-wide maps and fixed, `Ada.Text_IO.Editing` pictures and `Decimal_Output`, plus host-backed `Ada.Text_IO` files, standard streams, page/line/column formatting, Integer_IO/Float_IO/Fixed_IO/Decimal_IO/Enumeration_IO, `Ada.Numerics.Float_Random`/`Discrete_Random`, `Elementary_Functions`/`Generic_Elementary_Functions`, and `Complex_Types`/`Complex_Elementary_Functions` with generic forms |
 | `errors/*` | constant components, character/float subtype violations, string length changes, uncaught `raise`, loop-variable assignment, undeclared names must fail |
 
 ## Not yet verified
@@ -117,7 +118,7 @@ cxa4030  cxa4031  cxa4032  cxa4033  cxa4035  cxa4036
 cxa4037  cxa4038  cxa4039  cxa5016  cxaa001  cxaa002
 cxaa003  cxaa004  cxaa005  cxaa006  cxaa007  cxaa008
 cxaa009  cxaa010  cxf3a01  cxf3a02  cxf3a03  cxf3a04
-cxf3a05  cxf3a06  cxf3a07  cxf3a08
+cxf3a05  cxf3a06  cxf3a07  cxf3a08  cxg1001  cxg1004
 ```
 
 These cover derived types and ranges, scalar and wide-character handling,

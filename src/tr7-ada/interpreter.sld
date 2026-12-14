@@ -786,6 +786,404 @@
         (ada-internal-error
          "Discrete_Random needs a discrete type actual"))))
 
+(define *complex-type-registry* '())
+
+(define (register-complex-record-type! complex-type real-type imaginary-type)
+  (set! *complex-type-registry*
+        (cons (list complex-type real-type imaginary-type)
+              *complex-type-registry*)))
+
+(define (complex-type-info type)
+  (let loop ((entries *complex-type-registry*))
+    (cond ((null? entries) #f)
+          ((eq? (caar entries) type) (car entries))
+          (else (loop (cdr entries))))))
+
+(define (complex-record-type? type)
+  (and (complex-type-info type) #t))
+
+(define (complex-value? value)
+  (and (record-value? value)
+       (complex-record-type? (record-value-type value))))
+
+(define (imaginary-type? type)
+  (and (pair? type) (eq? (car type) 'imaginary-type)))
+(define (make-imaginary-type name real-type complex-type)
+  (list 'imaginary-type name real-type complex-type))
+(define (imaginary-type-real-type type) (caddr type))
+(define (imaginary-type-complex-type type) (cadddr type))
+
+(define (make-imaginary-value type coefficient)
+  (vector 'imaginary type (inexact coefficient)))
+(define (imaginary-value? value)
+  (and (vector? value) (eq? (vector-ref value 0) 'imaginary)))
+(define (imaginary-value-type value) (vector-ref value 1))
+(define (imaginary-value-coefficient value) (vector-ref value 2))
+(define (imaginary-value-set-coefficient! value coefficient)
+  (vector-set! value 2 (inexact coefficient)))
+
+(define (complex-value-type value) (record-value-type value))
+(define (complex-type-real-type complex-type)
+  (cadr (complex-type-info complex-type)))
+(define (complex-type-imaginary-type complex-type)
+  (caddr (complex-type-info complex-type)))
+
+(define (make-complex-value complex-type re im)
+  (let ((real-type (complex-type-real-type complex-type)))
+    (make-record-value
+     complex-type
+     (list (cons 're (make-cell real-type #t (inexact re)))
+           (cons 'im (make-cell real-type #t (inexact im)))))))
+
+(define (complex-re value)
+  (cond ((complex-value? value)
+         (location-get (record-field-location value 're)))
+        ((imaginary-value? value) 0.0)
+        ((number-value? value) (inexact value))
+        (else (ada-internal-error "Re requires a complex value"))))
+
+(define (complex-im value)
+  (cond ((complex-value? value)
+         (location-get (record-field-location value 'im)))
+        ((imaginary-value? value)
+         (imaginary-value-coefficient value))
+        ((number-value? value) 0.0)
+        (else (ada-internal-error "Im requires a complex value"))))
+
+(define (complex-pair value)
+  (cons (complex-re value) (complex-im value)))
+
+(define (complex-result-type left right)
+  (cond ((complex-value? left) (complex-value-type left))
+        ((complex-value? right) (complex-value-type right))
+        ((imaginary-value? left)
+         (imaginary-type-complex-type (imaginary-value-type left)))
+        ((imaginary-value? right)
+         (imaginary-type-complex-type (imaginary-value-type right)))
+        (else #f)))
+
+(define (cp-add a b)
+  (cons (+ (car a) (car b)) (+ (cdr a) (cdr b))))
+(define (cp-sub a b)
+  (cons (- (car a) (car b)) (- (cdr a) (cdr b))))
+(define (cp-mul a b)
+  (cons (- (* (car a) (car b)) (* (cdr a) (cdr b)))
+        (+ (* (car a) (cdr b)) (* (cdr a) (car b)))))
+(define (cp-div a b)
+  (let ((c (car b)) (d (cdr b)))
+    (if (and (= c 0.0) (= d 0.0))
+        (raise-constraint! "complex division by zero")
+        (let ((den (+ (* c c) (* d d))))
+          (cons (/ (+ (* (car a) c) (* (cdr a) d)) den)
+                (/ (- (* (cdr a) c) (* (car a) d)) den))))))
+
+(define (cp-sqrt z)
+  (let ((x (car z)) (y (cdr z)))
+    (cond
+      ((= y 0.0)
+       (cond ((> x 0.0) (cons (sqrt x) 0.0))
+             ((= x 0.0) (cons 0.0 0.0))
+             (else (cons 0.0 (sqrt (- x))))))
+      ((= x 0.0)
+       (let ((r (sqrt (/ (abs y) 2.0))))
+         (cons r (if (> y 0.0) r (- r)))))
+      (else
+       (let* ((r (sqrt (+ (* x x) (* y y))))
+              (re (sqrt (/ (+ r x) 2.0)))
+              (im (sqrt (/ (- r x) 2.0))))
+         (cons re (if (< y 0.0) (- im) im)))))))
+
+(define (cp-exp z)
+  (let ((e (exp (car z))))
+    (cons (* e (cos (cdr z))) (* e (sin (cdr z))))))
+
+(define (cp-log z)
+  (if (and (= (car z) 0.0) (= (cdr z) 0.0))
+      (raise-constraint! "Log of complex zero")
+      (cons (log (sqrt (+ (* (car z) (car z)) (* (cdr z) (cdr z)))))
+            (let ((arg (complex-argument-pair z)))
+              (if (> arg math-pi) (- arg (* 2.0 math-pi)) arg)))))
+
+(define (cp-scale z factor)
+  (cons (* factor (car z)) (* factor (cdr z))))
+
+(define (cp-neg z) (cons (- (car z)) (- (cdr z))))
+
+(define (cp-sin z)
+  (let ((x (car z)) (y (cdr z)))
+    (cons (* (sin x) (math-cosh-value y))
+          (* (cos x) (math-sinh-value y)))))
+
+(define (cp-cos z)
+  (let ((x (car z)) (y (cdr z)))
+    (cons (* (cos x) (math-cosh-value y))
+          (- (* (sin x) (math-sinh-value y))))))
+
+(define (cp-sinh z)
+  (let ((x (car z)) (y (cdr z)))
+    (cons (* (math-sinh-value x) (cos y))
+          (* (math-cosh-value x) (sin y)))))
+
+(define (cp-cosh z)
+  (let ((x (car z)) (y (cdr z)))
+    (cons (* (math-cosh-value x) (cos y))
+          (* (math-sinh-value x) (sin y)))))
+
+(define (cp-tan z) (cp-div (cp-sin z) (cp-cos z)))
+(define (cp-cot z) (cp-div (cp-cos z) (cp-sin z)))
+(define (cp-tanh z) (cp-div (cp-sinh z) (cp-cosh z)))
+(define (cp-coth z) (cp-div (cp-cosh z) (cp-sinh z)))
+
+(define (cp-i-mul z)
+  (cons (- (cdr z)) (car z)))
+(define (cp-neg-i-mul z)
+  (cons (cdr z) (- (car z))))
+
+(define (cp-arcsin z)
+  (if (and (math-near? (car z) 0.0) (math-near? (cdr z) 0.0))
+      (cons 0.0 0.0)
+      (cp-neg-i-mul
+       (cp-log (cp-add (cp-i-mul z)
+                       (cp-sqrt (cp-sub (cons 1.0 0.0)
+                                        (cp-mul z z))))))))
+
+(define (cp-arccos z)
+  (let ((result
+         (cp-neg-i-mul
+          (cp-log (cp-add z
+                          (cp-i-mul (cp-sqrt
+                                     (cp-sub (cons 1.0 0.0)
+                                             (cp-mul z z)))))))))
+    result))
+
+(define (cp-arctan z)
+  (if (and (math-near? (car z) 0.0) (math-near? (cdr z) 0.0))
+      (cons 0.0 0.0)
+      (cp-scale
+       (cp-neg-i-mul
+        (cp-sub (cp-log (cp-add (cons 1.0 0.0) (cp-i-mul z)))
+                (cp-log (cp-sub (cons 1.0 0.0) (cp-i-mul z)))))
+       0.5)))
+
+(define (cp-arccot z)
+  (if (and (math-near? (car z) 0.0) (math-near? (cdr z) 0.0))
+      (cons (/ math-pi 2.0) 0.0)
+      (let* ((iz (cp-i-mul z))
+             (result (cp-scale
+                      (cp-i-mul
+                       (cp-log (cp-div (cp-sub z (cons 0.0 1.0))
+                                       (cp-add z (cons 0.0 1.0)))))
+                      0.5)))
+        (if (< (car result) 0.0)
+            (cons (+ math-pi (car result)) (cdr result))
+            result))))
+
+(define (cp-arcsinh z)
+  (cp-log (cp-add z (cp-sqrt (cp-add (cons 1.0 0.0)
+                                     (cp-mul z z))))))
+
+(define (cp-arccosh z)
+  (let* ((one (cons 1.0 0.0))
+         (half (cons 0.5 0.0))
+         (a (cp-sqrt (cp-mul (cp-add one z) half)))
+         (b (cp-sqrt (cp-mul (cp-sub z one) half)))
+         (result (cp-scale (cp-log (cp-add a b)) 2.0)))
+    (if (<= (car result) 0.0) (cp-neg result) result)))
+
+(define (cp-arctanh z)
+  (cp-scale (cp-sub (cp-log (cp-add (cons 1.0 0.0) z))
+                    (cp-log (cp-sub (cons 1.0 0.0) z)))
+            0.5))
+
+(define (cp-arccoth z)
+  (cond
+    ((and (= (car z) 0.0) (= (cdr z) 0.0))
+     (cons 0.0 (/ math-pi 2.0)))
+    (else
+     (let* ((result
+             (cp-scale (cp-log (cp-div (cp-add (cons 1.0 0.0) z)
+                                       (cp-sub z (cons 1.0 0.0))))
+                       0.5))
+            (result (if (< (cdr result) 0.0)
+                        (cons (car result) (+ math-pi (cdr result)))
+                        result))
+            (result (if (= (car z) 0.0)
+                        (cons 0.0 (cdr result))
+                        result)))
+       result))))
+
+(define (cp-pow a b)
+  (cond
+    ((and (= (car a) 0.0) (= (cdr a) 0.0)
+          (= (car b) 0.0) (= (cdr b) 0.0))
+     (raise-argument-error! "zero complex ** zero"))
+    ((and (= (car a) 0.0) (= (cdr a) 0.0) (< (car b) 0.0))
+     (raise-constraint! "zero complex ** negative exponent"))
+    ((and (= (car a) 0.0) (= (cdr a) 0.0)) a)
+    ((and (= (car b) 0.0) (= (cdr b) 0.0)) (cons 1.0 0.0))
+    ((and (= (car b) 1.0) (= (cdr b) 0.0)) a)
+    (else (cp-exp (cp-mul b (cp-log a))))))
+
+(define (cp-integer-power z n)
+  (let loop ((result (cons 1.0 0.0))
+             (factor z)
+             (exponent n))
+    (cond ((= exponent 0) result)
+          ((< exponent 0)
+           (cp-div (cons 1.0 0.0)
+                   (cp-integer-power z (- n))))
+          ((odd? exponent)
+           (loop (cp-mul result factor) (cp-mul factor factor)
+                 (quotient exponent 2)))
+          (else
+           (loop result (cp-mul factor factor)
+                 (quotient exponent 2))))))
+
+(define (complex-argument-pair z)
+  (let ((a (car z)) (b (cdr z)))
+    (cond
+      ((= b 0.0) (if (>= a 0.0) 0.0 math-pi))
+      ((= a 0.0) (if (>= b 0.0) (/ math-pi 2.0) (- (/ math-pi 2.0))))
+      (else (atan b a)))))
+
+(define (complex-modulus-of value)
+  (cond ((complex-value? value)
+         (let ((z (complex-pair value)))
+           (sqrt (+ (* (car z) (car z)) (* (cdr z) (cdr z))))))
+        ((imaginary-value? value)
+         (abs (imaginary-value-coefficient value)))
+        ((number-value? value) (abs (inexact value)))
+        (else (ada-internal-error "Modulus requires a complex value"))))
+
+(define (complex-conjugate-value value)
+  (cond ((complex-value? value)
+         (let ((z (complex-pair value)))
+           (make-complex-value (complex-value-type value)
+                               (car z) (- (cdr z)))))
+        ((imaginary-value? value)
+         (make-imaginary-value (imaginary-value-type value)
+                               (- (imaginary-value-coefficient value))))
+        (else (ada-internal-error "Conjugate requires a complex value"))))
+
+(define (complex-binary-op op left right)
+  (cond
+    ((memq op '(< <= > >=))
+     (if (and (imaginary-value? left) (imaginary-value? right))
+         (op (imaginary-value-coefficient left)
+             (imaginary-value-coefficient right))
+         (ada-internal-error "complex ordering requires Imaginary operands")))
+    ((eq? op '**)
+     (let ((ctype (complex-result-type left right)))
+       (cond
+         ((and (imaginary-value? left)
+               (exact-integer-value? right))
+          (let* ((n right)
+                 (m (expt (imaginary-value-coefficient left) n))
+                 (sel (modulo n 4)))
+            (make-complex-value
+             ctype
+             (cond ((= sel 0) m) ((= sel 2) (- m)) (else 0.0))
+             (cond ((= sel 1) m) ((= sel 3) (- m)) (else 0.0)))))
+         ((and (complex-value? left)
+               (exact-integer-value? right))
+          (let ((z (cp-integer-power (complex-pair left) right)))
+            (make-complex-value ctype (car z) (cdr z))))
+         (else
+          (let ((lp (if (number-value? left)
+                        (cons (inexact left) 0.0)
+                        (complex-pair left)))
+                (rp (if (number-value? right)
+                        (cons (inexact right) 0.0)
+                        (complex-pair right))))
+            (make-complex-value ctype (cp-pow lp rp)))))))
+    ((and (imaginary-value? left) (imaginary-value? right))
+     (case op
+       ((+)
+        (make-imaginary-value
+         (imaginary-value-type left)
+         (+ (imaginary-value-coefficient left)
+            (imaginary-value-coefficient right))))
+       ((-)
+        (make-imaginary-value
+         (imaginary-value-type left)
+         (- (imaginary-value-coefficient left)
+            (imaginary-value-coefficient right))))
+       ((*)
+        (- (* (imaginary-value-coefficient left)
+              (imaginary-value-coefficient right))))
+       ((/)
+        (let ((den (imaginary-value-coefficient right)))
+          (if (= den 0.0)
+              (raise-constraint! "imaginary division by zero")
+              (/ (imaginary-value-coefficient left) den))))
+       (else (ada-internal-error "unsupported Imaginary operation"))))
+    ((and (imaginary-value? left) (number-value? right))
+     (let ((a (imaginary-value-coefficient left))
+           (b (inexact right))
+           (itype (imaginary-value-type left))
+           (ctype (imaginary-type-complex-type
+                   (imaginary-value-type left))))
+       (case op
+         ((+) (make-complex-value ctype b a))
+         ((-) (make-complex-value ctype (- b) a))
+         ((*) (make-imaginary-value itype (* a b)))
+         ((/) (if (= b 0.0)
+                  (raise-constraint! "division by zero")
+                  (make-imaginary-value itype (/ a b))))
+         (else (ada-internal-error "unsupported Imaginary/Real operation")))))
+    ((and (number-value? left) (imaginary-value? right))
+     (let ((a (inexact left))
+           (b (imaginary-value-coefficient right))
+           (itype (imaginary-value-type right))
+           (ctype (imaginary-type-complex-type
+                   (imaginary-value-type right))))
+       (case op
+         ((+) (make-complex-value ctype a b))
+         ((-) (make-complex-value ctype a (- b)))
+         ((*) (make-imaginary-value itype (* a b)))
+         ((/) (if (= b 0.0)
+                  (raise-constraint! "division by zero")
+                  (make-imaginary-value itype (- (/ a b)))))
+         (else (ada-internal-error "unsupported Real/Imaginary operation")))))
+    (else
+     (let ((ctype (complex-result-type left right))
+           (lp (complex-pair left))
+           (rp (complex-pair right)))
+       (case op
+         ((+) (let ((z (cp-add lp rp)))
+                (make-complex-value ctype (car z) (cdr z))))
+         ((-) (let ((z (cp-sub lp rp)))
+                (make-complex-value ctype (car z) (cdr z))))
+         ((*) (let ((z (cp-mul lp rp)))
+                (make-complex-value ctype (car z) (cdr z))))
+         ((/) (let ((z (cp-div lp rp)))
+                (make-complex-value ctype (car z) (cdr z))))
+         (else (ada-internal-error "unsupported complex operation")))))))
+
+(define (complex-unary-op op value)
+  (case op
+    ((+)
+     (cond ((complex-value? value) value)
+           ((imaginary-value? value) value)
+           ((number-value? value) value)
+           (else (ada-internal-error "+ requires a numeric value"))))
+    ((-)
+     (cond ((complex-value? value)
+            (let ((z (complex-pair value)))
+              (make-complex-value (complex-value-type value)
+                                  (- (car z)) (- (cdr z)))))
+           ((imaginary-value? value)
+            (make-imaginary-value (imaginary-value-type value)
+                                  (- (imaginary-value-coefficient value))))
+           ((number-value? value) (- value))
+           (else (ada-internal-error "- requires a numeric value"))))
+    ((abs)
+     (cond ((or (complex-value? value) (imaginary-value? value)
+                (number-value? value))
+            (complex-modulus-of value))
+           (else (ada-internal-error "abs requires a numeric value"))))
+    (else (ada-internal-error "unsupported complex unary operation"))))
+
 (define (ast-mentions-symbols? expr names)
   (cond ((symbol? expr) (and (memq expr names) #t))
         ((pair? expr)
@@ -1239,6 +1637,10 @@
                     (type-accepts? designated
                                    (location-get
                                     (access-value-cell value))))))))
+    ((imaginary-type)
+     (and (imaginary-value? value)
+          (eq? (type-name (imaginary-value-type value))
+               (type-name type))))
     ((random-generator)
      (and (random-generator? value)
           (eq? (type-name (random-generator-type value))
@@ -1296,6 +1698,9 @@
 
 (define (copy-value value)
   (cond
+    ((imaginary-value? value)
+     (make-imaginary-value (imaginary-value-type value)
+                           (imaginary-value-coefficient value)))
     ((random-state? value)
      (make-random-state (random-state-type value)
                         (random-state-value value)))
@@ -1400,6 +1805,9 @@
                                    (location-get (cdr entry)))
                      (loop (cdr fa)))
                 (loop (cdr fa))))))))
+    ((and (imaginary-value? a) (imaginary-value? b))
+     (and (= (imaginary-value-coefficient a)
+             (imaginary-value-coefficient b))))
     ((and (random-state? a) (random-state? b))
      (random-state-equal? a b))
     ((and (boolean-value? a) (boolean-value? b)) (eq? a b))
@@ -2103,6 +2511,316 @@
   (register-package-frame! name frame)
   (mirror-package! name frame env))
 
+(define (complex-real-value value where)
+  (if (number-value? value)
+      (inexact value)
+      (ada-internal-error (string-append where " requires a real argument"))))
+
+(define (complex-raw-entry entries name position)
+  (or (find-raw-entry entries name)
+      (find-raw-entry entries position)))
+
+(define (execute-complex-builtin proc args env)
+  (let* ((data (builtin-data proc))
+         (op (cadr data))
+         (complex-type (caddr data))
+         (imaginary-type (cadddr data))
+         (entries (evaluate-raw-args args env)))
+    (case op
+      ((re)
+       (complex-re (math-param entries 'x 0 #f)))
+      ((im)
+       (complex-im (math-param entries 'x 0 #f)))
+      ((set_re)
+       (let* ((target-location
+               (eval-lvalue (assoc-arg-expr args 'x 0) env))
+              (current (location-get target-location))
+              (new-re (complex-real-value
+                       (eval-expr (assoc-arg-expr args 're 1) env)
+                       "Set_Re")))
+         (if (not (complex-value? current))
+             (ada-internal-error "Set_Re needs a Complex target"))
+         (let ((z (complex-pair current)))
+           (location-set!
+            target-location
+            (make-complex-value (complex-value-type current)
+                                new-re (cdr z))))
+         #f))
+      ((set_im)
+       (let* ((target-location
+               (eval-lvalue (assoc-arg-expr args 'x 0) env))
+              (current (location-get target-location))
+              (new-im (complex-real-value
+                       (eval-expr (assoc-arg-expr args 'im 1) env)
+                       "Set_Im")))
+         (cond
+           ((complex-value? current)
+            (let ((z (complex-pair current)))
+              (location-set!
+               target-location
+               (make-complex-value (complex-value-type current)
+                                   (car z) new-im))))
+           ((imaginary-value? current)
+            (location-set!
+             target-location
+             (make-imaginary-value (imaginary-value-type current)
+                                   new-im)))
+           (else (ada-internal-error "Set_Im needs a Complex or Imaginary target")))
+         #f))
+      ((compose_from_cartesian)
+       (let* ((re-entry (complex-raw-entry entries 're 0))
+              (im-entry (complex-raw-entry entries 'im 1)))
+         (cond
+           ((and re-entry im-entry)
+            (let ((re (cdr re-entry)) (im (cdr im-entry)))
+              (make-complex-value
+               complex-type
+               (if (number-value? re) (inexact re) (complex-re re))
+               (if (number-value? im) (inexact im) (complex-im im)))))
+           (re-entry
+            (let ((v (cdr re-entry)))
+              (if (imaginary-value? v)
+                  (make-complex-value complex-type 0.0
+                                      (imaginary-value-coefficient v))
+                  (make-complex-value complex-type
+                                      (complex-real-value
+                                       v "Compose_From_Cartesian")
+                                      0.0))))
+           (im-entry
+            (let ((v (cdr im-entry)))
+              (make-complex-value
+               complex-type 0.0
+               (if (imaginary-value? v)
+                   (imaginary-value-coefficient v)
+                   (complex-real-value v "Compose_From_Cartesian")))))
+           (else
+            (ada-internal-error
+             "Compose_From_Cartesian needs Re and/or Im")))))
+      ((modulus)
+       (complex-modulus-of (math-param entries 'x 0 #f)))
+      ((abs)
+       (let ((value (math-param entries 'right 0 #f)))
+         (if (or (complex-value? value) (imaginary-value? value)
+                 (number-value? value))
+             (complex-modulus-of value)
+             (ada-internal-error "abs requires a complex value"))))
+      ((argument)
+       (let* ((x (math-param entries 'x 0 #f))
+              (cycle-entry (complex-raw-entry entries 'cycle 1))
+              (angle (complex-argument-pair (complex-pair x))))
+         (if cycle-entry
+             (let ((cycle (complex-real-value (cdr cycle-entry) "Argument")))
+               (if (<= cycle 0.0)
+                   (raise-argument-error! "Argument Cycle must be positive")
+                   (* angle (/ cycle math-two-pi))))
+             angle)))
+      ((compose_from_polar)
+       (let* ((modulus (complex-real-value
+                        (math-param entries 'modulus 0 #f)
+                        "Compose_From_Polar"))
+              (argument (complex-real-value
+                         (math-param entries 'argument 1 #f)
+                         "Compose_From_Polar"))
+              (cycle-entry (complex-raw-entry entries 'cycle 2)))
+         (cond
+           ((= modulus 0.0)
+            (make-complex-value complex-type 0.0 0.0))
+           ((not cycle-entry)
+            (make-complex-value complex-type
+                                (* modulus (cos argument))
+                                (* modulus (sin argument))))
+           (else
+            (let ((cycle (complex-real-value (cdr cycle-entry)
+                                             "Compose_From_Polar")))
+              (if (<= cycle 0.0)
+                  (raise-argument-error!
+                   "Compose_From_Polar Cycle must be positive")
+                  (cond
+                    ((= argument 0.0)
+                     (make-complex-value complex-type modulus 0.0))
+                    ((= argument (/ cycle 4.0))
+                     (make-complex-value complex-type 0.0 modulus))
+                    ((= argument (/ cycle 2.0))
+                     (make-complex-value complex-type (- modulus) 0.0))
+                    ((= argument (* 3.0 (/ cycle 4.0)))
+                     (make-complex-value complex-type 0.0 (- modulus)))
+                    (else
+                     (let ((angle (/ (* math-two-pi argument) cycle)))
+                       (make-complex-value
+                        complex-type
+                        (* modulus (cos angle))
+                        (* modulus (sin angle))))))))))))
+      ((conjugate)
+       (complex-conjugate-value (math-param entries 'x 0 #f)))
+      ((+ - abs)
+       (if (= (length args) 1)
+           (complex-unary-op op (math-param entries 'right 0 #f))
+           (complex-binary-op op
+                              (math-param entries 'left 0 #f)
+                              (math-param entries 'right 1 #f))))
+      ((* / ** < <= > >=)
+       (complex-binary-op op
+                          (math-param entries 'left 0 #f)
+                          (math-param entries 'right 1 #f)))
+      (else (ada-internal-error "unknown complex types operation")))))
+
+(define (install-complex-types-package! name frame env real-type)
+  (let* ((stem (symbol->string name))
+         (complex-type
+          (make-record-type
+           (string->symbol (string-append stem ".complex"))
+           (list (list 're real-type) (list 'im real-type))))
+         (imaginary-type
+          (make-imaginary-type
+           (string->symbol (string-append stem ".imaginary"))
+           real-type complex-type)))
+    (register-complex-record-type! complex-type real-type imaginary-type)
+    (define-type! 'complex complex-type (list frame))
+    (define-type! 'imaginary imaginary-type (list frame))
+    (define-object! 'i
+                    (make-cell imaginary-type #f
+                               (make-imaginary-value imaginary-type 1.0))
+                    (list frame))
+    (define-object! 'j
+                    (make-cell imaginary-type #f
+                               (make-imaginary-value imaginary-type 1.0))
+                    (list frame))
+    (for-each
+     (lambda (op)
+       (define-proc!
+        op
+        (builtin (string-append "complex." stem "."
+                                (symbol->string op))
+                 (lambda (args) #f)
+                 (list 'complex op complex-type imaginary-type real-type))
+        (list frame)))
+     '(re im set_re set_im compose_from_cartesian modulus abs
+       argument compose_from_polar conjugate + - * / ** < <= > >=))
+    (register-package-frame! name frame)
+    (mirror-package! name frame env)
+    (list complex-type imaginary-type real-type)))
+
+(define (complex-math-result-type value default-type)
+  (cond ((complex-value? value) (complex-value-type value))
+        ((imaginary-value? value)
+         (imaginary-type-complex-type (imaginary-value-type value)))
+        (else default-type)))
+
+(define (complex-math-value op value default-type)
+  (let* ((ctype (complex-math-result-type value default-type))
+         (z (complex-pair value))
+         (result
+          (case op
+            ((sqrt) (cp-sqrt z))
+            ((log) (cp-log z))
+            ((exp) (cp-exp z))
+            ((sin) (cp-sin z))
+            ((cos) (cp-cos z))
+            ((tan) (cp-tan z))
+            ((cot) (cp-cot z))
+            ((arcsin) (cp-arcsin z))
+            ((arccos) (cp-arccos z))
+            ((arctan) (cp-arctan z))
+            ((arccot) (cp-arccot z))
+            ((sinh) (cp-sinh z))
+            ((cosh) (cp-cosh z))
+            ((tanh) (cp-tanh z))
+            ((coth) (cp-coth z))
+            ((arcsinh) (cp-arcsinh z))
+            ((arccosh) (cp-arccosh z))
+            ((arctanh) (cp-arctanh z))
+            ((arccoth) (cp-arccoth z))
+            (else (ada-internal-error
+                   "unknown complex elementary function")))))
+    (make-complex-value ctype (car result) (cdr result))))
+
+(define (execute-complex-math-builtin proc args env)
+  (let* ((data (builtin-data proc))
+         (op (cadr data))
+         (default-complex-type (caddr data))
+         (entries (evaluate-raw-args args env)))
+    (case op
+      ((**)
+       (let* ((left (math-param entries 'left 0 #f))
+              (right (math-param entries 'right 1 #f))
+              (ctype (complex-result-type left right))
+              (ctype (or ctype default-complex-type))
+              (lp (complex-pair left))
+              (rp (complex-pair right))
+              (z (cp-pow lp rp)))
+         (make-complex-value ctype (car z) (cdr z))))
+      (else
+       (complex-math-value op (math-param entries 'x 0 #f)
+                           default-complex-type)))))
+
+(define (install-complex-elementary-functions-package!
+         name frame env complex-type imaginary-type real-type)
+  (let ((stem (symbol->string name)))
+    (define-type! 'complex_type complex-type (list frame))
+    (for-each
+     (lambda (op)
+       (define-proc!
+        op
+        (builtin (string-append "complex_math." stem "."
+                                (symbol->string op))
+                 (lambda (args) #f)
+                 (list 'complex-math op complex-type
+                       imaginary-type real-type))
+        (list frame)))
+     '(sqrt log exp ** sin cos tan cot arcsin arccos arctan arccot
+       sinh cosh tanh coth arcsinh arccosh arctanh arccoth))
+    (register-package-frame! name frame)
+    (mirror-package! name frame env)))
+
+(define (install-predefined-complex-packages! env)
+  (let* ((frame (make-frame))
+         (info (install-complex-types-package!
+                'ada.numerics.complex_types frame env
+                (lookup-type 'float env)))
+         (complex-type (car info))
+         (imaginary-type (cadr info))
+         (real-type (caddr info))
+         (ef-frame (make-frame)))
+    (register-package-frame! 'complex_types frame)
+    (mirror-package! 'complex_types frame env)
+    (install-complex-elementary-functions-package!
+     'ada.numerics.complex_elementary_functions
+     ef-frame env complex-type imaginary-type real-type)
+    (register-package-frame! 'complex_elementary_functions ef-frame)
+    (mirror-package! 'complex_elementary_functions ef-frame env)))
+
+(define (actual-package-name actuals env)
+  (let ((actual (if (pair? actuals) (car actuals) #f)))
+    (cond
+      ((not actual) #f)
+      ((eq? (car actual) 'type-ref) (cadr actual))
+      ((eq? (car actual) 'generic-actual)
+       (let ((expr (caddr actual)))
+         (cond ((and (pair? expr) (eq? (car expr) 'name)) (cadr expr))
+               ((and (pair? expr) (eq? (car expr) 'select))
+                (dotted-name expr))
+               (else #f))))
+      (else #f))))
+
+(define (frame-lookup-type frame name)
+  (let ((entry (assq name (frame-slot frame 1))))
+    (and entry (cdr entry))))
+
+(define (install-generic-complex-elementary-package!
+         name frame env package-name)
+  (let* ((resolved (or (expand-package-alias package-name) package-name))
+         (source-frame (find-package-frame resolved))
+         (complex-type (and source-frame
+                            (frame-lookup-type source-frame 'complex)))
+         (imaginary-type (and source-frame
+                              (frame-lookup-type source-frame 'imaginary))))
+    (when (or (not complex-type) (not imaginary-type))
+      (ada-internal-error
+       "Generic_Complex_Elementary_Functions needs a Complex_Types instance"))
+    (install-complex-elementary-functions-package!
+     name frame env complex-type imaginary-type
+     (complex-type-real-type complex-type))))
+
 (define (make-global-environment)
   (set! *predefined-exceptions* '())
   (let ((env (list (make-frame))))
@@ -2148,6 +2866,7 @@
     (install-characters-handling! env)
     (install-numerics-package! env)
     (install-elementary-functions-package! env)
+    (install-predefined-complex-packages! env)
     (install-float-random-package! env)
     (let ((address-type (make-scalar-type 'address 'integer 0 2305843009213693951)))
       (define-type! 'address address-type env)
@@ -6660,6 +7379,7 @@
                value))
          (make-enum-value type (enum-low type))))
     ((access) (null-access))
+    ((imaginary-type) (make-imaginary-value type 0.0))
     ((random-generator)
      (make-random-generator type random-default-seed))
     ((random-state) (make-random-state type 0))
@@ -7306,19 +8026,22 @@
                      (else '()))))
     (let loop ((ps procs) (acc '()))
       (cond ((null? ps) (reverse acc))
+            ((builtin? (car ps)) (loop (cdr ps) (cons (car ps) acc)))
             ((= (length (procedure-params (car ps))) arity)
              (loop (cdr ps) (cons (car ps) acc)))
             (else (loop (cdr ps) acc))))))
 
 (define (operator-match? proc values expected)
-  (and (or (not expected)
-           (let ((ret (procedure-return proc)))
-             (and ret (eq? (type-name ret) (type-name expected)))))
-       (let loop ((ps (procedure-params proc)) (vs values))
-         (cond ((null? ps) #t)
-               ((null? vs) #f)
-               (else (and (type-accepts? (caddr (car ps)) (car vs))
-                          (loop (cdr ps) (cdr vs))))))))
+  (if (builtin? proc)
+      #t
+      (and (or (not expected)
+               (let ((ret (procedure-return proc)))
+                 (and ret (eq? (type-name ret) (type-name expected)))))
+           (let loop ((ps (procedure-params proc)) (vs values))
+             (cond ((null? ps) #t)
+                   ((null? vs) #f)
+                   (else (and (type-accepts? (caddr (car ps)) (car vs))
+                              (loop (cdr ps) (cdr vs)))))))))
 
 (define (derived-procedure? proc)
   (let loop ((entries *derived-procedures*))
@@ -8813,6 +9536,18 @@
           (let ((result (execute-math-builtin proc args env)))
             (set! *statement-call* saved-statement-call)
             result))
+         ((and (builtin-data proc)
+               (eq? (car (builtin-data proc)) 'complex))
+          (set! *statement-call* #f)
+          (let ((result (execute-complex-builtin proc args env)))
+            (set! *statement-call* saved-statement-call)
+            result))
+         ((and (builtin-data proc)
+               (eq? (car (builtin-data proc)) 'complex-math))
+          (set! *statement-call* #f)
+          (let ((result (execute-complex-math-builtin proc args env)))
+            (set! *statement-call* saved-statement-call)
+            result))
          ((member (builtin-name proc)
                   '("ada.integer_text_io.get" "integer_io.get"
                     "ada.float_text_io.get" "float_io.get"
@@ -9413,18 +10148,21 @@
                       result)))
 
 (define (eval-unary op value)
-  (case op
-    ((-) (if (number-value? value) (- value)
-             (ada-internal-error "unary - requires a number")))
-    ((+) value)
-    ((not)
-     (cond ((character-set-value? value) (character-set-complement value))
-           ((boolean-value? value) (not value))
-           ((boolean-array? value) (boolean-array-not value))
-           (else (ada-internal-error "not requires a boolean or Boolean array"))))
-    ((abs) (if (number-value? value) (abs value)
-               (ada-internal-error "abs requires a number")))
-    (else (ada-internal-error "unknown unary operator"))))
+  (if (and (memq op '(+ - abs))
+           (or (complex-value? value) (imaginary-value? value)))
+      (complex-unary-op op value)
+      (case op
+        ((-) (if (number-value? value) (- value)
+                 (ada-internal-error "unary - requires a number")))
+        ((+) value)
+        ((not)
+         (cond ((character-set-value? value) (character-set-complement value))
+               ((boolean-value? value) (not value))
+               ((boolean-array? value) (boolean-array-not value))
+               (else (ada-internal-error "not requires a boolean or Boolean array"))))
+        ((abs) (if (number-value? value) (abs value)
+                   (ada-internal-error "abs requires a number")))
+        (else (ada-internal-error "unknown unary operator")))))
 
 (define (aggregate-expression? expr)
   (and (pair? expr) (eq? (car expr) 'aggregate)))
@@ -9640,9 +10378,15 @@
                   (character-set-binary 'difference left right)
                   (arith-sub left right)))
          ((*)
-          (cond ((and (number-value? left) (not (number-value? right)))
+          (cond ((and (number-value? left)
+                      (not (number-value? right))
+                      (not (complex-value? right))
+                      (not (imaginary-value? right)))
                  (replicate-value left right))
-                ((and (not (number-value? left)) (number-value? right))
+                ((and (not (number-value? left))
+                      (number-value? right)
+                      (not (complex-value? left))
+                      (not (imaginary-value? left)))
                  (replicate-value right left))
                 (else (arith-mul left right))))
          ((/) (arith-div left right))
@@ -9700,20 +10444,31 @@
 (define (numeric-pair a b)
   (and (number-value? a) (number-value? b)))
 
+(define (complex-operand? value)
+  (or (complex-value? value) (imaginary-value? value)))
+
 (define (arith-add a b)
-  (cond ((and (exact-integer-value? a) (exact-integer-value? b)) (+ a b))
+  (cond ((or (complex-operand? a) (complex-operand? b))
+         (complex-binary-op '+ a b))
+        ((and (exact-integer-value? a) (exact-integer-value? b)) (+ a b))
         ((numeric-pair a b) (+ (inexact a) (inexact b)))
         (else (ada-internal-error "+ requires numbers"))))
 (define (arith-sub a b)
-  (cond ((and (exact-integer-value? a) (exact-integer-value? b)) (- a b))
+  (cond ((or (complex-operand? a) (complex-operand? b))
+         (complex-binary-op '- a b))
+        ((and (exact-integer-value? a) (exact-integer-value? b)) (- a b))
         ((numeric-pair a b) (- (inexact a) (inexact b)))
         (else (ada-internal-error "- requires numbers"))))
 (define (arith-mul a b)
-  (cond ((and (exact-integer-value? a) (exact-integer-value? b)) (* a b))
+  (cond ((or (complex-operand? a) (complex-operand? b))
+         (complex-binary-op '* a b))
+        ((and (exact-integer-value? a) (exact-integer-value? b)) (* a b))
         ((numeric-pair a b) (* (inexact a) (inexact b)))
         (else (ada-internal-error "* requires numbers"))))
 (define (arith-div a b)
-  (cond ((and (exact-integer-value? a) (exact-integer-value? b))
+  (cond ((or (complex-operand? a) (complex-operand? b))
+         (complex-binary-op '/ a b))
+        ((and (exact-integer-value? a) (exact-integer-value? b))
          (if (= b 0)
              (raise-constraint! "division by zero")
              (quotient a b)))
@@ -9723,7 +10478,9 @@
              (/ (inexact a) (inexact b))))
         (else (ada-internal-error "/ requires numbers"))))
 (define (arith-pow a b)
-  (cond ((and (exact-integer-value? a) (exact-integer-value? b) (>= b 0))
+  (cond ((or (complex-operand? a) (complex-operand? b))
+         (complex-binary-op '** a b))
+        ((and (exact-integer-value? a) (exact-integer-value? b) (>= b 0))
          (expt a b))
         ((and (number-value? a) (number-value? b))
          (if (or (flonum-value? a) (flonum-value? b))
@@ -9828,7 +10585,12 @@
         (else (ada-internal-error "& requires strings, characters or arrays"))))
 
 (define (compare-values a b op)
-  (cond ((and (number-value? a) (number-value? b)) (op a b))
+  (cond ((or (imaginary-value? a) (imaginary-value? b))
+         (if (and (imaginary-value? a) (imaginary-value? b))
+             (op (imaginary-value-coefficient a)
+                 (imaginary-value-coefficient b))
+             (ada-internal-error "ordering requires matching discrete types")))
+        ((and (number-value? a) (number-value? b)) (op a b))
         ((and (char? a) (char? b)) (op (char->integer a) (char->integer b)))
         ((and (boolean-value? a) (boolean-value? b))
          (op (if a 1 0) (if b 1 0)))
@@ -10540,6 +11302,7 @@
     ((access-value? value) (access-value-type value))
         ((array-value? value) (array-value-type value))
         ((record-value? value) (record-value-type value))
+        ((imaginary-value? value) (imaginary-value-type value))
         ((random-generator? value) (random-generator-type value))
         ((random-state? value) (random-state-type value))
         ((text-file? value)
@@ -12240,6 +13003,19 @@
                                                currency fill separator radix)
              (register-package-frame! name frame)
              (mirror-package! name frame env)))
+        ((or (eq? resolved 'generic_complex_types)
+             (eq? (symbol-last-suffix resolved) 'generic_complex_types))
+         (let* ((frame (make-frame))
+                (real-type
+                 (resolve-generic-float-actual actual-specs env)))
+           (install-complex-types-package! name frame env real-type)))
+        ((or (eq? resolved 'generic_complex_elementary_functions)
+             (eq? (symbol-last-suffix resolved)
+                  'generic_complex_elementary_functions))
+         (let* ((frame (make-frame))
+                (package-name (actual-package-name actual-specs env)))
+           (install-generic-complex-elementary-package!
+            name frame env package-name)))
         ((or (eq? resolved 'generic_elementary_functions)
              (eq? (symbol-last-suffix resolved)
                   'generic_elementary_functions))
@@ -12991,6 +13767,7 @@
   (set! *current-input-file* #f)
   (set! *text-files* '())
   (set! *random-reset-count* 0)
+  (set! *complex-type-registry* '())
   (let ((env (make-global-environment))
         (specs '())
         (bodies '())

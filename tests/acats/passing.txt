@@ -153,3 +153,5 @@ cxf3a05
 cxf3a06
 cxf3a07
 cxf3a08
+cxg1001
+cxg1004
