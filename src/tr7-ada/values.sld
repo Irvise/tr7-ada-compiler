@@ -38,6 +38,7 @@
     register-builtin-bounded-max!
     builtin-bounded-max
     same-procedure-binding?
+    find-raw-entry
     predefined-exception
     raise-constraint!
     raise-program-error!
@@ -249,5 +250,19 @@
            (same-builtin-data? a b))
       (and (overload-set? a) (overload-set? b)
            (equal? (overload-set-procs a) (overload-set-procs b)))))
+
+
+(define (find-raw-entry entries key)
+  (let loop ((es entries))
+    (cond ((null? es) #f)
+          ((and (pair? (caar es))
+                (equal? (caar es) key))
+           (car es))
+          ((and (symbol? key) (eq? (caar es) key))
+           (car es))
+          ((and (number? key) (number? (caar es))
+                (= (caar es) key))
+           (car es))
+          (else (loop (cdr es))))))
 
 ))
