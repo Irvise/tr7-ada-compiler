@@ -61,9 +61,12 @@ silently doing something different.
   `new T'(A, 3, ...)`; discriminant-dependent component types.
 - Private and limited-private type declarations with full record, scalar
   and array views in package private parts; deferred constant completion.
-- Tagged records, record extensions (`new Parent with record`), null
-  extensions, class-wide types (`T'Class`), extension aggregates,
-  `others => <>` defaults and `Default_Value` aspects.
+- Tagged records, abstract tagged types, record extensions
+  (`new Parent with record`), null extensions, class-wide types
+  (`T'Class`), extension aggregates, `others => <>` defaults and
+  `Default_Value` aspects.
+- Abstract primitive subprogram declarations and overriding in derived
+  tagged types.
 - Tagged-aware overload selection and primitive dispatch for record values.
 - Array aggregate defaults with `<>`, `others => <>`, multiple index choices
   (`2 | 3 =>`), `Default_Value` and `Default_Component_Value`, including
@@ -212,8 +215,8 @@ silently doing something different.
   checking.
 - Tasking, protected objects, rendezvous.
 - Full controlled-type semantics (anonymous controlled results, complete
-  finalization-order edge cases), interfaces, abstract tagged types, and
-  full class-wide/interface dispatch.
+  finalization-order edge cases), interfaces, and full class-wide/interface
+  dispatch.
 - Full concurrent tasking: select `else`, entry queues/counts, real timing,
   task activation/termination rules, abort and protected objects.
 - Some run-time checks (subtype range checks, division by zero, index/slice

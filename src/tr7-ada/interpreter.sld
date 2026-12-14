@@ -2549,6 +2549,14 @@
                   args))))
     (else #f))))
 
+(define (dotted-operator-suffix name)
+  (let ((text (symbol->string name)))
+    (let loop ((ops '("=" "/=" "<" "<=" ">" ">=" "+" "-" "*" "/" "**" "&")))
+      (cond ((null? ops) #f)
+            ((string-suffix? (string-append "." (car ops)) text)
+             (string->symbol (car ops)))
+            (else (loop (cdr ops)))))))
+
 (define (eval-apply expr env)
   (let* ((base-expr (cadr expr))
          (args (caddr expr))
@@ -2572,6 +2580,14 @@
          (eval-procedure-call (lookup-proc full env) args env))
         ((and full (lookup-type full env))
          (eval-conversion (lookup-type full env) args env))
+        ((and full (dotted-operator-suffix full)
+              (not (any (lambda (a) (not (eq? (car a) 'pos))) args)))
+         (let* ((op (dotted-operator-suffix full))
+                (exprs (map cadr args)))
+           (case (length exprs)
+             ((1) (eval-unary op (eval-expr (car exprs) env)))
+             ((2) (eval-binary op (car exprs) (cadr exprs) env))
+             (else (ada-internal-error "unsupported operator arity")))))
         (else
          (cond
            ((and (pair? base-expr) (eq? (car base-expr) 'name))
@@ -2788,9 +2804,16 @@
     (let ((index (car values)))
       (if (and (pair? index) (eq? (car index) 'range))
           (let ((low (cadr index)) (high (caddr index)))
-            (if (or (< low 1) (> high (string-length string)) (< high low))
-                (raise-constraint! "string slice out of range"))
-            (substring string (- low 1) high))
+            (cond
+              ((< high (- low 1))
+               (raise-constraint! "string slice out of range"))
+              ((= high (- low 1))
+               (if (or (< low 1) (> low (+ (string-length string) 1)))
+                   (raise-constraint! "string slice out of range")
+                   ""))
+              ((or (< low 1) (> high (string-length string)))
+               (raise-constraint! "string slice out of range"))
+              (else (substring string (- low 1) high))))
           (begin
             (if (or (< index 1) (> index (string-length string)))
                 (raise-constraint! "string index out of range"))
@@ -3875,7 +3898,13 @@
         (let* ((slice-low (cadr index))
                (slice-high (caddr index))
                (count (max 0 (+ (- slice-high slice-low) 1))))
-          (if (or (< slice-low 1) (> slice-high (string-length base)))
+          (if (cond
+                ((< slice-high (- slice-low 1)) #t)
+                ((= slice-high (- slice-low 1))
+                 (or (< slice-low 1)
+                     (> slice-low (+ (string-length base) 1))))
+                (else (or (< slice-low 1)
+                          (> slice-high (string-length base)))))
               (raise-constraint! "string slice out of range"))
           (make-location
            (make-string-type 'string 1 (+ slice-low count -1))
@@ -4425,6 +4454,8 @@
                    elem name dims)))
                ((incomplete-type-decl)
                 (make-private-type name))
+               ((extension-private-def)
+                (make-private-type name))
                ((task-type-decl)
                 (make-task-type name (cadr def)))
                ((null-record-def)
@@ -4551,31 +4582,30 @@
        (when (memq (car def) '(generic-range-def generic-enum-def))
          (set! *generic-formal-type-names*
                (cons name *generic-formal-type-names*)))
-       (if (and (eq? (car def) 'derived-def)
-                (let ((spec (cadr def)))
-                  (let ((b (resolve-type-spec
-                            (if (and (pair? spec)
-                                     (eq? (car spec) 'range-type))
-                                (list 'type-ref (cadr spec))
-                                spec)
-                            env)))
-                    (or (scalar-type? b) (enum-type? b)))))
-           (let ((spec (cadr def)))
-             (let* ((range-constrained
-                     (and (pair? spec) (eq? (car spec) 'range-type)))
-                    (base (resolve-type-spec
-                           (if range-constrained
-                               (list 'type-ref (cadr spec))
-                               spec)
-                           env)))
-               (when range-constrained
-                 (record-derived-type-parent! (type-name descriptor)
-                                              (type-name base)))
-               (derive-primitive-subprograms!
-                base
-                (if range-constrained base descriptor)
-                (if range-constrained base descriptor)
-                env))))
+       (cond
+         ((eq? (car def) 'record-extension-def)
+          (let ((base (resolve-type-spec (cadr def) env)))
+            (derive-primitive-subprograms!
+             base descriptor descriptor env)))
+         ((eq? (car def) 'derived-def)
+          (let ((spec (cadr def)))
+            (let* ((range-constrained
+                    (and (pair? spec) (eq? (car spec) 'range-type)))
+                   (base (resolve-type-spec
+                          (if range-constrained
+                              (list 'type-ref (cadr spec))
+                              spec)
+                          env)))
+              (when (and range-constrained
+                         (or (scalar-type? base) (enum-type? base)))
+                (record-derived-type-parent! (type-name descriptor)
+                                             (type-name base)))
+              (if (or (scalar-type? base) (enum-type? base))
+                  (derive-primitive-subprograms!
+                   base
+                   (if range-constrained base descriptor)
+                   (if range-constrained base descriptor)
+                   env))))))
        (if (enum-type? descriptor)
            (let loop ((literals (enum-literals descriptor)) (i 0))
              (when (pair? literals)
@@ -4738,6 +4768,8 @@
        (exec-declarations (cadr decl) env)
        (set! *private-scope* saved)))
     ((incomplete-type-decl)
+     (define-type! (cadr decl) (make-private-type (cadr decl)) env))
+    ((extension-private-def)
      (define-type! (cadr decl) (make-private-type (cadr decl)) env))
     ((generic-object-decl) (if #f #f))
     ((task-type-decl)

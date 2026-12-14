@@ -27,7 +27,7 @@ for test in "$@"; do
   cp "$ROOT"/tests/acats/support/report.ads "$out/" 2>/dev/null || true
   cp "$ROOT"/tests/acats/support/report.adb "$out/" 2>/dev/null || true
   case "$test" in
-    c760*|c431a*|c433a*)
+    c760*|c431a*|c433a*|c393*)
       cp "$ROOT"/tests/acats/support/tctouch.ada "$out/" 2>/dev/null || true
       ;;
   esac

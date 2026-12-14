@@ -62,6 +62,16 @@
         (token-value (advance-token!))
         (parse-error "expected an identifier"))))
 
+(define (expect-selected-component-name!)
+  (let ((k (token-kind (peek-token))))
+    (cond
+      ((or (eq? k 'ident) (eq? k 'keyword))
+       (token-value (advance-token!)))
+      ((and (eq? k 'string)
+            (operator-name? (token-value (peek-token))))
+       (string->symbol (token-value (advance-token!))))
+      (else (parse-error "expected a component or operator name")))))
+
 (define *operator-symbols*
   '("=" "/=" "<" "<=" ">" ">=" "+" "-" "*" "/" "**" "&"
     "abs" "not" "and" "or" "xor" "mod" "rem"))
@@ -106,7 +116,7 @@
       (cond
         ((peek-value? ".")
          (advance-token!)
-         (loop (list 'select base (expect-any-name!))))
+         (loop (list 'select base (expect-selected-component-name!))))
         ((peek-value? "(")
          (loop (list 'apply base (parse-argument-list))))
         ((eq? (token-kind (peek-token)) 'tick)
@@ -720,6 +730,12 @@
          (let ((target (parse-selected-name)))
            (expect-value! ";")
            (list 'subprogram-rename name is-function params ret target)))
+        ((and (peek-keyword? 'is)
+              (token-is-keyword? (peek-token-n 1) 'abstract))
+         (advance-token!)
+         (advance-token!)
+         (expect-value! ";")
+         (list 'subprogram-forward name is-function params ret))
         (else
             (expect-keyword! 'is)
             (if (peek-value? "(")
@@ -836,6 +852,8 @@
                          (expect-keyword! 'end)
                          (expect-keyword! 'record)
                          (list 'record-extension-def base (car parts))))
+                      ((accept-keyword! 'private)
+                       (list 'extension-private-def base))
                       (else (parse-error "expected record in type extension")))
                     (list 'derived-def base digits delta low high))))
              ((accept-keyword! 'private)
@@ -885,6 +903,21 @@
                 (expect-value! ")")
                 (expect-keyword! 'of)
                 (list 'array-def indices (parse-type-spec))))
+             ((accept-keyword! 'abstract)
+              (expect-keyword! 'tagged)
+              (accept-keyword! 'limited)
+              (cond
+                ((accept-keyword! 'null)
+                 (expect-keyword! 'record)
+                 (list 'null-tagged-record-def))
+                ((accept-keyword! 'record)
+                 (let ((parts (parse-record-fields)))
+                   (expect-keyword! 'end)
+                   (expect-keyword! 'record)
+                   (list 'tagged-record-def (car parts) discriminants (cadr parts))))
+                ((accept-keyword! 'private)
+                 (list 'private-def discriminants))
+                (else (parse-error "expected record in abstract tagged type"))))
              ((accept-keyword! 'tagged)
               (accept-keyword! 'limited)
               (cond
@@ -1256,9 +1289,15 @@
     (cond
       ((peek-keyword? 'with)
        (advance-token!)
-       (let ((name (parse-selected-name)))
-         (expect-value! ";")
-         (loop (cons (list 'with-clause name) acc))))
+       (let names ((entries '()))
+         (let ((name (parse-selected-name)))
+           (if (accept-value! ",")
+               (names (cons (list 'with-clause name) entries))
+               (begin
+                 (expect-value! ";")
+                 (loop (append (reverse (cons (list 'with-clause name)
+                                              entries))
+                               acc)))))))
       ((peek-keyword? 'use)
        (advance-token!)
        (let ((name (parse-selected-name)))
