@@ -131,11 +131,12 @@
           (newline))
         files))
       (else
-       (let ((units (map (lambda (path)
-                           (let ((source (read-file path)))
-                             (set! *diag-source* source)
-                             (parse-source source)))
-                         files)))
+       (let ((units (apply append
+                           (map (lambda (path)
+                                  (let ((source (read-file path)))
+                                    (set! *diag-source* source)
+                                    (parse-source-units source)))
+                                files))))
          (cond
            ((eq? mode 'ast)
             (write units)

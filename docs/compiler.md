@@ -61,6 +61,10 @@ silently doing something different.
   `new T'(A, 3, ...)`; discriminant-dependent component types.
 - Private and limited-private type declarations with full record, scalar
   and array views in package private parts; deferred constant completion.
+- Tagged records, record extensions (`new Parent with record`), null
+  extensions, class-wide types (`T'Class`), extension aggregates,
+  `others => <>` defaults and `Default_Value` aspects.
+- Tagged-aware overload selection and primitive dispatch for record values.
 - Derived subprograms are inherited with substituted profiles, including
   their original default expressions.
 - Subprogram parameters with `in`, `out`, `in out`, and defaults; calls may
@@ -193,8 +197,8 @@ silently doing something different.
 - Generic formal objects/subprograms/packages and full generic contract
   checking.
 - Tasking, protected objects, rendezvous.
-- Controlled types.
-- Tagged types, interfaces, class-wide programming.
+- Controlled types, interfaces, abstract tagged types, and full
+  class-wide/interface dispatch.
 - Some run-time checks (subtype range checks, division by zero, index/slice
   bounds) raise a catchable `Constraint_Error`. Other interpreter errors and
   arithmetic overflow remain ordinary diagnostics.

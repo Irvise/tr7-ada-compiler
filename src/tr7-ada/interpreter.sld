@@ -312,6 +312,9 @@
 (define (private-type? t) (and (pair? t) (eq? (car t) 'private)))
 (define (make-string-type name low high) (list 'string name low high))
 (define (make-access-type name designated) (list 'access name designated))
+(define (make-class-wide-type name base) (list 'class-wide name base))
+(define (class-wide-type? t) (and (pair? t) (eq? (car t) 'class-wide)))
+(define (class-wide-base t) (caddr t))
 
 (define (scalar-base t) (caddr t))
 (define (scalar-low t) (cadddr t))
@@ -622,6 +625,10 @@
           (or (null-access? value)
               (type-accepts? (access-type-designated type)
                              (location-get (access-value-cell value))))))
+    ((class-wide)
+     (and (record-value? value)
+          (record-descendant-of? (record-value-type value)
+                                 (type-name (class-wide-base type)))))
     (else #f)))
 
 (define (require-type type value where)
@@ -877,6 +884,7 @@
     (define-type! 'float (make-scalar-type 'float 'float #f #f) env)
     (define-type! 'short_float (make-scalar-type 'short_float 'float #f #f) env)
     (define-type! 'long_float (make-scalar-type 'long_float 'float #f #f) env)
+    (define-type! 'duration (make-scalar-type 'duration 'float 0.0 #f) env)
     (define-type! 'boolean (make-scalar-type 'boolean 'boolean #f #t) env)
     (define-type! 'character (make-scalar-type 'character 'character #f #f) env)
     (define-type! 'string (make-string-type 'string 1 #f) env)
@@ -918,6 +926,25 @@
 (define *anonymous-type-counter* 0)
 (define *derived-type-parents* '())
 (define *generic-formal-type-names* '())
+(define *tagged-type-parents* '())
+(define *type-default-values* '())
+
+(define (mark-tagged-type! name parent-name)
+  (set! *tagged-type-parents* (cons (cons name parent-name) *tagged-type-parents*)))
+
+(define (tagged-type-parent name)
+  (let ((entry (assq name *tagged-type-parents*)))
+    (and entry (cdr entry))))
+
+(define (record-descendant-of? type base-name)
+  (let loop ((name (type-name type)))
+    (or (eq? name base-name)
+        (let ((parent (tagged-type-parent name)))
+          (and parent (loop parent))))))
+
+(define (type-default-value name)
+  (let ((entry (assq name *type-default-values*)))
+    (and entry (cdr entry))))
 
 (define (record-derived-type-parent! name parent-name)
   (set! *derived-type-parents*
@@ -1139,6 +1166,14 @@
                                (cadr (car dims))
                                (caddr (car dims))
                                elem name dims))))
+    ((class-wide-ref)
+     (let ((base (lookup-type (cadr spec) env)))
+       (if (not base)
+           (ada-internal-error
+            (string-append "undeclared class-wide type "
+                           (symbol->string (cadr spec)))))
+       (make-class-wide-type (symbol-append (type-name base) "-class")
+                             base)))
     ((access-spec)
      (make-access-type (fresh-anonymous-type-name)
                        (resolve-type-spec (cadr spec) env)))
@@ -1164,6 +1199,7 @@
 (define (default-value type)
   (case (type-tag type)
     ((scalar)
+     (or (type-default-value (type-name type))
      (case (scalar-base type)
        ((integer) (if (exact-integer-value? (scalar-low type))
                       (scalar-low type) 0))
@@ -1171,8 +1207,14 @@
                     (scalar-low type) 0.0))
        ((boolean) (if (boolean? (scalar-low type)) (scalar-low type) #f))
        ((character) (if (char? (scalar-low type)) (scalar-low type) #\nul))
-       (else (ada-internal-error "cannot default this scalar type"))))
-    ((enum) (make-enum-value type (enum-low type)))
+       (else (ada-internal-error "cannot default this scalar type")))))
+    ((enum)
+     (if (type-default-value (type-name type))
+         (let ((value (type-default-value (type-name type))))
+           (if (enum-value? value)
+               (make-enum-value type (enum-value-index value))
+               value))
+         (make-enum-value type (enum-low type))))
     ((access) (null-access))
     ((string)
      (if (string-high type)
@@ -1626,7 +1668,8 @@
                  (ada-internal-error "too many record aggregate components"))
              (let* ((field (list-ref fields next))
                     (value (eval-expr-typed (cadr assoc) env (cadr field))))
-               (location-set! (cdr (list-ref cells next)) value)
+               (unless (box-expression? value)
+                 (location-set! (cdr (list-ref cells next)) value))
                (vector-set! used next #t)
                (set! next (+ next 1))))
             ((named)
@@ -1641,11 +1684,12 @@
                    (ada-internal-error
                     (string-append "unknown record component "
                                    (symbol->string name))))
-               (let ((field (list-ref fields index))
-                     (cell (list-ref cells index)))
-                 (location-set! (cdr cell)
-                                (eval-expr-typed (caddr assoc) env
-                                                 (cadr field)))
+               (let* ((field (list-ref fields index))
+                      (cell (list-ref cells index))
+                      (value (eval-expr-typed (caddr assoc) env
+                                              (cadr field))))
+                 (unless (box-expression? value)
+                   (location-set! (cdr cell) value))
                  (vector-set! used index #t))))
             ((others)
              (let loop ((i 0))
@@ -1653,10 +1697,11 @@
                  (if (vector-ref used i)
                      (loop (+ i 1))
                      (begin
-                       (location-set! (cdr (list-ref cells i))
-                                      (eval-expr-typed
-                                       (cadr assoc) env
-                                       (cadr (list-ref fields i))))
+                       (let ((value (eval-expr-typed
+                                     (cadr assoc) env
+                                     (cadr (list-ref fields i)))))
+                         (unless (box-expression? value)
+                           (location-set! (cdr (list-ref cells i)) value)))
                        (loop (+ i 1)))))))
             (else (ada-internal-error "invalid record aggregate"))))
         assocs)
@@ -1727,6 +1772,69 @@
           ((1) (eval-unary op (car values)))
           (else (ada-internal-error "unknown operator"))))))
 
+(define (box-expression? value)
+  (and (pair? value) (eq? (car value) 'box)))
+
+(define (eval-extension-aggregate ancestor assocs type env)
+  (let* ((fields (record-fields type))
+         (cells (map (lambda (field)
+                       (cons (car field)
+                             (make-cell (cadr field) #t
+                                        (if (>= (length field) 3)
+                                            (field-default-value field)
+                                            (default-value (cadr field))))))
+                     fields))
+         (used (make-vector (length fields) #f)))
+    (let* ((ancestor-value
+            (if (and (pair? ancestor) (eq? (car ancestor) 'name)
+                     (lookup-type (cadr ancestor) env))
+                (default-value (lookup-type (cadr ancestor) env))
+                (eval-expr ancestor env)))
+           (base-fields (and (record-value? ancestor-value)
+                             (record-value-fields ancestor-value))))
+      (when base-fields
+        (for-each
+         (lambda (entry)
+           (let loop ((fs fields) (i 0))
+             (when (pair? fs)
+               (if (eq? (caar fs) (car entry))
+                   (begin
+                     (location-set! (cdr (list-ref cells i))
+                                    (copy-value (location-get (cdr entry))))
+                     (vector-set! used i #t))
+                   (loop (cdr fs) (+ i 1))))))
+         base-fields))
+      (for-each
+       (lambda (assoc)
+         (case (car assoc)
+           ((pos)
+            (ada-internal-error "positional extension aggregate unsupported"))
+           ((named)
+            (let ((name (cadr assoc)))
+              (let loop ((fs fields) (i 0))
+                (cond ((null? fs)
+                       (ada-internal-error "unknown extension component"))
+                      ((eq? (caar fs) name)
+                       (let ((value (eval-expr-typed (caddr assoc) env
+                                                     (cadr (car fs)))))
+                         (unless (box-expression? value)
+                           (location-set! (cdr (list-ref cells i)) value))
+                         (vector-set! used i #t))
+                       #t)
+                      (else (loop (cdr fs) (+ i 1)))))))
+           ((others)
+            (let loop ((i 0))
+              (when (< i (length fields))
+                (unless (vector-ref used i)
+                  (let ((value (eval-expr-typed (cadr assoc) env
+                                                (cadr (list-ref fields i)))))
+                    (unless (box-expression? value)
+                      (location-set! (cdr (list-ref cells i)) value))))
+                (loop (+ i 1)))))
+           (else (ada-internal-error "invalid extension aggregate"))))
+       assocs)
+      (make-record-value type cells))))
+
 (define (eval-expr expr env) (eval-expr-typed expr env #f))
 
 (define (eval-expr-typed expr env expected)
@@ -1792,15 +1900,21 @@
         (eval-attribute expr env))
        ((qualified)
         (let ((type (eval-attribute-base (cadr expr) env))
-              (args (caddr expr)))
+              (inner (caddr expr)))
           (if (not (or (scalar-type? type) (enum-type? type)
                        (array-type? type) (record-type? type)
                        (string-type? type) (access-type? type)))
               (ada-internal-error "qualification requires a type"))
-          (if (and (= (length args) 1)
-                   (eq? (car (car args)) 'pos))
-              (eval-conversion type args env)
-              (eval-aggregate args type env))))
+          (cond
+            ((and (pair? inner) (eq? (car inner) 'aggregate))
+             (eval-aggregate (cadr inner) type env))
+            ((and (pair? inner) (eq? (car inner) 'null-record-aggregate))
+             (make-record-value type '()))
+            ((and (pair? inner) (eq? (car inner) 'extension-aggregate))
+             (eval-extension-aggregate (cadr inner) (caddr inner)
+                                       type env))
+            (else
+             (eval-conversion type (list (list 'pos inner)) env)))))
        ((operator-call)
         (eval-operator-call (cadr expr) (caddr expr) env expected))
        ((unary)
@@ -1852,6 +1966,15 @@
               (if condition
                   (eval-expr-typed (caddr expr) env expected)
                   (eval-expr-typed (cadddr expr) env expected)))))
+       ((box) (list 'box))
+       ((null-record-aggregate)
+        (if (and expected (record-type? expected))
+            (make-record-value expected '())
+            (ada-internal-error "null record aggregate needs a record type")))
+       ((extension-aggregate)
+        (if (not expected)
+            (ada-internal-error "extension aggregate needs a type")
+            (eval-extension-aggregate (cadr expr) (caddr expr) expected env)))
        ((aggregate)
         (if expected
             (eval-aggregate (cadr expr) expected env)
@@ -1862,7 +1985,7 @@
         (list 'range
               (eval-expr (cadr expr) env)
               (eval-expr (caddr expr) env)))
-       (else (ada-internal-error "unknown expression"))))))
+       (else (ada-internal-error (string-append "unknown expression: " (display-to-string expr))))))))
 
 (define (procedure-callable-nullary? proc)
   (and (procedure-value? proc)
@@ -2276,6 +2399,37 @@
                  (and (type-accepts? (caddr (car ps)) value)
                       (loop (cdr ps) (cdr as)))))))))
 
+(define (tagged-distance type base-name)
+  (let loop ((name (type-name type)) (distance 0))
+    (cond ((eq? name base-name) distance)
+          ((tagged-type-parent name)
+           (loop (tagged-type-parent name) (+ distance 1)))
+          (else #f))))
+
+(define (overload-argument-score param value)
+  (cond
+    ((and (record-value? value) (class-wide-type? param)) 1)
+    ((and (record-value? value) (record-type? param))
+     (let ((distance (tagged-distance (record-value-type value)
+                                      (type-name param))))
+       (if distance (- 100 (* distance 10)) 0)))
+    ((and (scalar-type? param) (scalar-type? value)) 1)
+    ((and (scalar-type? param) (exact-integer-value? value)) 1)
+    (else 0)))
+
+(define (overload-score proc args env)
+  (let loop ((ps (procedure-params proc)) (as args) (score 0))
+    (cond ((null? as) score)
+          ((null? ps) score)
+          ((not (eq? (caar as) 'pos)) (loop (cdr ps) (cdr as) score))
+          (else
+           (let ((value (maybe-eval-for-overload (car (cdar as)) env)))
+             (if (and (pair? value) (eq? (car value) 'unknown))
+                 (loop (cdr ps) (cdr as) score)
+                 (loop (cdr ps) (cdr as)
+                       (+ score (overload-argument-score
+                                 (caddr (car ps)) value)))))))))
+
 (define (select-overload proc args env)
   (let* ((matching (matching-overloads proc args))
          (typed (let loop ((ps matching) (acc '()))
@@ -2289,9 +2443,21 @@
             (cond ((null? ps) (reverse acc))
                   ((procedure-forward? (car ps)) (loop (cdr ps) acc))
                   (else (loop (cdr ps) (cons (car ps) acc)))))))
-    (cond ((null? matching) (ada-internal-error "no matching overload for call"))
-          ((null? complete) (car matching))
-          (else (choose-complete-procedure complete)))))
+    (cond
+      ((null? matching) (ada-internal-error "no matching overload for call"))
+      ((null? complete) (car matching))
+      (else
+       (let* ((scored (map (lambda (p)
+                             (cons (overload-score p args env) p))
+                           complete))
+              (best (apply max (map car scored)))
+              (best-procs (map cdr
+                               (let loop ((ss scored) (acc '()))
+                                 (cond ((null? ss) (reverse acc))
+                                       ((= (car (car ss)) best)
+                                        (loop (cdr ss) (cons (car ss) acc)))
+                                       (else (loop (cdr ss) acc)))))))
+         (choose-complete-procedure best-procs))))))
 
 (define (eval-procedure-call proc args env)
   (cond
@@ -2322,14 +2488,15 @@
      (* (type-size-bits (array-element-type type))
         (max 1 (dims-length (array-type-dims type)))))
     ((access) 64)
+    ((class-wide) 64)
     ((record)
      (if (discriminated-record-type? type)
          32
-     (let loop ((fields (record-fields type)) (total 0))
-       (if (null? fields)
-           total
-           (loop (cdr fields)
-                 (+ total (type-size-bits (cadr (car fields)))))))))
+         (let loop ((fields (record-fields type)) (total 0))
+           (if (null? fields)
+               total
+               (loop (cdr fields)
+                     (+ total (type-size-bits (cadr (car fields)))))))))
     ((private) 0)
     (else 0)))
 
@@ -3677,6 +3844,46 @@
                   (make-array-type-dims
                    name (car (car dims)) (cadr (car dims)) (caddr (car dims))
                    elem name dims)))
+               ((null-record-def)
+                (make-record-type name '()))
+               ((null-tagged-record-def)
+                (mark-tagged-type! name #f)
+                (make-record-type name '()))
+               ((tagged-record-def)
+                (mark-tagged-type! name #f)
+                (let ((fields (cadr def))
+                      (discriminants (caddr def))
+                      (variants (cadddr def)))
+                  (if (null? discriminants)
+                      (make-record-type
+                       name
+                       (map (lambda (field)
+                              (let ((type (resolve-type-spec (cadr field) env)))
+                                (list (car field) type
+                                      (if (and (>= (length field) 3)
+                                               (caddr field))
+                                          (make-field-default (caddr field) env type)
+                                          (make-field-default #f env type)))))
+                            fields))
+                      (make-discriminated-record-type
+                       name fields discriminants variants))))
+               ((record-extension-def)
+                (let* ((base (resolve-type-spec (cadr def) env))
+                       (new-fields (caddr def))
+                       (resolved
+                        (map (lambda (field)
+                               (let ((type (resolve-type-spec (cadr field) env)))
+                                 (list (car field) type
+                                       (if (and (>= (length field) 3)
+                                                (caddr field))
+                                           (make-field-default (caddr field) env type)
+                                           (make-field-default #f env type)))))
+                             new-fields)))
+                  (if (not (record-type? base))
+                      (ada-internal-error "type extension requires a record"))
+                  (mark-tagged-type! name (type-name base))
+                  (make-record-type name
+                                    (append (record-fields base) resolved))))
                ((record-def)
                 (let ((fields (cadr def))
                       (discriminants (caddr def))
@@ -3792,7 +3999,13 @@
                                  (make-cell descriptor #f
                                             (make-enum-value descriptor i))
                                  env))
-               (loop (cdr literals) (+ i 1)))))))
+               (loop (cdr literals) (+ i 1)))))
+       (let ((aspects (if (>= (length decl) 4) (cadddr decl) '())))
+         (let ((default-aspect (assq 'default_value aspects)))
+           (when default-aspect
+             (set! *type-default-values*
+                   (cons (cons name (eval-expr (cdr default-aspect) env))
+                         *type-default-values*)))))))
     ((subtype-decl)
      (let* ((name (cadr decl))
             (base (resolve-type-spec (caddr decl) env))
