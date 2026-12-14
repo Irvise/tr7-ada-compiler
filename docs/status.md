@@ -16,7 +16,7 @@ stdout and exit status. GNAT is used only as an oracle.
 Latest result:
 
 ```
-53 passed, 0 failed, 0 skipped
+54 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -52,6 +52,7 @@ Covered by the differential suite:
 | `operator_names` | operator-symbol declarations, unary/binary operator calls, generic scalar instantiation |
 | `generic_package` | generic package spec instantiation, formal scalar/enumeration types, dependent subtypes |
 | `tagged_dispatch` | tagged records, type extensions, extension aggregates, class-wide values |
+| `array_defaults` | Default_Value/Default_Component_Value, box defaults and choice aggregates |
 | `errors/*` | constant components, character/float subtype violations, string length changes, uncaught `raise`, loop-variable assignment, undeclared names must fail |
 
 ## Not yet verified
@@ -73,6 +74,13 @@ c34007i  c34007m  c34007p  c34007r  c34007s  c34007u
 c34007v  c34009d  c34009f  c34009g  c34009j  c34009l
 c34012a  c34014a  c34014c  c34014e  c34014g  c34014h
 c34014n  c34014p  c34014r  c34014t  c34014u  c34018a
+c35003a  c35003b  c35003d  c431001  c431002  c433002
+c433003  c433004  c433005  c433006
+c35003a  c35003b  c35003d  c431001  c431002  c433002
+c433002  c433003  c433003  c433004  c433004  c433005
+c433005  c433006  c433006
+c35003a  c35003b  c35003d  c431001  c431002  c433002
+c433003  c433004  c433005  c433006
 c35003a  c35003b  c35003d  c431001  c431002
 c35003a  c35003b  c35003d
 ```

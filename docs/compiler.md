@@ -65,6 +65,16 @@ silently doing something different.
   extensions, class-wide types (`T'Class`), extension aggregates,
   `others => <>` defaults and `Default_Value` aspects.
 - Tagged-aware overload selection and primitive dispatch for record values.
+- Array aggregate defaults with `<>`, `others => <>`, multiple index choices
+  (`2 | 3 =>`), `Default_Value` and `Default_Component_Value`, including
+  nested multi-dimensional and enum-indexed arrays.
+- Expression functions (`function F return T is (Expr);`) and extended
+  returns without a `do` part.
+- Array aggregate defaults with `<>`, `others => <>`, multiple index choices
+  (`2 | 3 =>`), `Default_Value` and `Default_Component_Value`, including
+  nested multi-dimensional aggregates and enum-indexed arrays.
+- Expression functions (`function F return T is (Expr);`) and extended
+  returns without a `do` part.
 - Derived subprograms are inherited with substituted profiles, including
   their original default expressions.
 - Subprogram parameters with `in`, `out`, `in out`, and defaults; calls may

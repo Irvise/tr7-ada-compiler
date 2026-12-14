@@ -602,8 +602,10 @@
                  (let loop ((td target-dims) (vd value-dims))
                    (cond ((null? td) #t)
                          ((not (cadr (car td))) (loop (cdr td) (cdr vd)))
-                         ((and (= (cadr (car td)) (cadr (car vd)))
-                               (= (caddr (car td)) (caddr (car vd))))
+                         ((and (= (discrete-position (cadr (car td)))
+                                  (discrete-position (cadr (car vd))))
+                               (= (discrete-position (caddr (car td)))
+                                  (discrete-position (caddr (car vd)))))
                           (loop (cdr td) (cdr vd)))
                          (else #f)))))))
     ((record)
@@ -928,6 +930,8 @@
 (define *generic-formal-type-names* '())
 (define *tagged-type-parents* '())
 (define *type-default-values* '())
+(define *type-default-component-values* '())
+(define *component-default-override* #f)
 
 (define (mark-tagged-type! name parent-name)
   (set! *tagged-type-parents* (cons (cons name parent-name) *tagged-type-parents*)))
@@ -944,6 +948,10 @@
 
 (define (type-default-value name)
   (let ((entry (assq name *type-default-values*)))
+    (and entry (cdr entry))))
+
+(define (type-default-component-value name)
+  (let ((entry (assq name *type-default-component-values*)))
     (and entry (cdr entry))))
 
 (define (record-derived-type-parent! name parent-name)
@@ -994,7 +1002,9 @@
          ((and it (scalar-type? it))
           (list (cadr index) (scalar-low it) (scalar-high it)))
          ((and it (enum-type? it))
-          (list (cadr index) (enum-low it) (enum-high it)))
+          (list (cadr index)
+                (make-enum-value it (enum-low it))
+                (make-enum-value it (enum-high it))))
          (else (ada-internal-error "invalid array index type")))))))
 
 (define (specialize-record-type-with-constraints base constraints env)
@@ -1229,11 +1239,16 @@
               (high (array-high type))
               (n (dims-length dims))
               (elems (make-vector n)))
-         (let loop ((i 0))
-           (when (< i n)
-             (vector-set! elems i (default-value (array-element-type type)))
-             (loop (+ i 1))))
-         (make-array-value-dims type dims elems))))
+         (let ((component-default
+                (type-default-component-value (type-name type))))
+           (let loop ((i 0))
+             (when (< i n)
+               (vector-set! elems i
+                              (if component-default
+                                  component-default
+                                  (default-value (array-element-type type))))
+               (loop (+ i 1))))
+           (make-array-value-dims type dims elems)))))
     ((record)
      (make-record-value
       type
@@ -1246,8 +1261,14 @@
            (record-fields type))))
     (else (ada-internal-error (string-append "cannot default this type: " (display-to-string type))))))
 
+(define (discrete-position value)
+  (cond ((enum-value? value) (enum-value-index value))
+        ((exact-integer-value? value) value)
+        (else value)))
+
 (define (dim-count d)
-  (max 0 (+ (- (caddr d) (cadr d)) 1)))
+  (max 0 (+ (- (discrete-position (caddr d))
+               (discrete-position (cadr d))) 1)))
 
 (define (repeat-vector v n)
   (let ((size (vector-length v))
@@ -1268,7 +1289,9 @@
          (sub-total (if (null? rest) 1 (dims-length rest)))
          (total (* count sub-total)))
     (if (null? rest)
-        (let ((elems (make-vector count (default-value elem-type)))
+        (let ((elems (make-vector count
+                                  (or *component-default-override*
+                                      (default-value elem-type))))
               (used (make-vector count #f))
               (next 0))
           (for-each
@@ -1278,7 +1301,8 @@
                 (let ((value (eval-expr-typed (cadr assoc) env elem-type)))
                   (when (>= next count)
                     (raise-constraint! "too many array aggregate components"))
-                  (vector-set! elems next value)
+                  (unless (box-expression? value)
+                    (vector-set! elems next value))
                   (vector-set! used next #t)
                   (set! next (+ next 1))))
                ((named)
@@ -1287,29 +1311,68 @@
                                   (eval-expr (list 'name index-expr) env)
                                   (eval-expr index-expr env)))
                        (value (eval-expr-typed (caddr assoc) env elem-type)))
-                  (if (and (pair? index) (eq? (car index) 'range))
-                      (let ((low (cadr index)) (high (caddr index)))
-                        (let loop ((i low))
-                          (when (<= i high)
-                            (let ((offset (- i (cadr dim))))
-                              (if (or (< offset 0) (>= offset count))
-                                  (raise-constraint!
-                                   "array aggregate index out of range"))
-                              (vector-set! elems offset value)
-                              (vector-set! used offset #t))
-                            (loop (+ i 1)))))
-                      (let ((offset (- index (cadr dim))))
-                        (if (or (< offset 0) (>= offset count))
-                            (raise-constraint!
-                             "array aggregate index out of range"))
-                        (vector-set! elems offset value)
-                        (vector-set! used offset #t)))))
+                  (define (put-index! i)
+                    (let* ((position (discrete-position i))
+                           (offset (- position
+                                      (discrete-position (cadr dim)))))
+                      (if (or (< offset 0) (>= offset count))
+                          (raise-constraint!
+                           "array aggregate index out of range"))
+                      (unless (box-expression? value)
+                        (vector-set! elems offset value))
+                      (vector-set! used offset #t)))
+                  (cond
+                    ((and (pair? index) (eq? (car index) 'range))
+                     (let loop ((i (discrete-position (cadr index))))
+                       (when (<= i (discrete-position (caddr index)))
+                         (put-index! i)
+                         (loop (+ i 1)))))
+                    ((and (pair? index) (eq? (car index) 'choices))
+                     (for-each
+                      (lambda (choice)
+                        (let ((choice-value
+                               (if (symbol? choice)
+                                   (eval-expr (list 'name choice) env)
+                                   (eval-expr choice env))))
+                          (if (and (pair? choice-value)
+                                   (eq? (car choice-value) 'range))
+                              (let loop ((i (discrete-position (cadr choice-value))))
+                                (when (<= i (discrete-position (caddr choice-value)))
+                                  (put-index! i)
+                                  (loop (+ i 1))))
+                              (put-index! choice-value))))
+                      (cadr index)))
+                    (else (put-index! index)))))
+               ((choices)
+                (let ((value (eval-expr-typed (caddr assoc) env elem-type)))
+                  (define (put-choice! i)
+                    (let* ((position (discrete-position i))
+                           (offset (- position
+                                      (discrete-position (cadr dim)))))
+                      (if (or (< offset 0) (>= offset count))
+                          (raise-constraint!
+                           "array aggregate index out of range"))
+                      (unless (box-expression? value)
+                        (vector-set! elems offset value))
+                      (vector-set! used offset #t)))
+                  (for-each
+                   (lambda (choice)
+                     (let ((choice-value (eval-expr choice env)))
+                       (if (and (pair? choice-value)
+                                (eq? (car choice-value) 'range))
+                           (let loop ((i (discrete-position (cadr choice-value))))
+                             (when (<= i (discrete-position (caddr choice-value)))
+                               (put-choice! i)
+                               (loop (+ i 1))))
+                           (put-choice! choice-value))))
+                   (cadr assoc))))
                ((others)
                 (let ((value (eval-expr-typed (cadr assoc) env elem-type)))
                   (let loop ((i 0))
                     (when (< i count)
                       (unless (vector-ref used i)
-                        (vector-set! elems i value)
+                        (unless (box-expression? value)
+                          (vector-set! elems i value))
                         (vector-set! used i #t))
                       (loop (+ i 1))))))
                (else (ada-internal-error "invalid array aggregate"))))
@@ -1318,11 +1381,21 @@
             (when (< i count)
               (if (not (vector-ref used i))
                   (raise-constraint!
-                            (string-append "missing array aggregate component in "
-                                           (display-to-string *current-stmt*))))
+                            "missing array aggregate component"))
               (loop (+ i 1))))
           elems)
-        (let ((rows '()) (flat '()) (others-row #f) (nested? #f))
+        (let ((slots (make-vector count #f))
+              (flat '())
+              (others-row #f)
+              (nested? #f)
+              (next 0))
+          (define (set-row! i row)
+            (let* ((position (discrete-position i))
+                   (low (discrete-position (cadr dim))))
+              (if (or (< position low) (>= position (+ low count)))
+                  (raise-constraint! "array aggregate row index out of range"))
+              (set! nested? #t)
+              (vector-set! slots (- position low) row)))
           (for-each
            (lambda (assoc)
              (case (car assoc)
@@ -1330,11 +1403,10 @@
                 (let ((value-expr (cadr assoc)))
                   (if (aggregate-expression? value-expr)
                       (begin
-                        (set! nested? #t)
-                        (set! rows
-                              (cons (eval-array-dim (cadr value-expr)
-                                                    rest elem-type env)
-                                    rows)))
+                        (set-row! (+ (discrete-position (cadr dim)) next)
+                                  (eval-array-dim (cadr value-expr)
+                                                  rest elem-type env))
+                        (set! next (+ next 1)))
                       (set! flat
                             (cons (eval-expr-typed value-expr env elem-type)
                                   flat)))))
@@ -1361,15 +1433,31 @@
                        "multi-dimensional named aggregate needs a row aggregate"))
                   (let ((row (eval-array-dim (cadr value-expr)
                                              rest elem-type env)))
-                    (if (and (pair? index) (eq? (car index) 'range))
-                        (let loop ((i (cadr index)))
-                          (when (<= i (caddr index))
-                            (set! nested? #t)
-                            (set! rows (cons row rows))
-                            (loop (+ i 1))))
-                        (begin
-                          (set! nested? #t)
-                          (set! rows (cons row rows)))))))
+                    (cond
+                      ((and (pair? index) (eq? (car index) 'range))
+                       (let loop ((i (discrete-position (cadr index))))
+                         (when (<= i (discrete-position (caddr index)))
+                           (set-row! i row)
+                           (loop (+ i 1)))))
+                      (else (set-row! index row))))))
+               ((choices)
+                (let ((value-expr (caddr assoc)))
+                  (if (not (aggregate-expression? value-expr))
+                      (raise-constraint!
+                       "multi-dimensional choice aggregate needs a row aggregate"))
+                  (let ((row (eval-array-dim (cadr value-expr)
+                                             rest elem-type env)))
+                    (for-each
+                     (lambda (choice)
+                       (let ((choice-value (eval-expr choice env)))
+                         (if (and (pair? choice-value)
+                                  (eq? (car choice-value) 'range))
+                             (let loop ((i (discrete-position (cadr choice-value))))
+                               (when (<= i (discrete-position (caddr choice-value)))
+                                 (set-row! i row)
+                                 (loop (+ i 1))))
+                             (set-row! choice-value row))))
+                     (cadr assoc)))))
                (else (ada-internal-error "invalid array aggregate"))))
            assocs)
           (cond
@@ -1381,29 +1469,31 @@
                    (loop (+ i 1) (cdr items))))
                result))
             (nested?
-             (let ((row-list (reverse rows)))
-               (if others-row
-                   (let loop ((n (length row-list)))
-                     (when (< n count)
-                       (set! row-list (append row-list (list others-row)))
-                       (loop (+ n 1))))
-                   #f)
-               (if (not (= (length row-list) count))
-                   (raise-constraint! "wrong number of array aggregate rows")
-                   (let ((result (make-vector total)))
-                     (let loop ((i 0) (rs row-list))
-                       (if (null? rs)
-                           result
-                           (begin
-                             (let copy ((j 0))
-                               (when (< j sub-total)
-                                 (vector-set! result (+ (* i sub-total) j)
-                                              (vector-ref (car rs) j))
-                                 (copy (+ j 1))))
-                             (loop (+ i 1) (cdr rs)))))))))
+             (when others-row
+               (let loop ((i 0))
+                 (when (< i count)
+                   (unless (vector-ref slots i)
+                     (vector-set! slots i others-row))
+                   (loop (+ i 1)))))
+             (let loop ((i 0))
+               (when (< i count)
+                 (unless (vector-ref slots i)
+                   (raise-constraint! "wrong number of array aggregate rows"))
+                 (loop (+ i 1))))
+             (let ((result (make-vector total)))
+               (let loop ((i 0))
+                 (when (< i count)
+                   (let copy ((j 0))
+                     (when (< j sub-total)
+                       (vector-set! result (+ (* i sub-total) j)
+                                    (vector-ref (vector-ref slots i) j))
+                       (copy (+ j 1))))
+                   (loop (+ i 1))))
+               result))
             (else
              (raise-constraint!
-              "wrong number of array aggregate components")))))))
+              (string-append "wrong number of array aggregate components: "
+                             (display-to-string *current-stmt*)))))))))
 
 (define (assoc-named-expression assocs name)
   (let loop ((rest assocs))
@@ -1512,9 +1602,13 @@
             (string-append "unconstrained array aggregate needs a constraint: "
                            (symbol->string (type-name type)) " "
                            (display-to-string (array-type-dims type)))))
-       (make-array-value-dims
-        type dims
-        (eval-array-dim assocs dims (array-element-type type) env))))
+       (let ((saved *component-default-override*))
+         (set! *component-default-override*
+               (type-default-component-value (type-name type)))
+         (let ((elems (eval-array-dim assocs dims
+                                      (array-element-type type) env)))
+           (set! *component-default-override* saved)
+           (make-array-value-dims type dims elems)))))
     ((record-type? type)
      (if (discriminated-record-type? type)
          (eval-aggregate assocs
@@ -2965,11 +3059,16 @@
                   ((aggregate-expression? (assoc-value-expr (car rest)))
                    (assoc-value-expr (car rest)))
                   (else (loop (cdr rest))))))
-         (raw-range (and (pair? assocs) (aggregate-index-range (car assocs))))
-         (range (and raw-range
-                     (list (eval-expr (car raw-range) env)
-                           (eval-expr (cadr raw-range) env))))
-         (count (if range (+ (- (cadr range) (car range)) 1) (length assocs))))
+         (index-expr
+          (and (pair? assocs) (eq? (caar assocs) 'named)
+               (cadr (car assocs))))
+         (index-value (and index-expr (eval-expr index-expr env)))
+         (range (and (pair? index-value)
+                     (eq? (car index-value) 'range)
+                     (list (discrete-position (cadr index-value))
+                           (discrete-position (caddr index-value)))))
+         (count (if range (+ (- (cadr range) (car range)) 1)
+                    (length assocs))))
     (if (or others? (not first-nested))
         (if range
             (list (list 'index (car range) (cadr range)))
@@ -2983,7 +3082,10 @@
   (let ((base (value-type-descriptor value)))
     (if (array-type? base)
         (let ((others? (any (lambda (assoc) (eq? (car assoc) 'others)) assocs)))
-          (if others?
+          (if (or others?
+                  (any (lambda (assoc)
+                         (not (eq? (car assoc) 'pos)))
+                       assocs))
               base
               (let ((dims (infer-aggregate-dims assocs env)))
                 (if (= (length dims) 1)
@@ -3312,11 +3414,12 @@
           offset
           (let* ((dim (car dims))
                  (index (car indices))
-                 (low (cadr dim))
-                 (high (caddr dim))
+                 (low (discrete-position (cadr dim)))
+                 (high (discrete-position (caddr dim)))
+                 (index (discrete-position (car indices)))
                  (count (max 0 (+ (- high low) 1))))
             (if (not (exact-integer-value? index))
-                (raise-constraint! (string-append where ": index is not an integer")))
+                (raise-constraint! (string-append where ": index is not discrete")))
             (if (or (< index low) (> index high))
                 (raise-constraint! (string-append where ": index out of range")))
             (loop (cdr dims) (cdr indices)
@@ -4005,7 +4108,14 @@
            (when default-aspect
              (set! *type-default-values*
                    (cons (cons name (eval-expr (cdr default-aspect) env))
-                         *type-default-values*)))))))
+                         *type-default-values*))))
+         (let ((component-aspect
+                (assq 'default_component_value aspects)))
+           (when component-aspect
+             (set! *type-default-component-values*
+                   (cons (cons name
+                               (eval-expr (cdr component-aspect) env))
+                         *type-default-component-values*)))))))
     ((subtype-decl)
      (let* ((name (cadr decl))
             (base (resolve-type-spec (caddr decl) env))

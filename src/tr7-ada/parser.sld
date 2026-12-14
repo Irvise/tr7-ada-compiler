@@ -318,6 +318,16 @@
              (list 'extension-aggregate
                    first
                    (parse-aggregate-rest (list first-assoc)))))
+          ((peek-op? "|")
+           (let loop ((choices (list first)))
+             (if (accept-op! "|")
+                 (loop (cons (parse-range-expression) choices))
+                 (begin
+                   (expect-value! "=>")
+                   (let ((value (parse-expression)))
+                     (list 'aggregate
+                           (parse-aggregate-rest
+                            (list (list 'choices (reverse choices) value)))))))))
           ((peek-value? "=>")
            (advance-token!)
            (let ((value (parse-expression)))
@@ -349,12 +359,20 @@
         (expect-value! "=>")
         (list 'others (parse-expression)))
       (let ((e (parse-range-expression)))
-        (if (peek-value? "=>")
-            (begin
-              (advance-token!)
-              (let ((name (expr-name-of e)))
-                (list 'named (if name name e) (parse-expression))))
-            (list 'pos e)))))
+        (cond
+          ((peek-op? "|")
+           (let loop ((choices (list e)))
+             (if (accept-op! "|")
+                 (loop (cons (parse-range-expression) choices))
+                 (begin
+                   (expect-value! "=>")
+                   (list 'choices (reverse choices)
+                         (parse-expression))))))
+          ((peek-value? "=>")
+           (advance-token!)
+           (let ((name (expr-name-of e)))
+             (list 'named (if name name e) (parse-expression))))
+          (else (list 'pos e))))))
 
 (define (expr-name-of e)
   (if (and (pair? e) (eq? (car e) 'name)) (cadr e) #f))
@@ -551,6 +569,11 @@
            (list 'subprogram-rename name is-function params ret target)))
         (else
             (expect-keyword! 'is)
+            (if (peek-value? "(")
+                (let ((expr (parse-parenthesized)))
+                  (expect-value! ";")
+                  (list 'subprogram name is-function params ret '()
+                        (list (list 'return expr))))
             (let* ((decls (parse-declarations))
                    (body0 (begin
                             (expect-keyword! 'begin)
@@ -567,7 +590,7 @@
                 (when (and end-name (not (eq? end-name name)))
                   (parse-error "end name does not match subprogram name")))
               (expect-value! ";")
-              (list 'subprogram name is-function params ret decls body)))))))
+              (list 'subprogram name is-function params ret decls body))))))))
 
 (define (parse-object-declaration)
   (let ((names (let loop ((ns (list (expect-ident!))))
@@ -1004,19 +1027,22 @@
       (let* ((name (expect-ident!))
              (ty (begin (expect-value! ":") (parse-type-spec)))
              (init (if (accept-value! ":=") (parse-expression) #f)))
-        (expect-keyword! 'do)
-        (let* ((body0 (parse-statements '(end exception)))
-               (handlers (if (peek-keyword? 'exception)
-                             (parse-exception-handlers)
-                             '()))
-               (body (if (null? handlers)
-                         body0
-                         (append body0
-                                 (list (list 'exception-handlers handlers))))))
-          (expect-keyword! 'end)
-          (expect-keyword! 'return)
-          (expect-value! ";")
-          (list 'extended-return name ty init body)))
+        (if (accept-keyword! 'do)
+            (let* ((body0 (parse-statements '(end exception)))
+                   (handlers (if (peek-keyword? 'exception)
+                                 (parse-exception-handlers)
+                                 '()))
+                   (body (if (null? handlers)
+                             body0
+                             (append body0
+                                     (list (list 'exception-handlers handlers))))))
+              (expect-keyword! 'end)
+              (expect-keyword! 'return)
+              (expect-value! ";")
+              (list 'extended-return name ty init body))
+            (begin
+              (expect-value! ";")
+              (list 'extended-return name ty init '()))))
       (let ((expr (if (peek-value? ";") 'no-value (parse-expression))))
         (expect-value! ";")
         (list 'return expr))))

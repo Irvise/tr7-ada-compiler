@@ -36,7 +36,8 @@ authoritative feature matrix is `docs/compiler.md`.
 - Visibility rules for `use` are approximated (overloads are selected by
   argument count only, with no full ambiguity/type-based resolution, and no
   `use type`).
-- Named array aggregates are limited to one-dimensional integer indexes.
+- Array aggregates support integer and enumeration indexes, choices, ranges
+  and box/default components; some advanced dynamic-bound cases remain.
 - Named multi-dimensional aggregate associations are not implemented;
   positional/nested aggregates and `others` are.
 - `Ada.Text_IO` input/files and most of the predefined library are absent.
@@ -47,7 +48,7 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## ACATS
 
-Fifty-nine tests pass today (see `tests/acats/passing.txt`). Many tests still
+Sixty-four tests pass today (see `tests/acats/passing.txt`). Many tests still
 fail at unsupported declarations such as fixed-point subtype syntax, nested
 packages and tasking. The harness is
 honest about this: `make acats` runs only the currently passing list.
