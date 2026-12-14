@@ -1969,14 +1969,26 @@
                (else (and (type-accepts? (caddr (car ps)) (car vs))
                           (loop (cdr ps) (cdr vs))))))))
 
+(define (derived-procedure? proc)
+  (let loop ((entries *derived-procedures*))
+    (cond ((null? entries) #f)
+          ((memq proc (cdr (car entries))) #t)
+          (else (loop (cdr entries))))))
+
 (define (choose-complete-procedure complete)
-  (let ((hidden
-         (let loop ((ps complete) (acc '()))
-           (cond ((null? ps) (reverse acc))
-                 ((procedure-hidden? (car ps)) (loop (cdr ps) (cons (car ps) acc)))
-                 (else (loop (cdr ps) acc))))))
+  (let* ((explicit
+          (let loop ((ps complete) (acc '()))
+            (cond ((null? ps) (reverse acc))
+                  ((derived-procedure? (car ps)) (loop (cdr ps) acc))
+                  (else (loop (cdr ps) (cons (car ps) acc))))))
+         (candidates (if (null? explicit) complete explicit))
+         (hidden
+          (let loop ((ps candidates) (acc '()))
+            (cond ((null? ps) (reverse acc))
+                  ((procedure-hidden? (car ps)) (loop (cdr ps) (cons (car ps) acc)))
+                  (else (loop (cdr ps) acc))))))
     (if (null? hidden)
-        (car (reverse complete))
+        (car (reverse candidates))
         (car (reverse hidden)))))
 
 (define (select-operator proc values expected)
@@ -3065,8 +3077,9 @@
                                  (cond ((null? ss) (reverse acc))
                                        ((= (car (car ss)) best)
                                         (loop (cdr ss) (cons (car ss) acc)))
-                                       (else (loop (cdr ss) acc)))))))
-         (choose-complete-procedure best-procs))))))
+                                       (else (loop (cdr ss) acc))))))
+              (chosen (choose-complete-procedure best-procs)))
+         chosen)))))
 
 (define (dispatch-augmentation-allowed? name args env)
   (and (symbol? name)

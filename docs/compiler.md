@@ -71,9 +71,10 @@ silently doing something different.
   interfaces, interface inheritance (`and` progenitors), concrete
   implementations, class-wide interface parameters and dispatching
   primitive calls.
-- Child package units (`Parent.Child`), parent-frame visibility, package
-  renaming, access-to-subprogram types, `'Access`, and modular integer
-  arithmetic normalization.
+- Child package units (`Parent.Child`), parent-frame visibility, private
+  child overrides participating in dispatching calls, package renaming,
+  access-to-subprogram types, `'Access`, and modular integer arithmetic
+  normalization.
 - Tagged-aware overload selection and primitive dispatch for record values.
 - Array aggregate defaults with `<>`, `others => <>`, multiple index choices
   (`2 | 3 =>`), `Default_Value` and `Default_Component_Value`, including
