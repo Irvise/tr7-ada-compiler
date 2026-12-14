@@ -152,10 +152,29 @@
                (substring text (string-length prefix)
                           (string-length text)))))))
 
+(define (inherited-child-name name)
+  (and (symbol? name)
+       (let* ((text (symbol->string name))
+              (last (let loop ((i (- (string-length text) 1)))
+                      (and (>= i 0)
+                           (if (char=? (string-ref text i) #\.) i
+                               (loop (- i 1))))))
+              (prev (and last
+                         (let loop ((i (- last 1)))
+                           (and (>= i 0)
+                                (if (char=? (string-ref text i) #\.) i
+                                    (loop (- i 1))))))))
+         (and prev
+              (string->symbol
+               (string-append (substring text 0 prev)
+                              "." (substring text (+ last 1)
+                                             (string-length text))))))))
+
 (define (lookup-binding name env namespace)
   (let loop ((frames env))
     (if (null? frames)
-        (let ((short (program-qualified-suffix name)))
+        (let ((short (or (program-qualified-suffix name)
+                         (inherited-child-name name))))
           (and short (lookup-binding short env namespace)))
         (let ((entry (assq name (frame-slot (car frames) namespace))))
           (if entry (cdr entry) (loop (cdr frames)))))))
@@ -168,7 +187,8 @@
   (let loop ((frames env) (acc '()))
     (if (null? frames)
         (cond ((null? acc)
-               (let ((short (program-qualified-suffix name)))
+               (let ((short (or (program-qualified-suffix name)
+                                (inherited-child-name name))))
                  (and short (lookup-proc short env))))
               ((null? (cdr acc)) (car acc))
               (else (make-overload-set (reverse acc))))
@@ -1019,6 +1039,7 @@
       (memq base-name (interfaces-of (type-name type)))))
 (define *constrained-record-types* '())
 (define *type-default-values* '())
+(define *modular-types* '())
 (define *type-default-component-values* '())
 (define *component-default-override* #f)
 
@@ -1863,6 +1884,13 @@
        64)
       ((storage_size)
        0)
+      ((access)
+       (let ((value (eval-attribute-base base-expr env)))
+         (if (not (procedure-value? value))
+             (ada-internal-error "'Access requires a subprogram"))
+         (make-access-value
+          (make-access-type (fresh-anonymous-type-name) #f)
+          (make-cell #f #t value))))
       ((address)
        0)
       ((position)
@@ -2252,7 +2280,8 @@
                     type
                     (ada-internal-error
                      (string-append "undeclared identifier "
-                                    (symbol->string name))))))))))
+                                    (symbol->string name)
+                                    " in " (display-to-string *current-stmt*))))))))))
 
 (define (dotted-name expr)
   (cond
@@ -2817,6 +2846,13 @@
        64)
       ((storage_size)
        0)
+      ((access)
+       (let ((value (eval-attribute-base base-expr env)))
+         (if (not (procedure-value? value))
+             (ada-internal-error "'Access requires a subprogram"))
+         (make-access-value
+          (make-access-type (fresh-anonymous-type-name) #f)
+          (make-cell #f #t value))))
       ((address)
        0)
       ((position)
@@ -3032,14 +3068,83 @@
                                        (else (loop (cdr ss) acc)))))))
          (choose-complete-procedure best-procs))))))
 
+(define (dispatch-augmentation-allowed? name args env)
+  (and (symbol? name)
+       (not (memq (symbol->string name)
+                  '("=" "/=" "<" "<=" ">" ">=" "+" "-" "*" "/" "**" "&")))
+       (let loop ((as args))
+         (cond
+           ((null? as) #f)
+           ((not (eq? (caar as) 'pos)) (loop (cdr as)))
+           (else
+            (let ((type (infer-expression-type (car (cdar as)) env)))
+              (if (and type
+                       (or (record-type? type)
+                           (class-wide-type? type)
+                           (task-type? type)))
+                  #t
+                  (loop (cdr as)))))))))
+
+(define (all-procedures-named name env)
+  (let loop ((frames (append env (map cdr *package-frames*))) (acc '()))
+    (cond
+      ((null? frames)
+       (reverse acc))
+      (else
+       (let ((entry (assq name (frame-slot (car frames) 2))))
+         (if entry
+             (let ((value (cdr entry)))
+               (loop (cdr frames)
+                     (append acc
+                             (if (overload-set? value)
+                                 (overload-set-procs value)
+                                 (list value)))))
+             (loop (cdr frames) acc)))))))
+
 (define (eval-procedure-call proc args env)
   (cond
     ((builtin? proc)
      (apply (builtin-function proc) (list (eval-args-values args env))))
     ((overload-set? proc)
-     (eval-procedure-call (select-overload proc args env) args env))
+     (let* ((first-proc
+             (let loop ((ps (overload-set-procs proc)))
+               (cond ((null? ps) #f)
+                     ((procedure-value? (car ps)) (car ps))
+                     (else (loop (cdr ps))))))
+            (name (and first-proc (procedure-name first-proc)))
+            (all (if (and name (pair? args)
+                          (dispatch-augmentation-allowed? name args env))
+                     (all-procedures-named name env)
+                     '()))
+            (combined
+             (if (null? all)
+                 proc
+                 (make-overload-set
+                  (let loop ((ps all) (acc '()))
+                    (cond ((null? ps) (reverse acc))
+                          ((memq (car ps) acc) (loop (cdr ps) acc))
+                          ((procedure-value? (car ps))
+                           (loop (cdr ps) (cons (car ps) acc)))
+                          (else (loop (cdr ps) acc))))))))
+       (eval-procedure-call (select-overload combined args env) args env)))
     ((procedure-value? proc)
-     (call-closure proc args env))
+     (let* ((name (procedure-name proc))
+            (all (if (and (pair? args)
+                          (dispatch-augmentation-allowed? name args env))
+                     (all-procedures-named name env)
+                     '()))
+            (others (let loop ((ps all) (acc '()))
+                      (cond ((null? ps) (reverse acc))
+                            ((eq? (car ps) proc) (loop (cdr ps) acc))
+                            ((procedure-value? (car ps))
+                             (loop (cdr ps) (cons (car ps) acc)))
+                            (else (loop (cdr ps) acc)))))
+            (chosen
+             (if (null? others)
+                 proc
+                 (select-overload
+                  (make-overload-set (cons proc others)) args env))))
+       (call-closure chosen args env)))
     (else (ada-internal-error "attempt to call a non-procedure"))))
 
 ;; ---------------------------------------------------------------------------
@@ -3373,6 +3478,13 @@
        64)
       ((storage_size)
        0)
+      ((access)
+       (let ((value (eval-attribute-base base-expr env)))
+         (if (not (procedure-value? value))
+             (ada-internal-error "'Access requires a subprogram"))
+         (make-access-value
+          (make-access-type (fresh-anonymous-type-name) #f)
+          (make-cell #f #t value))))
       ((address)
        0)
       ((position)
@@ -4491,9 +4603,13 @@
                           (make-scalar-type name 'character low high)
                           (ada-internal-error "range bounds must be scalars")))))
                ((mod-def)
-                (make-scalar-type name 'integer 0 (- (eval-expr (cadr def) env) 1)))
+                (let ((modulus (eval-expr (cadr def) env)))
+                  (set! *modular-types* (cons (cons name modulus) *modular-types*))
+                  (make-scalar-type name 'integer 0 (- modulus 1))))
                ((access-def)
                 (make-access-type name (resolve-type-spec (cadr def) env)))
+               ((access-subprogram-def)
+                (make-access-type name #f))
                ((private-def) (make-private-type name))
                ((fixed-def)
                 (let ((low (if (caddr def) (eval-expr (caddr def) env) #f))
@@ -4951,12 +5067,19 @@
              (ada-internal-error
               "invalid control signal in generic package body"))))
        (mirror-package! name frame env)))
+    ((package-rename)
+     (let* ((name (cadr decl))
+            (target (caddr decl))
+            (frame (or (find-package-frame target)
+                       (ada-internal-error "renamed package not found"))))
+       (register-package-frame! name frame)
+       (mirror-package! name frame env)))
     ((package-spec)
      (let* ((name (cadr decl))
             (decls (caddr decl))
             (contexts (cadddr decl))
             (frame (make-frame))
-            (penv (cons frame env)))
+            (penv (package-scope-env frame name env)))
        (register-package-frame! name frame)
        (apply-use-clauses! contexts frame env)
        (exec-declarations decls penv)
@@ -4969,7 +5092,7 @@
             (template (find-generic-package-template name))
             (frame (or (find-package-frame name)
                        (ada-internal-error "package body without spec")))
-            (penv (cons frame env)))
+            (penv (package-scope-env frame name env)))
        (if template
            (begin
              (vector-set! template 4 decls)
@@ -5052,7 +5175,12 @@
     ((assign)
      (let* ((target (eval-lvalue (cadr stmt) env))
             (type (location-type target))
-            (value (eval-expr-typed (caddr stmt) env type)))
+            (value (eval-expr-typed (caddr stmt) env type))
+            (value (let ((entry (and (scalar-type? type)
+                                     (assq (type-name type) *modular-types*))))
+                     (if (and entry (exact-integer-value? value))
+                         (modulo value (cdr entry))
+                         value))))
        (if (controlled-contains? type)
            (controlled-tree-operation! 'finalize type target env))
        (location-set! target
@@ -5345,12 +5473,29 @@
        (reverse (frame-slot frame namespace)))
       (loop (+ namespace 1)))))
 
+(define (package-parent-name name)
+  (let ((text (symbol->string name)))
+    (let loop ((i (- (string-length text) 1)))
+      (cond ((< i 0) #f)
+            ((char=? (string-ref text i) #\.)
+             (string->symbol (substring text 0 i)))
+            (else (loop (- i 1)))))))
+
+(define (package-scope-env frame name env)
+  (let ((parent (package-parent-name name)))
+    (if parent
+        (let ((parent-frame (find-package-frame parent)))
+          (if parent-frame
+              (cons frame (cons parent-frame env))
+              (cons frame env)))
+        (cons frame env))))
+
 (define (run-package-spec! unit env)
   (let* ((name (cadr unit))
          (decls (caddr unit))
          (contexts (cadddr unit))
          (frame (make-frame))
-         (penv (cons frame env)))
+         (penv (package-scope-env frame name env)))
     (register-package-frame! name frame)
     (apply-use-clauses! contexts frame env)
     (exec-declarations decls penv)
@@ -5365,7 +5510,7 @@
                     (ada-internal-error
                      (string-append "package body without spec: "
                                     (symbol->string name)))))
-         (penv (cons frame env)))
+         (penv (package-scope-env frame name env)))
     (apply-use-clauses! contexts frame env)
     (let ((saved *private-scope*))
       (set! *private-scope* #t)

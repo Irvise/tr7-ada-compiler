@@ -71,6 +71,9 @@ silently doing something different.
   interfaces, interface inheritance (`and` progenitors), concrete
   implementations, class-wide interface parameters and dispatching
   primitive calls.
+- Child package units (`Parent.Child`), parent-frame visibility, package
+  renaming, access-to-subprogram types, `'Access`, and modular integer
+  arithmetic normalization.
 - Tagged-aware overload selection and primitive dispatch for record values.
 - Array aggregate defaults with `<>`, `others => <>`, multiple index choices
   (`2 | 3 =>`), `Default_Value` and `Default_Component_Value`, including
@@ -207,9 +210,8 @@ silently doing something different.
 
 ## Not implemented
 
-- Child units and separate library compilation (multiple files in one
-  invocation are supported as a convenience; standard Ada separate
-  compilation is not modelled).
+- `separate` subprogram bodies and true separate compilation; child package
+  specs/bodies are supported within the combined compilation model.
 - Full visibility rules for `use` (ambiguity detection, local hiding,
   `use type`) are approximated by last-import-wins.
 - Package `private` sections are parsed; private declarations are hidden from
@@ -219,8 +221,8 @@ silently doing something different.
   checking.
 - Tasking, protected objects, rendezvous.
 - Full controlled-type semantics (anonymous controlled results, complete
-  finalization-order edge cases), and remaining class-wide/interface
-  dispatch edge cases.
+  finalization-order edge cases), `separate` bodies, and remaining
+  class-wide/interface dispatch edge cases.
 - Full concurrent tasking: select `else`, entry queues/counts, real timing,
   task activation/termination rules, abort and protected objects.
 - Some run-time checks (subtype range checks, division by zero, index/slice
