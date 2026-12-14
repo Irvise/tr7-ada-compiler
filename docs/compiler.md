@@ -95,8 +95,9 @@ documented below and in `docs/known-issues.md`.
   with/without a value mismatching procedure/function context, extended
   return outside a function, assignment to bare-name constants, `in`
   parameters, generic `in` formal objects, undeclared bare-name assignment
-  targets, duplicate case choices, misplaced/multiple `others` choices in case
-  alternatives and exception handlers, `use`/`use type` clauses naming
+  targets, duplicate or overlapping case choices, duplicate exception
+  choices, misplaced/multiple `others` choices in case alternatives and
+  exception handlers, `use`/`use type` clauses naming
   undeclared packages, and bare type references that name no declared/
   predefined type. Runs for both `--check` and execution. Named loop labels
   are also honoured at runtime so `exit Label` unwinds to the labeled loop.

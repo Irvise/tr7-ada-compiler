@@ -33,7 +33,8 @@ The pipeline lives in standard Scheme libraries under `src/tr7-ada/`:
   aliases/mirroring, `use` import logic and definition helpers
 - `checks.sld` -- AST legality checks for duplicate declarations/parameters/
   literals/components, constant assignment, undeclared assignment/type/use
-  references, `others` placement, label/`goto`/loop-`exit` targets and
+  references, `others` placement, duplicate/overlapping case choices and
+  duplicate exception choices, label/`goto`/loop-`exit` targets and
   procedure/function `return` forms
 - `simple-packages.sld` -- `Ada.Calendar`, `Ada.Exceptions` and `Ada.Tags`
   package frames/helpers
@@ -47,6 +48,8 @@ The pipeline lives in standard Scheme libraries under `src/tr7-ada/`:
   character handling, editing and string transformation helpers
 - `formatting.sld` -- bounded-string formatting and `Decimal_Output`
   picture rendering/package installation
+- `runtime-values.sld` -- type compatibility/coercion, copying, value
+  equality/ordering and tagged-type coverage helpers
 - `interpreter.sld` -- semantic packages, evaluator and execution (remaining
   systems are being split into predefined-package and evaluator modules)
 

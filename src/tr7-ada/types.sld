@@ -111,6 +111,7 @@
     character-array-type?
     string->character-array
     coerce-value-to-type
+    dim-count
     array-value?
     array-value-type
     array-value-low
@@ -579,4 +580,8 @@
 
 (define (make-field-default expr env type)
   (vector 'field-default expr env type))
+
+(define (dim-count d)
+  (max 0 (+ (- (discrete-position (caddr d))
+               (discrete-position (cadr d))) 1)))
 ))
