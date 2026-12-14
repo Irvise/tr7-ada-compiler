@@ -36,6 +36,25 @@ build/tr7i -1 src/ada.scm program.adb
 TR7 only passes extra arguments to `(command-line)` in `-1` mode; see
 `docs/notes/tr7-findings.md`.
 
+## Language-generation priorities
+
+The compiler accepts a mixed contemporary Ada superset while bootstrapping, but
+feature work is prioritized by Ada generation:
+
+1. **Ada 83 baseline** -- complete core language and runtime semantics first:
+   labels and `goto`, exact fixed-point semantics, tasking/rendezvous, generic
+   formal objects/subprograms/packages, and static visibility/legality checks.
+2. **Ada 95** -- tagged types, child units, protected objects, access-to-
+   subprogram, controlled types, and the Ada 95 predefined library.
+3. **Ada 2005** -- interfaces, interface inheritance/task interfaces, and
+   related predefined-library additions.
+4. **Ada 2012/2022** -- conditional/case/raise expressions, membership
+   choices, aspects/default values, `for ... of`, quantified expressions,
+   delta aggregates, target names and later library packages.
+
+Later-generation constructs already implemented are kept working as part of
+the tested superset, while the priorities above guide new feature work.
+
 ## Lexer
 
 - Case-insensitive identifiers, normalised to lower case.

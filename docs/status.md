@@ -10,8 +10,10 @@ make host
 make test
 ```
 
-`make test` runs every program under GNAT and under `tr7-ada`, comparing
-stdout and exit status. GNAT is used only as an oracle.
+`make test` runs every program under GNAT and under `tr7-ada` in isolated
+parallel jobs, comparing stdout and exit status. GNAT is used only as an
+oracle. The harnesses default to `min(nproc, 8)` workers; set `JOBS=N` to
+override (`make JOBS=4 test acats`).
 
 Latest result:
 
