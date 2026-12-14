@@ -15,15 +15,109 @@ if [ $# -eq 0 ]; then
   set -- $(grep -v '^#' "$ROOT/tests/acats/passing.txt" | grep -v '^$')
 fi
 
-TMP=${TMPDIR:-/tmp}/tr7-ada-acats.$$
-mkdir -p "$TMP"
-trap 'rm -rf "$TMP"' EXIT
+# Run tests in parallel. JOBS overrides auto-detection; the automatic default
+# is capped at 8 to avoid oversubscribing memory-bound TR7 processes (and
+# hyperthreaded cores).
+if [ -n "${JOBS:-}" ]; then
+  max_jobs=$JOBS
+else
+  max_jobs=4
+  if command -v nproc >/dev/null 2>&1; then
+    detected=$(nproc 2>/dev/null || :)
+    case "$detected" in
+      ''|*[!0-9]*) ;;
+      *) [ "$detected" -gt 0 ] && max_jobs=$detected ;;
+    esac
+  elif command -v getconf >/dev/null 2>&1; then
+    detected=$(getconf _NPROCESSORS_ONLN 2>/dev/null || :)
+    case "$detected" in
+      ''|*[!0-9]*) ;;
+      *) [ "$detected" -gt 0 ] && max_jobs=$detected ;;
+    esac
+  fi
+  [ "$max_jobs" -gt 8 ] && max_jobs=8
+fi
+case "$max_jobs" in
+  ''|*[!0-9]*)
+    echo "run-acats.sh: JOBS must be a positive integer" >&2
+    exit 2
+    ;;
+esac
+if [ "$max_jobs" -lt 1 ]; then
+  echo "run-acats.sh: JOBS must be a positive integer" >&2
+  exit 2
+fi
 
-pass=0
-fail=0
-skip=0
-for test in "$@"; do
-  out="$TMP/$test"
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/tr7-ada-acats.XXXXXX")
+active_pids=""
+running=0
+
+kill_active() {
+  [ -n "$active_pids" ] || return 0
+  # Workers block on foreground tr7/gnatmake children; terminate descendants
+  # first so interrupting the runner does not leave processes behind.
+  descendants=$(
+    ps -e -o pid= -o ppid= 2>/dev/null | awk -v roots="$active_pids" '
+      BEGIN {
+        n = split(roots, r, " ")
+        for (i = 1; i <= n; i++) { root[r[i] + 0] = 1; mark[r[i] + 0] = 1 }
+      }
+      { pid = $1 + 0; par[pid] = $2 + 0; seen[pid] = 1 }
+      END {
+        changed = 1
+        while (changed) {
+          changed = 0
+          for (p in seen)
+            if (!(p in mark) && (par[p] in mark)) { mark[p] = 1; changed = 1 }
+        }
+        for (p in mark)
+          if (!(p in root)) print p
+      }
+    ' 2>/dev/null || :
+  )
+  for dp in $descendants; do
+    kill "$dp" 2>/dev/null || :
+  done
+  for pid in $active_pids; do
+    kill "$pid" 2>/dev/null || :
+  done
+}
+
+cleanup() {
+  status=$?
+  set +e
+  trap - EXIT INT TERM HUP
+  kill_active
+  for pid in $active_pids; do
+    wait "$pid" 2>/dev/null || :
+  done
+  rm -rf "$TMP"
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
+wait_for_slot() {
+  if [ "$running" -lt "$max_jobs" ]; then
+    return 0
+  fi
+  set -- $active_pids
+  first=$1
+  shift
+  active_pids="$*"
+  wait "$first" 2>/dev/null || :
+  running=$((running - 1))
+}
+
+mkdir -p "$TMP/res" "$TMP/jobs"
+
+run_acats_test() {
+  idx=$1
+  test=$2
+  base="$TMP/jobs/$idx"
+  out="$base/$test"
   mkdir -p "$out"
   # Minimal Report support package shipped with this repository.
   cp "$ROOT"/tests/acats/support/report.ads "$out/" 2>/dev/null || true
@@ -47,34 +141,83 @@ for test in "$@"; do
     \( -name '*.ada' -o -name '*.a' -o -name '*.ads' -o -name '*.adb' -o -name '*.am' \) \
     -print | grep -v '/report\.\(ads\|adb\)$' | sort)
   if [ -z "$files" ]; then
-    echo "$test: SKIP (no test sources found)"
-    skip=$((skip + 1))
-    continue
+    printf '%s\n' "$test: SKIP (no test sources found)" > "$TMP/res/$idx.out"
+    printf '%s\n' skip > "$TMP/res/$idx.status"
+    return 0
   fi
   files="$files $out/report.ads $out/report.adb"
 
   # shellcheck disable=SC2086
-  if (cd "$out" && "$ROOT/tools/tr7-ada" $files >"$TMP/$test.out" 2>&1); then
-    if grep -q '^FAILED' "$TMP/$test.out"; then
-      echo "$test: FAIL (test reported FAILED)"
-      sed -n '1,8p' "$TMP/$test.out" | sed 's/^/  /'
-      fail=$((fail + 1))
-    elif grep -q '^PASSED' "$TMP/$test.out"; then
-      echo "$test: PASS"
-      pass=$((pass + 1))
-    elif grep -q '^NOT APPLICABLE' "$TMP/$test.out"; then
-      echo "$test: PASS (not applicable)"
-      pass=$((pass + 1))
+  if (cd "$out" && "$ROOT/tools/tr7-ada" $files >"$base.out" 2>&1); then
+    if grep -q '^FAILED' "$base.out"; then
+      {
+        echo "$test: FAIL (test reported FAILED)"
+        sed -n '1,8p' "$base.out" | sed 's/^/  /'
+      } > "$TMP/res/$idx.out"
+      printf '%s\n' fail > "$TMP/res/$idx.status"
+    elif grep -q '^PASSED' "$base.out"; then
+      printf '%s\n' "$test: PASS" > "$TMP/res/$idx.out"
+      printf '%s\n' pass > "$TMP/res/$idx.status"
+    elif grep -q '^NOT APPLICABLE' "$base.out"; then
+      printf '%s\n' "$test: PASS (not applicable)" > "$TMP/res/$idx.out"
+      printf '%s\n' pass > "$TMP/res/$idx.status"
     else
-      echo "$test: FAIL (no PASSED/FAILED verdict)"
-      sed -n '1,8p' "$TMP/$test.out" | sed 's/^/  /'
-      fail=$((fail + 1))
+      {
+        echo "$test: FAIL (no PASSED/FAILED verdict)"
+        sed -n '1,8p' "$base.out" | sed 's/^/  /'
+      } > "$TMP/res/$idx.out"
+      printf '%s\n' fail > "$TMP/res/$idx.status"
     fi
   else
-    echo "$test: FAIL"
-    sed -n '1,5p' "$TMP/$test.out" | sed 's/^/  /'
-    fail=$((fail + 1))
+    {
+      echo "$test: FAIL"
+      sed -n '1,5p' "$base.out" | sed 's/^/  /'
+    } > "$TMP/res/$idx.out"
+    printf '%s\n' fail > "$TMP/res/$idx.status"
   fi
+}
+
+pass=0
+fail=0
+skip=0
+idx=0
+for test in "$@"; do
+  idx=$((idx + 1))
+  wait_for_slot
+  ( trap - EXIT INT TERM HUP; run_acats_test "$idx" "$test" ) &
+  active_pids="${active_pids:+$active_pids }$!"
+  running=$((running + 1))
+done
+
+total=$idx
+for pid in $active_pids; do
+  wait "$pid" 2>/dev/null || :
+done
+active_pids=""
+running=0
+
+i=1
+while [ "$i" -le "$total" ]; do
+  status=$(cat "$TMP/res/$i.status" 2>/dev/null || :)
+  case "$status" in
+    pass)
+      pass=$((pass + 1))
+      cat "$TMP/res/$i.out"
+      ;;
+    skip)
+      skip=$((skip + 1))
+      cat "$TMP/res/$i.out"
+      ;;
+    fail)
+      fail=$((fail + 1))
+      cat "$TMP/res/$i.out"
+      ;;
+    *)
+      fail=$((fail + 1))
+      printf '%s: %s\n' "test-$i" "FAIL (runner error)"
+      ;;
+  esac
+  i=$((i + 1))
 done
 
 echo

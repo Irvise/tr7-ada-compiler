@@ -21,6 +21,8 @@ $(TR7I): $(TR7_DIR)/tr7.c $(TR7_DIR)/tr7.h
 check-host: host
 	$(TR7I) -c '(display "tr7 host OK") (newline)'
 
+# The test runners read JOBS from the environment (also exported by make when
+# set on the command line) and default to a capped nproc-based worker count.
 test: host
 	tools/run-tests.sh
 
