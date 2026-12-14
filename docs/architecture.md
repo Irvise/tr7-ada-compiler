@@ -31,6 +31,9 @@ The pipeline lives in standard Scheme libraries under `src/tr7-ada/`:
   array/access/record helpers and discrete-position utilities
 - `env.sld` -- frames, namespaces, lookup, visibility helpers, package frames/
   aliases/mirroring, `use` import logic and definition helpers
+- `checks.sld` -- AST legality checks for duplicate declarations/literals/
+  components and label/`goto` target resolution
+- `simple-packages.sld` -- `Ada.Calendar` and `Ada.Exceptions` package frames
 - `interpreter.sld` -- semantic packages, evaluator and execution (remaining
   systems are being split into predefined-package and evaluator modules)
 
@@ -55,8 +58,8 @@ feature work is prioritized by Ada generation:
 
 1. **Ada 83 baseline** -- complete core language and runtime semantics first:
    exact fixed-point semantics, tasking/rendezvous, generic formal
-   objects/subprograms/packages, and static visibility/legality checks
-   (labels and `goto` are implemented).
+   objects/subprograms/packages, and fuller static visibility/legality
+   checks (labels/`goto` and basic legality checks are implemented).
 2. **Ada 95** -- tagged types, child units, protected objects, access-to-
    subprogram, controlled types, and the Ada 95 predefined library.
 3. **Ada 2005** -- interfaces, interface inheritance/task interfaces, and

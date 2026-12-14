@@ -5,9 +5,11 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## Correctness / diagnostics
 
-- `--check` performs parsing plus structural validation, not full static
-  name/type resolution. A typo in an unexecuted branch is not caught until
-  that branch runs.
+- `--check` performs parsing, structural validation, and basic legality
+  checks (duplicate declarations/enum literals/record components and
+  labels/goto resolution), but not full static name/type resolution,
+  flow analysis, or visibility/ambiguity checking. A typo in an unexecuted
+  branch is not caught until that branch runs.
 - Arithmetic overflow is not checked on intermediate results. Bounds are
   checked when a value is assigned/returned through a bounded type.
 - Integer literals/arithmetic are limited to TR7's 62-bit fixnum range;
