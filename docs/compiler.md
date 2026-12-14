@@ -72,8 +72,9 @@ silently doing something different.
   returns without a `do` part.
 - Controlled-type support: `Ada.Finalization.Controlled`, derived controlled
   records, recursive controlled-component initialization/finalization,
-  `Initialize` on default initialization, `Adjust` on initial values and
-  assignment, and `Finalize` before assignment and at program completion.
+  `Initialize` on default initialization, `Adjust` on initial values,
+  allocation and assignment, `Finalize` before assignment and per-scope
+  finalization at block/subprogram exit.
 - Tasking support: task/task type declarations and bodies, entries and
   entry families, `accept` statements, `select` alternatives with
   `terminate`/delay branches, and resumable cooperative task execution via
@@ -210,9 +211,9 @@ silently doing something different.
 - Generic formal objects/subprograms/packages and full generic contract
   checking.
 - Tasking, protected objects, rendezvous.
-- Full controlled-type semantics (Initialize/Adjust, component and array
-  controlled initialization, per-scope finalization), interfaces, abstract
-  tagged types, and full class-wide/interface dispatch.
+- Full controlled-type semantics (anonymous controlled results, complete
+  finalization-order edge cases), interfaces, abstract tagged types, and
+  full class-wide/interface dispatch.
 - Full concurrent tasking: select `else`, entry queues/counts, real timing,
   task activation/termination rules, abort and protected objects.
 - Some run-time checks (subtype range checks, division by zero, index/slice

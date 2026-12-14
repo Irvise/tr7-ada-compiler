@@ -29,8 +29,9 @@ authoritative feature matrix is `docs/compiler.md`.
   and full generic contract checking are not implemented.
 - Basic access types, allocators, discriminated records, tagged records,
   type extensions, class-wide parameter matching and basic package-level
-  controlled initialization/adjust/finalization are implemented. Per-scope
-  finalization and some advanced controlled semantics remain missing; full controlled semantics,
+  controlled initialization/adjust/finalization, allocation and per-scope
+  finalization are implemented. Some advanced controlled semantics remain
+  missing; full controlled semantics,
   interfaces and full tagged dispatch are not.
 - No child units, `separate` units, or true separate compilation; passing
   several source files in one invocation is supported as a convenience.

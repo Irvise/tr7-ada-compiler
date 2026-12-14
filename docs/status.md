@@ -16,7 +16,7 @@ stdout and exit status. GNAT is used only as an oracle.
 Latest result:
 
 ```
-58 passed, 0 failed, 0 skipped
+59 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -57,6 +57,7 @@ Covered by the differential suite:
 | `select_family` | select alternatives, entry families, accept/terminate, task coroutine resumption |
 | `controlled_finalize` | Ada.Finalization, controlled package objects and finalization |
 | `controlled_assignment` | controlled Initialize/Adjust/Finalize on declaration and assignment |
+| `controlled_scope` | per-scope controlled finalization at block exit |
 | `errors/*` | constant components, character/float subtype violations, string length changes, uncaught `raise`, loop-variable assignment, undeclared names must fail |
 
 ## Not yet verified

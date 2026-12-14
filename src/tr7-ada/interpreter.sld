@@ -2491,6 +2491,23 @@
          (controlled-tree-operation! 'finalize type location env))))
    *controlled-objects*))
 
+(define (finalize-controlled-in-frame! frame)
+  (let ((remaining
+         (let loop ((entries *controlled-objects*) (keep '()))
+           (cond
+             ((null? entries) (reverse keep))
+             ((eq? (cadddr (car entries)) frame)
+              (let* ((entry (car entries))
+                     (type (car entry))
+                     (name (cadr entry))
+                     (env (caddr entry))
+                     (location (lookup-object name env)))
+                (when location
+                  (controlled-tree-operation! 'finalize type location env)))
+              (loop (cdr entries) keep))
+             (else (loop (cdr entries) (cons (car entries) keep)))))))
+    (set! *controlled-objects* remaining)))
+
 (define (execute-select-stmt stmt env)
   (let loop ((alts (cadr stmt)))
     (cond
@@ -4256,6 +4273,7 @@
         (set! *call-stack* saved-stack)
         (when *trace?*
           (trace-line "RET " (procedure-name proc) (length saved-stack)))
+        (let ((result
         (cond
           ((eq? signal 'normal)
            (if (procedure-return proc)
@@ -4276,7 +4294,9 @@
                (if (eq? (cadr signal) 'no-value)
                    (if #f #f)
                    (ada-internal-error "procedure returned a value"))))
-          (else (ada-internal-error "invalid control signal in procedure"))))))))
+          (else (ada-internal-error "invalid control signal in procedure")))))
+          (finalize-controlled-in-frame! frame)
+          result))))))
 
 ;; ---------------------------------------------------------------------------
 ;;; Declarations
@@ -4346,7 +4366,7 @@
                             env)
             (when (controlled-contains? object-type)
               (set! *controlled-objects*
-                    (cons (list object-type name env)
+                    (cons (list object-type name env (car env))
                           *controlled-objects*))
               (let ((location (lookup-object name env)))
                 (controlled-tree-operation!
@@ -5102,7 +5122,9 @@
            (body (caddr stmt)))
        (let ((block-env (cons frame env)))
          (exec-declarations decls block-env)
-         (execute-body body block-env))))
+         (let ((signal (execute-body body block-env)))
+           (finalize-controlled-in-frame! frame)
+           signal))))
     (else (ada-internal-error "unknown statement"))))
 
 ;; ---------------------------------------------------------------------------
@@ -5300,6 +5322,7 @@
                (if #f #f))
               (else (ada-internal-error
                      "invalid control signal at program level"))))
+      (finalize-controlled-in-frame! main-frame)
       (finalize-controlled-objects!))))
 
 (define (check-units units)
