@@ -859,7 +859,7 @@
         (instantiation?
          (expect-keyword! 'is)
          (expect-keyword! 'new)
-         (let ((target (expect-ident!)))
+         (let ((target (parse-selected-name)))
            (let ((actuals (if (peek-value? "(")
                               (parse-generic-actual-part)
                               '())))

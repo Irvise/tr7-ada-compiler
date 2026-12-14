@@ -16,7 +16,7 @@ stdout and exit status. GNAT is used only as an oracle.
 Latest result:
 
 ```
-80 passed, 0 failed, 0 skipped
+81 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -63,6 +63,7 @@ Covered by the differential suite:
 | `named_exception_handler` | named exception choice parameters, `Ada.Exceptions` name/message queries |
 | `maps_ranges` | `Character_Range`/`Character_Ranges`, `To_Ranges`, `To_Domain` and `To_Range` |
 | `mapping_function` | `Character_Mapping_Function` with Fixed/Unbounded Index, Count and Translate |
+| `case_insensitive` | case-insensitive equality/ordering for String, Bounded_String and Unbounded_String |
 | `wide_strings_ops`, `characters_handling` | wide fixed/bounded string operations, character classification and conversion |
 | `task_interface` | task interfaces, interface-derived tasks, Callable/Terminated and abort |
 | Child units | child package specs/bodies, parent visibility, access-to-subprogram (ACATS `c3a0011`) |
@@ -103,9 +104,9 @@ cxa4006  cxa4007  cxa4008  cxa4009  cxa4010  cxa4011
 cxa4012  cxa4013  cxa4014  cxa4015  cxa4016  cxa4017
 cxa4018  cxa4019  cxa4020  cxa4021  cxa4022  cxa4023
 cxa4024  cxa4025  cxa4026  cxa4027  cxa4028  cxa4029
-cxa4030  cxa4031  cxa4032  cxa4033  cxa4037  cxa4038
-cxa4039  cxf3a01  cxf3a02  cxf3a03  cxf3a04  cxf3a05
-cxf3a06  cxf3a07  cxf3a08
+cxa4030  cxa4031  cxa4032  cxa4033  cxa4035  cxa4037
+cxa4038  cxa4039  cxf3a01  cxf3a02  cxf3a03  cxf3a04
+cxf3a05  cxf3a06  cxf3a07  cxf3a08
 ```
 
 These cover derived enumeration/Boolean/integer types, base-type ranges,

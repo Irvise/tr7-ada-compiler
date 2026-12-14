@@ -3009,6 +3009,17 @@
 (define (mapping-range mapping)
   (mapping-selected-chars mapping 'range))
 
+(define (case-insensitive-text value)
+  (cond ((bounded-value? value) (bounded-text value))
+        ((unbounded-value? value) (unbounded-text value))
+        (else value)))
+
+(define (equal-case-insensitive a b)
+  (string-ci=? (case-insensitive-text a) (case-insensitive-text b)))
+
+(define (less-case-insensitive a b)
+  (string-ci<? (case-insensitive-text a) (case-insensitive-text b)))
+
 (define (make-unbounded-type name) (list 'unbounded-string name))
 (define (unbounded-type? t)
   (and (pair? t) (eq? (car t) 'unbounded-string)))
@@ -3238,6 +3249,18 @@
                 (let ((text (unbounded-text (car args))))
                   (string-set! text (- (cadr args) 1) (caddr args))
                   #f)))
+     (list frame))
+    (define-proc!
+     'equal_case_insensitive
+     (builtin "ada.strings.unbounded.equal_case_insensitive"
+              (lambda (args)
+                (equal-case-insensitive (car args) (cadr args))))
+     (list frame))
+    (define-proc!
+     'less_case_insensitive
+     (builtin "ada.strings.unbounded.less_case_insensitive"
+              (lambda (args)
+                (less-case-insensitive (car args) (cadr args))))
      (list frame))
     (define-proc!
      'append
@@ -3565,6 +3588,30 @@
     (define-object! 'space
                     (make-cell (lookup-type 'character env) #f #\space)
                     (list strings-frame))
+    (define-proc!
+     'equal_case_insensitive
+     (builtin "ada.strings.equal_case_insensitive"
+              (lambda (args)
+                (equal-case-insensitive (car args) (cadr args))))
+     (list strings-frame))
+    (define-proc!
+     'less_case_insensitive
+     (builtin "ada.strings.less_case_insensitive"
+              (lambda (args)
+                (less-case-insensitive (car args) (cadr args))))
+     (list strings-frame))
+    (define-proc!
+     'equal_case_insensitive
+     (builtin "ada.strings.fixed.equal_case_insensitive"
+              (lambda (args)
+                (equal-case-insensitive (car args) (cadr args))))
+     (list fixed-frame))
+    (define-proc!
+     'less_case_insensitive
+     (builtin "ada.strings.fixed.less_case_insensitive"
+              (lambda (args)
+                (less-case-insensitive (car args) (cadr args))))
+     (list fixed-frame))
     (for-each
      (lambda (name)
        (let ((exception (make-exception-object name)))
@@ -9893,13 +9940,24 @@
     ((subprogram-instantiation)
      (let* ((name (cadr decl))
             (target-name (cadddr decl))
-            (actual-specs (car (cddddr decl)))
-            (target (or (lookup-proc target-name env)
-                        (ada-internal-error
-                         (string-append "generic subprogram not found: "
-                                        (symbol->string target-name)))))
-            (actuals (map (lambda (spec) (resolve-type-spec spec env))
-                          actual-specs)))
+            (suffix (symbol-last-suffix target-name)))
+       (if (memq suffix '(equal_case_insensitive less_case_insensitive))
+           (define-proc!
+            name
+            (builtin (string-append "case_insensitive."
+                                    (symbol->string suffix))
+                     (lambda (args)
+                       (if (eq? suffix 'equal_case_insensitive)
+                           (equal-case-insensitive (car args) (cadr args))
+                           (less-case-insensitive (car args) (cadr args)))))
+            env)
+           (let* ((actual-specs (car (cddddr decl)))
+                  (target (or (lookup-proc target-name env)
+                              (ada-internal-error
+                               (string-append "generic subprogram not found: "
+                                              (symbol->string target-name)))))
+                  (actuals (map (lambda (spec) (resolve-type-spec spec env))
+                                actual-specs)))
        (if (overload-set? target)
            (let ((templates
                   (let loop ((ps (overload-set-procs target)) (acc '()))
@@ -9918,7 +9976,7 @@
              (if (null? templates)
                  (ada-internal-error "no generic template found")
                  (set! target (car templates)))))
-       (subprogram-instance target actuals env name)))
+       (subprogram-instance target actuals env name)))))
     ((subprogram-rename)
      (let* ((name (cadr decl))
             (params (resolve-params (cadddr decl) env))
