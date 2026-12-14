@@ -325,6 +325,8 @@
 (define (task-value-set-done! v flag) (vector-set! v 3 flag))
 (define (task-value-set-frame! v frame) (vector-set! v 4 frame))
 (define *task-bodies* '())
+(define *activated-tasks* '())
+(define *controlled-objects* '())
 (define *current-task-entry* #f)
 (define *current-task* #f)
 (define *task-return* #f)
@@ -931,6 +933,15 @@
     (define-type! 'boolean (make-scalar-type 'boolean 'boolean #f #t) env)
     (define-type! 'character (make-scalar-type 'character 'character #f #f) env)
     (define-type! 'string (make-string-type 'string 1 #f) env)
+    (let* ((finalization-frame (make-frame))
+           (fenv (list finalization-frame)))
+      (mark-tagged-type! 'controlled #f)
+      (mark-tagged-type! 'limited_controlled #f)
+      (define-type! 'controlled (make-record-type 'controlled '()) fenv)
+      (define-type! 'limited_controlled
+                    (make-record-type 'limited_controlled '()) fenv)
+      (register-package-frame! 'ada.finalization finalization-frame)
+      (mirror-package! 'ada.finalization finalization-frame env))
     (let ((address-type (make-scalar-type 'address 'integer 0 2305843009213693951)))
       (define-type! 'address address-type env)
       (define-type! 'system.address address-type env)
@@ -981,6 +992,11 @@
 (define (tagged-type-parent name)
   (let ((entry (assq name *tagged-type-parents*)))
     (and entry (cdr entry))))
+
+(define (controlled-type? type)
+  (and (record-type? type)
+       (or (record-descendant-of? type 'controlled)
+           (record-descendant-of? type 'limited_controlled))))
 
 (define (record-descendant-of? type base-name)
   (let loop ((name (type-name type)))
@@ -2309,6 +2325,85 @@
                (task-value-set-resume! *current-task* k)
                (*task-return* 'yielded)))
             signal)))))
+
+(define (ast-contains-task-wait? expr)
+  (cond
+    ((null? expr) #f)
+    ((not (pair? expr)) #f)
+    ((memq (car expr) '(accept-stmt select-stmt)) #t)
+    (else (or (ast-contains-task-wait? (car expr))
+              (ast-contains-task-wait? (cdr expr))))))
+
+(define (activate-task! task)
+  (if (not (memq task *activated-tasks*))
+      (begin
+        (set! *activated-tasks* (cons task *activated-tasks*))
+        (let* ((type (task-value-type task))
+               (body-entry (assq (type-name type) *task-bodies*)))
+          (when body-entry
+            (let* ((info (cdr body-entry))
+                   (decls (vector-ref info 0))
+                   (body (vector-ref info 1))
+                   (env (vector-ref info 2)))
+              (when (not (ast-contains-task-wait? body))
+                (let ((task-env (cons (make-frame) env)))
+                  (exec-declarations decls task-env)
+                  (execute-body body task-env)
+                  (task-value-set-done! task #t)))))))))
+
+(define (activate-tasks-in-frame! frame)
+  (for-each
+   (lambda (entry)
+     (let ((location (cdr entry)))
+       (when (task-value? (location-get location))
+         (activate-task! (location-get location)))))
+   (frame-slot frame 0)))
+
+(define (find-primitive-operation name type env)
+  (let ((proc (lookup-proc name env)))
+    (if (not proc) #f
+        (let* ((candidates
+                (if (overload-set? proc) (overload-set-procs proc)
+                    (list proc)))
+               (matching
+                (let loop ((ps candidates) (best #f) (best-distance 1000))
+                  (cond
+                    ((null? ps) best)
+                    ((and (procedure-value? (car ps))
+                          (pair? (procedure-params (car ps)))
+                          (record-type? (caddr (car (procedure-params (car ps)))))
+                          (record-descendant-of?
+                           type (type-name (caddr (car (procedure-params
+                                                        (car ps)))))))
+                     (let ((distance (tagged-distance
+                                      type (type-name (caddr (car
+                                                              (procedure-params
+                                                               (car ps))))))))
+                       (if (and distance (< distance best-distance))
+                           (loop (cdr ps) (car ps) distance)
+                           (loop (cdr ps) best best-distance))))
+                    (else (loop (cdr ps) best best-distance))))))
+          matching))))
+
+(define (call-controlled-operation! name type object-name env)
+  (let ((proc (find-primitive-operation name type env)))
+    (when proc
+      (call-closure proc
+                    (list (list 'pos (list 'name object-name)))
+                    env))))
+
+(define (finalize-controlled-objects!)
+  (for-each
+   (lambda (entry)
+     (let* ((type (car entry))
+            (name (cadr entry))
+            (env (caddr entry))
+            (proc (find-primitive-operation 'finalize type env)))
+       (when proc
+         (call-closure proc
+                       (list (list 'pos (list 'name name)))
+                       env))))
+   *controlled-objects*))
 
 (define (execute-select-stmt stmt env)
   (let loop ((alts (cadr stmt)))
@@ -4126,7 +4221,14 @@
                       type)))
             (define-object! name
                             (make-cell object-type (not constant) value)
-                            env)))
+                            env)
+            (when (controlled-type? object-type)
+              (set! *controlled-objects*
+                    (cons (list object-type name env)
+                          *controlled-objects*))
+              (call-controlled-operation!
+               (if init 'adjust 'initialize)
+               object-type name env))))
         names)))
     ((exception-decl)
      (for-each
@@ -4897,7 +4999,8 @@
       (cond ((eq? signal 'normal) (if #f #f))
             ((and (pair? signal) (eq? (car signal) 'return))
              (if #f #f))
-            (else (ada-internal-error "invalid control signal at program level"))))))
+            (else (ada-internal-error "invalid control signal at program level"))))
+    (finalize-controlled-objects!)))
 
 (define (check-program program)
   (let ((main (program-main program)))
@@ -5024,6 +5127,10 @@
        (import-package! (cadr clause) target-frame env)))
    clauses))
 
+(define (activate-all-package-tasks!)
+  (for-each (lambda (entry) (activate-tasks-in-frame! (cdr entry)))
+            *package-frames*))
+
 (define (interpret-units units)
   (set! *package-frames* '())
   (let ((env (make-global-environment))
@@ -5045,6 +5152,7 @@
       (ada-internal-error "no main procedure or function"))
     (for-each (lambda (u) (run-package-spec! u env)) (reverse specs))
     (for-each (lambda (u) (run-package-body! u env)) (reverse bodies))
+    (activate-all-package-tasks!)
     (let* ((m (program-main main))
            (params (cadddr m))
            (decls (cadr (cddddr m)))
@@ -5056,13 +5164,15 @@
       (set! *main-program-name* (cadr (program-main main)))
       (apply-use-clauses! (cadr main) main-frame env)
       (exec-declarations decls main-env)
+      (activate-tasks-in-frame! main-frame)
       (set! *return-type* #f)
       (let ((signal (execute-body body main-env)))
         (cond ((eq? signal 'normal) (if #f #f))
               ((and (pair? signal) (eq? (car signal) 'return))
                (if #f #f))
               (else (ada-internal-error
-                     "invalid control signal at program level")))))))
+                     "invalid control signal at program level"))))
+      (finalize-controlled-objects!))))
 
 (define (check-units units)
   (let loop ((rest units) (main #f))

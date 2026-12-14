@@ -70,6 +70,9 @@ silently doing something different.
   nested multi-dimensional and enum-indexed arrays.
 - Expression functions (`function F return T is (Expr);`) and extended
   returns without a `do` part.
+- Initial controlled-type support: `Ada.Finalization.Controlled`, derived
+  controlled records, object `Initialize`/`Adjust` calls, and `Finalize`
+  calls for package-level controlled objects at program completion.
 - Tasking support: task/task type declarations and bodies, entries and
   entry families, `accept` statements, `select` alternatives with
   `terminate`/delay branches, and resumable cooperative task execution via
@@ -206,8 +209,9 @@ silently doing something different.
 - Generic formal objects/subprograms/packages and full generic contract
   checking.
 - Tasking, protected objects, rendezvous.
-- Controlled types, interfaces, abstract tagged types, and full
-  class-wide/interface dispatch.
+- Full controlled-type semantics (Initialize/Adjust, component and array
+  controlled initialization, per-scope finalization), interfaces, abstract
+  tagged types, and full class-wide/interface dispatch.
 - Full concurrent tasking: select `else`, entry queues/counts, real timing,
   task activation/termination rules, abort and protected objects.
 - Some run-time checks (subtype range checks, division by zero, index/slice

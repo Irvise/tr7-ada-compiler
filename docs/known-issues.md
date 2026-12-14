@@ -28,8 +28,9 @@ authoritative feature matrix is `docs/compiler.md`.
   subprogram and package instantiation; formal objects/subprograms/packages
   and full generic contract checking are not implemented.
 - Basic access types, allocators, discriminated records, tagged records,
-  type extensions and class-wide parameter matching are implemented.
-  Controlled types, interfaces and full tagged dispatch semantics are not.
+  type extensions, class-wide parameter matching and basic package-level
+  controlled initialization/finalization are implemented. Full controlled semantics,
+  interfaces and full tagged dispatch are not.
 - No child units, `separate` units, or true separate compilation; passing
   several source files in one invocation is supported as a convenience.
 - Package `private` declarations are hidden from imports and qualified
@@ -49,7 +50,7 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## ACATS
 
-Sixty-eight tests pass today (see `tests/acats/passing.txt`). Many tests still
+Sixty-nine tests pass today (see `tests/acats/passing.txt`). Many tests still
 fail at unsupported declarations such as fixed-point subtype syntax, nested
 packages, advanced tasking and controlled types. The harness is
 honest about this: `make acats` runs only the currently passing list.
