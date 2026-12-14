@@ -1285,6 +1285,7 @@
       (mirror-package! 'ada.finalization finalization-frame env))
     (install-calendar-package! env)
     (install-tags-package! env)
+    (install-strings-package! env)
     (let ((address-type (make-scalar-type 'address 'integer 0 2305843009213693951)))
       (define-type! 'address address-type env)
       (define-type! 'system.address address-type env)
@@ -1347,6 +1348,155 @@
 (define *record-specialized-from* '())
 (define *tag-registry* '())
 (define *ada-tag-error* #f)
+(define *string-lower-bounds* '())
+
+(define (register-string-lower-bound! string low)
+  (set! *string-lower-bounds*
+        (cons (cons string low) *string-lower-bounds*)))
+
+(define (string-lower-bound string)
+  (let loop ((entries *string-lower-bounds*))
+    (cond ((null? entries) 1)
+          ((eq? (car (car entries)) string) (cdr (car entries)))
+          (else (loop (cdr entries))))))
+
+(define (string-find source pattern start)
+  (let ((n (string-length source))
+        (m (string-length pattern)))
+    (let loop ((i start))
+      (cond ((> (+ i m) n) #f)
+            ((string=? (substring source i (+ i m)) pattern) i)
+            (else (loop (+ i 1)))))))
+
+(define (strings-direction-index value)
+  (if (enum-value? value) (enum-value-index value) 0))
+
+(define (strings-trim-side value)
+  (if (enum-value? value) (enum-value-index value) 2))
+
+(define (strings-trim source side)
+  (let* ((n (string-length source))
+         (left (if (memv side '(0 2))
+                   (let loop ((i 0))
+                     (if (and (< i n) (char=? (string-ref source i) #\space))
+                         (loop (+ i 1)) i))
+                   0))
+         (right (if (memv side '(1 2))
+                    (let loop ((i n))
+                      (if (and (> i left)
+                               (char=? (string-ref source (- i 1)) #\space))
+                          (loop (- i 1)) i))
+                    n)))
+    (substring source left right)))
+
+(define (install-strings-package! env)
+  (let* ((strings-frame (make-frame))
+         (maps-frame (make-frame))
+         (fixed-frame (make-frame))
+         (direction-type (make-enum-type 'direction '(forward backward)))
+         (trim-end-type (make-enum-type 'trim_end '(left right both)))
+         (mapping-type (make-scalar-type 'character_mapping 'integer 0 1)))
+    (define-type! 'direction direction-type (list strings-frame))
+    (define-type! 'trim_end trim-end-type (list strings-frame))
+    (define-object! 'forward
+                    (make-cell direction-type #f
+                               (make-enum-value direction-type 0))
+                    (list strings-frame))
+    (define-object! 'backward
+                    (make-cell direction-type #f
+                               (make-enum-value direction-type 1))
+                    (list strings-frame))
+    (define-object! 'left
+                    (make-cell trim-end-type #f
+                               (make-enum-value trim-end-type 0))
+                    (list strings-frame))
+    (define-object! 'right
+                    (make-cell trim-end-type #f
+                               (make-enum-value trim-end-type 1))
+                    (list strings-frame))
+    (define-object! 'both
+                    (make-cell trim-end-type #f
+                               (make-enum-value trim-end-type 2))
+                    (list strings-frame))
+    (define-type! 'character_mapping mapping-type (list maps-frame))
+    (define-object! 'identity
+                    (make-cell mapping-type #f 0)
+                    (list maps-frame))
+    (define-proc!
+     '*
+     (builtin "ada.strings.fixed.*"
+              (lambda (args)
+                (let ((count (car args)) (char (cadr args)))
+                  (make-string count char))))
+     (list fixed-frame))
+    (define-proc!
+     'trim
+     (builtin "ada.strings.fixed.trim"
+              (lambda (args)
+                (strings-trim (car args) (strings-trim-side (cadr args)))))
+     (list fixed-frame))
+    (define-proc!
+     'count
+     (builtin "ada.strings.fixed.count"
+              (lambda (args)
+                (let ((source (car args)) (pattern (cadr args)))
+                  (let loop ((pos 0) (count 0))
+                    (let ((found (string-find source pattern pos)))
+                      (if (or (not found) (= (string-length pattern) 0))
+                          count
+                          (loop (+ found (string-length pattern))
+                                (+ count 1))))))))
+     (list fixed-frame))
+    (define-proc!
+     'index
+     (builtin "ada.strings.fixed.index"
+              (lambda (args)
+                (let* ((source (car args))
+                       (pattern (cadr args))
+                       (direction (if (>= (length args) 3)
+                                      (strings-direction-index (caddr args))
+                                      0))
+                       (low (string-lower-bound source))
+                       (found
+                        (if (= direction 0)
+                            (string-find source pattern 0)
+                            (let loop ((i (- (string-length source)
+                                             (string-length pattern))))
+                              (cond ((< i 0) #f)
+                                    ((string=? (substring source i
+                                                          (+ i (string-length pattern)))
+                                               pattern)
+                                     i)
+                                    (else (loop (- i 1))))))))
+                  (if found (+ low found) 0))))
+     (list fixed-frame))
+    (define-proc!
+     'replace_slice
+     (builtin "ada.strings.fixed.replace_slice"
+              (lambda (args)
+                (let ((source (car args))
+                      (low (cadr args))
+                      (high (caddr args))
+                      (by (cadddr args)))
+                  (let ((start (- low 1))
+                        (count (max 0 (+ (- high low) 1))))
+                    (if (not (= count (string-length by)))
+                        (ada-internal-error
+                         "Replace_Slice length change is not supported"))
+                    (let loop ((i 0))
+                      (when (< i count)
+                        (string-set! source (+ start i)
+                                     (string-ref by i))
+                        (loop (+ i 1)))))
+                  #f)))
+     (list fixed-frame))
+    (register-package-frame! 'ada.strings strings-frame)
+    (register-package-frame! 'ada.strings.maps maps-frame)
+    (register-package-frame! 'ada.strings.fixed fixed-frame)
+    (mirror-package! 'ada.strings strings-frame env)
+    (mirror-package! 'ada.strings.maps maps-frame env)
+    (mirror-package! 'ada.strings.fixed fixed-frame env)))
+
 
 (define (make-tag type name)
   (vector 'ada-tag type name))
@@ -3489,7 +3639,10 @@
                    ""))
               ((or (< low 1) (> high (string-length string)))
                (raise-constraint! "string slice out of range"))
-              (else (substring string (- low 1) high))))
+              (else
+               (let ((result (substring string (- low 1) high)))
+                 (register-string-lower-bound! result low)
+                 result))))
           (begin
             (if (or (< index 1) (> index (string-length string)))
                 (raise-constraint! "string index out of range"))
@@ -6472,6 +6625,7 @@
   (set! *record-type-envs* '())
   (set! *record-specialized-from* '())
   (set! *tag-registry* '())
+  (set! *string-lower-bounds* '())
   (let ((env (make-global-environment))
         (specs '())
         (bodies '())
