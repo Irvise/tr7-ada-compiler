@@ -188,8 +188,10 @@ documented below and in `docs/known-issues.md`.
   Entry barriers block and retry through cooperative task suspension.
 - Tasking support: task/task type declarations and bodies, entries and
   entry families, `accept` statements, `select` alternatives with
-  `terminate`/delay branches, and resumable cooperative task execution via
-  continuations. Entry calls are still simulated synchronously.
+  `terminate`/delay branches, resumable cooperative task execution via
+  continuations, and draining runnable task continuations at program/master
+  completion before controlled finalization. Entry calls are still simulated
+  synchronously.
 - Derived subprograms are inherited with substituted profiles, including
   their original default expressions.
 - Subprogram parameters with `in`, `out`, `in out`, and defaults; calls may

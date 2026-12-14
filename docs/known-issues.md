@@ -33,8 +33,9 @@ authoritative feature matrix is `docs/compiler.md`.
 ## Language / runtime
 
 - Tasking/protected support is cooperative rather than truly concurrent:
-  entries, families, select/terminate, delay statements, abort and protected
-  objects exist, but entry queues, timing and preemption are simulated.
+  entries, families, select/terminate, delay statements, abort, protected
+  objects, and draining runnable task tails on master completion exist, but
+  entry queues, timing and preemption are simulated.
 - Generic support is limited to formal scalar/enumeration types plus generic
   subprogram and package instantiation; formal objects/subprograms/packages
   and full generic contract checking are not implemented.

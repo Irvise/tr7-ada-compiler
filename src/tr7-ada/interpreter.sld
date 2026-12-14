@@ -2283,13 +2283,15 @@
                (or (not call-index) (equal? value call-index)))
              #t))))
 
-(define (yield-current-task!)
-  (call/cc
-   (lambda (k)
-     (task-value-set-resume! *current-task* k)
-     (if (not (memq *current-task* *suspended-tasks*))
-         (set! *suspended-tasks* (cons *current-task* *suspended-tasks*)))
-     (*task-return* 'yielded))))
+(define (yield-current-task! . waiting-arg)
+  (let ((waiting? (and (pair? waiting-arg) (car waiting-arg))))
+    (call/cc
+     (lambda (k)
+       (task-value-set-resume! *current-task* k)
+       (task-value-set-waiting! *current-task* (if waiting? #t #f))
+       (if (not (memq *current-task* *suspended-tasks*))
+           (set! *suspended-tasks* (cons *current-task* *suspended-tasks*)))
+       (*task-return* 'yielded)))))
 
 (define (start-task! task)
   (if (or (task-value-done? task) (task-value-resume task))
@@ -2328,6 +2330,7 @@
            (let ((resume (task-value-resume task)))
              (when (and resume (not (task-value-done? task)))
                (task-value-set-resume! task #f)
+               (task-value-set-waiting! task #f)
                (set! *current-task* task)
                (set! *current-task-entry* (list #f #f '() #f))
                (call/cc
@@ -2339,6 +2342,36 @@
           (append excluded *suspended-tasks*))
     (set! *current-task* saved-task)
     (set! *task-return* saved-return)))
+
+(define (drain-runnable-tasks!)
+  (let loop ()
+    (let ((task
+           (let find ((tasks (reverse *suspended-tasks*)))
+             (cond
+               ((null? tasks) #f)
+               ((and (not (task-value-done? (car tasks)))
+                     (not (task-value-waiting? (car tasks)))
+                     (task-value-resume (car tasks)))
+                (car tasks))
+               (else (find (cdr tasks)))))))
+      (when task
+        (set! *suspended-tasks* (remove-eq task *suspended-tasks*))
+        (let ((resume (task-value-resume task))
+              (saved-task *current-task*)
+              (saved-return *task-return*)
+              (saved-entry *current-task-entry*))
+          (task-value-set-resume! task #f)
+          (task-value-set-waiting! task #f)
+          (set! *current-task* task)
+          (set! *current-task-entry* (list #f #f '() #f))
+          (call/cc
+           (lambda (caller)
+             (set! *task-return* caller)
+             (resume 'resume)))
+          (set! *current-task* saved-task)
+          (set! *task-return* saved-return)
+          (set! *current-task-entry* saved-entry))
+        (loop)))))
 
 (define (protected-body-operations key)
   (let ((entry (assq key *protected-bodies*)))
@@ -2390,7 +2423,7 @@
         (if (or (not condition) (eval-expr condition env))
             (call-closure target arg-asts caller-env)
             (if *current-task*
-                (begin (yield-current-task!) (loop))
+                (begin (yield-current-task! #t) (loop))
                 (raise-program-error!
                  (string-append "protected entry barrier closed for "
                                 (symbol->string op-name)))))))))
@@ -2438,6 +2471,7 @@
        (set! *current-task* task)
        (set! *current-task-entry* (list entry-name index args caller-env))
        (let ((resume (task-value-resume task)))
+         (task-value-set-waiting! task #f)
          (if resume
              (begin
                (task-value-set-resume! task #f)
@@ -2471,7 +2505,7 @@
             (caller-env (cadddr *current-task-entry*)))
         (cond
           ((not call-name)
-           (yield-current-task!)
+           (yield-current-task! #t)
            (loop))
           ((not (and (eq? name call-name)
                      (if index
@@ -2490,7 +2524,7 @@
                   (proc (make-procedure name params #f '() '() env)))
              (bind-arguments! proc args caller-env task-frame)
              (let ((signal (execute-body (list-ref stmt 4) env)))
-               (yield-current-task!)
+               (yield-current-task! #f)
                signal))))))))
 
 (define (ast-contains-task-wait? expr)
@@ -2660,7 +2694,7 @@
       ((eq? (caar alts) 'terminate-alt)
        (if (and *current-task* (not (car *current-task-entry*)))
            (begin
-             (yield-current-task!)
+             (yield-current-task! #t)
              (execute-select-stmt stmt env))
            'normal))
       ((eq? (caar alts) 'delay-alt)
@@ -6302,6 +6336,7 @@
             ((and (pair? signal) (eq? (car signal) 'return))
              (if #f #f))
             (else (ada-internal-error "invalid control signal at program level"))))
+    (drain-runnable-tasks!)
     (finalize-controlled-objects!)))
 
 (define (check-program program)
@@ -6502,6 +6537,7 @@
                (if #f #f))
               (else (ada-internal-error
                      "invalid control signal at program level"))))
+      (drain-runnable-tasks!)
       (finalize-controlled-in-frame! main-frame)
       (finalize-controlled-objects!))))
 

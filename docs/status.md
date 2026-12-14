@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-116 passed, 0 failed, 0 skipped
+117 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -62,6 +62,7 @@ Covered by the differential suite:
 | `array_defaults` | Default_Value/Default_Component_Value, box defaults and choice aggregates |
 | `task_entry` | task declarations/bodies, entries, accept statements and in-out parameters |
 | `select_family` | select alternatives, entry families, accept/terminate, task coroutine resumption |
+| `task_completion` | task body continuation after rendezvous and master completion before program exit |
 | `controlled_finalize` | Ada.Finalization, controlled package objects and finalization |
 | `controlled_assignment` | controlled Initialize/Adjust/Finalize on declaration and assignment |
 | `controlled_scope` | per-scope controlled finalization at block exit |

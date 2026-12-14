@@ -54,6 +54,8 @@
     task-value-set-resume!
     task-value-set-done!
     task-value-set-frame!
+    task-value-waiting?
+    task-value-set-waiting!
     make-protected-type
     protected-type?
     protected-type-discriminants
@@ -206,15 +208,17 @@
 (define (make-task-type name entries) (list 'task-type name entries))
 (define (task-type? t) (and (pair? t) (eq? (car t) 'task-type)))
 (define (task-type-entries t) (caddr t))
-(define (make-task-value type) (vector 'task type #f #f #f))
+(define (make-task-value type) (vector 'task type #f #f #f #f))
 (define (task-value? v) (and (vector? v) (eq? (vector-ref v 0) 'task)))
 (define (task-value-type v) (vector-ref v 1))
 (define (task-value-resume v) (vector-ref v 2))
 (define (task-value-done? v) (vector-ref v 3))
 (define (task-value-frame v) (vector-ref v 4))
+(define (task-value-waiting? v) (vector-ref v 5))
 (define (task-value-set-resume! v k) (vector-set! v 2 k))
 (define (task-value-set-done! v flag) (vector-set! v 3 flag))
 (define (task-value-set-frame! v frame) (vector-set! v 4 frame))
+(define (task-value-set-waiting! v flag) (vector-set! v 5 flag))
 
 (define (make-protected-type name discriminants ops components env
                             bindings template)
