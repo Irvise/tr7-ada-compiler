@@ -104,6 +104,9 @@ silently doing something different.
   `Length`, `Valid`, numeric `Image`, and `Put` to the console or an
   `out String`, including currency/fill/separator/radix options and
   `Layout_Error` checks.
+- `Ada.Characters.Latin_1` constants and `Ada.Characters.Handling`
+  classification, case conversion, basic-letter mapping and ISO-646
+  conversion for Character/String and Wide_Character/Wide_String.
 - Source files are read as byte-oriented Latin-1 text so ACATS ISO-8859
   comment data is preserved.
 - Wide-wide character/string support: `Wide_Wide_Character`,
