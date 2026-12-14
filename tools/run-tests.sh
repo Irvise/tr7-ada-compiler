@@ -28,7 +28,12 @@ for src in "$ROOT"/tests/cases/*.adb "$ROOT"/tests/regressions/*.adb "$ROOT"/exa
     continue
   fi
 
-  (cd "$TMP" && "$TR7ADA" "$src" >"$TMP/$name.scheme" 2>&1)
+  stdin_file="$ROOT/tests/cases/$name.stdin"
+  if [ -f "$stdin_file" ]; then
+    (cd "$TMP" && "$TR7ADA" "$src" <"$stdin_file" >"$TMP/$name.scheme" 2>&1)
+  else
+    (cd "$TMP" && "$TR7ADA" "$src" >"$TMP/$name.scheme" 2>&1)
+  fi
   scheme_status=$?
 
   if [ "$have_gnat" = no ]; then
@@ -49,7 +54,11 @@ for src in "$ROOT"/tests/cases/*.adb "$ROOT"/tests/regressions/*.adb "$ROOT"/exa
     continue
   fi
 
-  (cd "$TMP" && "./$name.bin" >"$TMP/$name.gnat" 2>&1)
+  if [ -f "$stdin_file" ]; then
+    (cd "$TMP" && "./$name.bin" <"$stdin_file" >"$TMP/$name.gnat" 2>&1)
+  else
+    (cd "$TMP" && "./$name.bin" >"$TMP/$name.gnat" 2>&1)
+  fi
   gnat_status=$?
 
   if [ "$scheme_status" -ne "$gnat_status" ]; then

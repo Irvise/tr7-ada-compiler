@@ -16,7 +16,7 @@ stdout and exit status. GNAT is used only as an oracle.
 Latest result:
 
 ```
-84 passed, 0 failed, 0 skipped
+86 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -67,6 +67,7 @@ Covered by the differential suite:
 | `utf_encoding` | UTF-8/UTF-16 BOM constants, Encode, Decode, Encoding and Convert |
 | `text_io_files_more` | host-backed Create/Open/Append/Close/Delete, Put_Line, Put, New_Line, Get_Line and Skip_Line |
 | `text_io_streams` | Standard_Output/Set_Output, Integer_Text_IO, Float_Text_IO and Enumeration_IO |
+| `text_io_numeric_get`, `text_io_stdin` | numeric Get from files and Standard_Input |
 | `wide_strings_ops`, `characters_handling` | wide fixed/bounded string operations, character classification and conversion |
 | `task_interface` | task interfaces, interface-derived tasks, Callable/Terminated and abort |
 | Child units | child package specs/bodies, parent visibility, access-to-subprogram (ACATS `c3a0011`) |

@@ -1528,9 +1528,12 @@
 (define *text-files* '())
 (define *current-output-file* #f)
 (define *current-error-file* #f)
+(define *current-input-file* #f)
+(define *standard-input-buffer* "")
+(define *standard-input-offset* 0)
 (define *statement-call* #f)
 
-(define (make-text-file) (vector 'text-file #f 0 #f 0 "" 'file))
+(define (make-text-file) (vector 'text-file #f 0 #f 0 "" 'file "" 0))
 (define (text-file? v)
   (and (vector? v) (eq? (vector-ref v 0) 'text-file)))
 (define (text-file-name v) (vector-ref v 1))
@@ -1541,6 +1544,12 @@
 (define (text-file-kind v)
   (if (>= (vector-length v) 7) (vector-ref v 6) 'file))
 (define (text-file-set-kind! v kind) (vector-set! v 6 kind))
+(define (text-file-input-text v)
+  (if (>= (vector-length v) 9) (vector-ref v 7) ""))
+(define (text-file-input-offset v)
+  (if (>= (vector-length v) 9) (vector-ref v 8) 0))
+(define (text-file-set-input-text! v text) (vector-set! v 7 text))
+(define (text-file-set-input-offset! v offset) (vector-set! v 8 offset))
 (define (text-file-set-name! v name) (vector-set! v 1 name))
 (define (text-file-set-mode! v mode) (vector-set! v 2 mode))
 (define (text-file-set-open! v flag) (vector-set! v 3 flag))
@@ -1636,6 +1645,76 @@
         (text-file-new-line! target)
         (newline))))
 
+(define (join-lines lines)
+  (let loop ((ls lines) (acc ""))
+    (cond ((null? ls) acc)
+          ((null? (cdr ls)) (string-append acc (car ls)))
+          (else (loop (cdr ls)
+                      (string-append acc (car ls) "\n"))))))
+
+(define (count-newlines text end)
+  (let loop ((i 0) (n 0))
+    (if (>= i end)
+        n
+        (loop (+ i 1)
+              (if (char=? (string-ref text i) #\newline)
+                  (+ n 1) n)))))
+
+(define (text-file-sync-position! file)
+  (text-file-set-position!
+   file
+   (count-newlines (text-file-input-text file)
+                   (text-file-input-offset file))))
+
+(define (text-file-input-char file)
+  (cond
+    ((eq? (text-file-kind file) 'standard-input)
+     (let loop ()
+       (if (< *standard-input-offset*
+              (string-length *standard-input-buffer*))
+           (let ((ch (string-ref *standard-input-buffer*
+                                 *standard-input-offset*)))
+             (set! *standard-input-offset* (+ *standard-input-offset* 1))
+             ch)
+           (let ((line (read-line (current-input-port))))
+             (if (eof-object? line)
+                 #f
+                 (begin
+                   (set! *standard-input-buffer* line)
+                   (set! *standard-input-offset* 0)
+                   (loop)))))))
+    (else
+     (let* ((text (text-file-input-text file))
+            (offset (text-file-input-offset file)))
+       (if (< offset (string-length text))
+           (begin
+             (text-file-set-input-offset! file (+ offset 1))
+             (string-ref text offset))
+           #f)))))
+
+(define (text-file-read-token file)
+  (let loop ((started #f) (chars '()))
+    (let ((ch (text-file-input-char file)))
+      (cond
+        ((not ch)
+         (if started
+             (begin (text-file-sync-position! file)
+                    (list->string (reverse chars)))
+             #f))
+        ((char-whitespace? ch)
+         (if started
+             (begin (text-file-sync-position! file)
+                    (list->string (reverse chars)))
+             (loop #f chars)))
+        (else (loop #t (cons ch chars)))))))
+
+(define (text-input-number file)
+  (let ((token (text-file-read-token
+                (or file *current-input-file*))))
+    (if token
+        (string->number token)
+        #f)))
+
 (define (install-text-io-package! env)
   (let* ((frame (make-frame))
          (file-type (list 'file-type 'ada.text_io.file_type))
@@ -1672,6 +1751,19 @@
                       (list frame))
       (set! *current-output-file* stdout)
       (set! *current-error-file* stderr)
+      (set! *current-input-file* stdin)
+      (define-proc!
+       'set_input
+       (builtin "ada.text_io.set_input"
+                (lambda (args)
+                  (set! *current-input-file* (car args))
+                  #f))
+       (list frame))
+      (define-proc!
+       'current_input
+       (builtin "ada.text_io.current_input"
+                (lambda (args) *current-input-file*))
+       (list frame))
       (define-proc!
        'set_output
        (builtin "ada.text_io.set_output"
@@ -1748,6 +1840,9 @@
                      file (if (= mode-index 0) 0 (length lines)))
                     (text-file-set-buffer! file "")
                     (text-file-set-lines! name lines)
+                    (when (= mode-index 0)
+                      (text-file-set-input-text! file (join-lines lines))
+                      (text-file-set-input-offset! file 0))
                     #f))))
      (list frame))
     (define-proc!
@@ -1921,6 +2016,25 @@
        (list frame))
       (register-package-frame! 'ada.float_text_io frame)
       (mirror-package! 'ada.float_text_io frame env))))
+
+(define (execute-numeric-get args env)
+  (let* ((first (eval-expr (assoc-value-expr (car args)) env))
+         (file (if (text-file? first) first *current-input-file*))
+         (item-index (if (text-file? first) 1 0))
+         (item-location
+          (eval-lvalue (assoc-value-expr (list-ref args item-index)) env))
+         (value (text-input-number file)))
+    (if value
+        (location-set! item-location
+                       (if (and (pair? (location-type item-location))
+                                (eq? (type-tag (location-type item-location))
+                                     'scalar)
+                                (eq? (scalar-base (location-type item-location))
+                                     'float))
+                           (inexact value)
+                           (if (exact? value) value (round value))))
+        #f)
+    #f))
 
 (define (execute-get-line args env)
   (let* ((file (eval-expr (assoc-value-expr (list-ref args 0)) env))
@@ -7252,6 +7366,13 @@
     ((builtin? proc)
      (let ((saved-statement-call *statement-call*))
        (cond
+         ((member (builtin-name proc)
+                  '("ada.integer_text_io.get" "integer_io.get"
+                    "ada.float_text_io.get" "float_io.get"))
+          (set! *statement-call* #f)
+          (let ((result (execute-numeric-get args env)))
+            (set! *statement-call* saved-statement-call)
+            result))
          ((string=? (builtin-name proc) "ada.strings.fixed.find_token")
           (set! *statement-call* #f)
           (let ((result (execute-find-token args env)))
@@ -10714,6 +10835,12 @@
                             (text-io-output-text! file text)
                             #f)))
                (list frame))))
+           (when (memq suffix '(integer_io float_io))
+             (define-proc!
+              'get
+              (builtin (string-append (symbol->string suffix) ".get")
+                       (lambda (args) #f))
+              (list frame)))
            (define-proc!
             'new_line
             (builtin "text_io_child.new_line"
