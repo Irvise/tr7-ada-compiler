@@ -1,6 +1,6 @@
 # Known issues and unsupported behaviour
 
-This is the list of known gaps that are *not* silently accepted. The
+This is the list of known gaps and deliberate approximations. The
 authoritative feature matrix is `docs/compiler.md`.
 
 ## Correctness / diagnostics
@@ -63,6 +63,6 @@ authoritative feature matrix is `docs/compiler.md`.
 ## ACATS
 
 One hundred forty-five tests pass today (see `tests/acats/passing.txt`). Many tests still
-fail at unsupported declarations such as fixed-point subtype syntax, nested
-packages, advanced tasking and controlled types. The harness is
+fail at unsupported declarations such as advanced generic contracts,
+asynchronous tasking and remaining library packages. The harness is
 honest about this: `make acats` runs only the currently passing list.

@@ -10,4 +10,6 @@ begin
    Ada.Float_Text_IO.Get (X);
    Put_Line (Integer'Image (N));
    Put_Line (Float'Image (X));
+   Ada.Integer_Text_IO.Get (N);
+   Put_Line (Integer'Image (N));
 end Text_IO_StdIn;

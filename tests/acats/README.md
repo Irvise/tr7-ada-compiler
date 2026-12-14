@@ -13,8 +13,10 @@ ACATS is vendored as the `third_party/acats` submodule, using the
 GCC-customised mirror <https://github.com/simonjwright/ACATS>. The official
 ACAA baseline is linked from `docs/references.md`.
 
-`tools/run-acats.sh` copies all files for a test prefix into a temporary
-directory and runs `tr7-ada` on them. It does not use GNAT to execute the
+`tools/run-acats.sh` copies the recognised source/support files (`.ada`,
+`.a`, `.ads`, `.adb`, `.am` plus `Report` and the foundation packages used by
+the passing set) for a test prefix into a temporary directory and runs
+`tr7-ada` on them. It does not use GNAT to execute the
 test; GNAT may be used separately to confirm expected behaviour.
 
 ```sh
@@ -23,8 +25,8 @@ tools/run-acats.sh c32001a       # run one test prefix
 ACATS_DIR=/path/to/acats tools/run-acats.sh c3a0010
 ```
 
-A minimal `Report` support package is provided under
-`tests/acats/support/`; the runner copies it into each test directory. Many
+A minimal `Report` support package and selected ACATS foundation packages are
+provided under `tests/acats/support/`. Many
 ACATS tests still use features outside the supported subset, so expect early
 failures. A test is only meaningful once `docs/compiler.md` lists the features
 it needs. For example, `tools/run-acats.sh c32001a` currently stops at a

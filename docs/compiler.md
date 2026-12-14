@@ -5,8 +5,9 @@ bootstrap implementation: the front end is real (lexer, parser, semantic
 environments), and execution walks the checked AST directly.
 
 This page is the authoritative support matrix. Anything not listed should be
-assumed unsupported; unsupported constructs must produce an error rather than
-silently doing something different.
+assumed unsupported. Unsupported constructs should produce an error rather
+than silently doing something different; known deliberate approximations are
+documented below and in `docs/known-issues.md`.
 
 ## Compilation units
 
@@ -73,8 +74,8 @@ silently doing something different.
   primitive calls.
 - Child package units (`Parent.Child`), parent-frame visibility, private
   child overrides participating in dispatching calls, package renaming,
-  access-to-subprogram types, `'Access`, and modular integer arithmetic
-  normalization.
+  access-to-subprogram types, `'Access`, and modular range normalization on
+  assignment.
 - Separate package and subprogram bodies (`is separate`), including multiple
   subunits sharing a parent, and elaboration-time `Program_Error` when an
   unelaborated subprogram is called. Subprogram renamings may denote
@@ -207,7 +208,9 @@ silently doing something different.
   - `'Size`, `'Alignment`, `'Component_Size`, `'Address`,
     `'Position`, `'First_Bit`, `'Last_Bit` (approximate values)
   - `'Digits`, `'Machine_Emax`, `'Machine_Emin`, `'Machine_Mantissa`,
-    `'Machine_Overflows`, `'Machine_Radix`, `'Machine_Rounds`
+    `'Machine_Overflows`, `'Machine_Radix`, `'Machine_Rounds`,
+    `'Machine_Rounding`
+  - `'Tag`, `'External_Tag`, `'Access`, `'Value`, `'Width`
 - Predefined exceptions: `Constraint_Error`, `Program_Error`,
   `Storage_Error`, `Tasking_Error`, `Status_Error`, `Mode_Error`,
   `Name_Error`, `Use_Error`, `Device_Error`, `End_Error`, `Data_Error`,
@@ -221,10 +224,12 @@ silently doing something different.
   `Boolean`, `Character`, `String`, `System.Address`.
 - `System.Null_Address`.
 - Boolean literals `True`, `False`.
-- `Ada.Text_IO`: `Put_Line`, `Put`, `New_Line`, `Skip_Line`, `Get_Line`,
-  `End_Of_File`, `Reset`, `Line_Length`, `Page_Length`,
-  `Set_Line_Length`, `Set_Page_Length`, `Set_Output`, `Set_Error`, and
-  standard input/output/error stream files.
+- `Ada.Text_IO`: `Create`, `Open`, `Close`, `Delete`, `Is_Open`,
+  `Put_Line`, `Put`, `New_Line`, `Skip_Line`, `Get_Line`, `End_Of_File`,
+  `Reset`, `Line_Length`, `Page_Length`, `Set_Line_Length`,
+  `Set_Page_Length`, `Set_Output`, `Set_Error`, `Set_Input`, and
+  standard input/output/error stream files with file modes including
+  `Append_File`.
 - `Ada.Integer_Text_IO` and `Ada.Float_Text_IO` `Put`/`Get`, plus generic
   `Integer_IO`, `Float_IO`, and `Enumeration_IO` instantiation. Numeric
   `Get` reads from a file or the current input stream (`Set_Input`).

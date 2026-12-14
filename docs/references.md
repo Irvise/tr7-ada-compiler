@@ -8,8 +8,8 @@ repository keeps notes here so the rationale is available later.
 - R7RS-small specification: <https://small.r7rs.org/attachment/r7rs.pdf>
 - A copy ships with TR7: `third_party/tr7/r7rs.pdf`
 - Standard libraries used while bootstrapping:
-  - `(scheme base)`, `(scheme read)`, `(scheme write)`, `(scheme file)`,
-    `(scheme process-context)`
+  - `(scheme base)`, `(scheme char)`, `(scheme write)`, `(scheme file)`,
+    `(scheme process-context)`, `(srfi 69)`
 
 ## Ada 2022
 
@@ -18,8 +18,6 @@ repository keeps notes here so the rationale is available later.
 - Ada 2022 rationale:
   <https://www.adaic.org/resources/add_content/standards/22rm/html/RATOC.html>
 - GNAT documentation: <https://gcc.gnu.org/onlinedocs/gnat_ugn/>
-- Ada 2022 `declare` expressions are used to compile Scheme `begin` sequences
-  into a single Ada expression.
 
 ## ACATS
 
@@ -38,4 +36,4 @@ repository keeps notes here so the rationale is available later.
 ## Design notes
 
 - `docs/architecture.md` describes the intended pipeline.
-- `docs/compiler.md` describes the implemented subset and code generation.
+- `docs/compiler.md` describes the implemented subset and interpreter semantics.

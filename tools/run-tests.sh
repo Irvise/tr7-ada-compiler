@@ -3,8 +3,7 @@
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 TR7ADA="$ROOT/tools/tr7-ada"
-TMP=${TMPDIR:-/tmp}/tr7-ada-tests.$$
-mkdir -p "$TMP"
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/tr7-ada-tests.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT
 
 pass=0
@@ -20,19 +19,24 @@ report() {
 for src in "$ROOT"/tests/cases/*.adb "$ROOT"/tests/regressions/*.adb "$ROOT"/examples/*.adb; do
   [ -f "$src" ] || continue
   name=$(basename "$src" .adb)
+  srcdir=$(dirname "$src")
+  work="$TMP/$name"
+  sdir="$work/scheme"
+  gdir="$work/gnat"
+  mkdir -p "$sdir" "$gdir"
+  stdin_file="$srcdir/$name.stdin"
 
-  if ! "$TR7ADA" --check "$src" >"$TMP/$name.check" 2>&1; then
+  if ! (cd "$sdir" && "$TR7ADA" --check "$src" >"$work/$name.check" 2>&1); then
     report "$name" "FAIL (parse)"
-    cat "$TMP/$name.check"
+    cat "$work/$name.check"
     fail=$((fail + 1))
     continue
   fi
 
-  stdin_file="$ROOT/tests/cases/$name.stdin"
   if [ -f "$stdin_file" ]; then
-    (cd "$TMP" && "$TR7ADA" "$src" <"$stdin_file" >"$TMP/$name.scheme" 2>&1)
+    (cd "$sdir" && "$TR7ADA" "$src" <"$stdin_file" >"$work/$name.scheme" 2>&1)
   else
-    (cd "$TMP" && "$TR7ADA" "$src" >"$TMP/$name.scheme" 2>&1)
+    (cd "$sdir" && "$TR7ADA" "$src" >"$work/$name.scheme" 2>&1)
   fi
   scheme_status=$?
 
@@ -47,26 +51,27 @@ for src in "$ROOT"/tests/cases/*.adb "$ROOT"/tests/regressions/*.adb "$ROOT"/exa
     continue
   fi
 
-  if ! (cd "$TMP" && gnatmake -q -gnat2022 "$src" -o "$name.bin" \
-        >"$TMP/$name.ada-build" 2>&1); then
+  cp "$src" "$gdir/"
+  if ! (cd "$gdir" && gnatmake -q -gnat2022 "$(basename "$src")" -o "$name.bin" \
+        >"$work/$name.ada-build" 2>&1); then
     report "$name" "SKIP (GNAT cannot build the test)"
     skip=$((skip + 1))
     continue
   fi
 
   if [ -f "$stdin_file" ]; then
-    (cd "$TMP" && "./$name.bin" <"$stdin_file" >"$TMP/$name.gnat" 2>&1)
+    (cd "$gdir" && "./$name.bin" <"$stdin_file" >"$work/$name.gnat" 2>&1)
   else
-    (cd "$TMP" && "./$name.bin" >"$TMP/$name.gnat" 2>&1)
+    (cd "$gdir" && "./$name.bin" >"$work/$name.gnat" 2>&1)
   fi
   gnat_status=$?
 
   if [ "$scheme_status" -ne "$gnat_status" ]; then
     report "$name" "FAIL (exit $scheme_status, GNAT $gnat_status)"
     fail=$((fail + 1))
-  elif ! diff -u "$TMP/$name.gnat" "$TMP/$name.scheme" >"$TMP/$name.diff"; then
+  elif ! diff -u "$work/$name.gnat" "$work/$name.scheme" >"$work/$name.diff"; then
     report "$name" "FAIL (output differs)"
-    cat "$TMP/$name.diff"
+    cat "$work/$name.diff"
     fail=$((fail + 1))
   else
     report "$name" "PASS"
@@ -78,7 +83,9 @@ done
 for src in "$ROOT"/tests/errors/*.adb; do
   [ -f "$src" ] || continue
   name="err-$(basename "$src" .adb)"
-  if (cd "$TMP" && "$TR7ADA" "$src" >"$TMP/$name.out" 2>&1); then
+  work="$TMP/$name"
+  mkdir -p "$work/scheme"
+  if (cd "$work/scheme" && "$TR7ADA" "$src" >"$work/$name.out" 2>&1); then
     report "$name" "FAIL (expected an error)"
     fail=$((fail + 1))
   else
@@ -92,24 +99,27 @@ for main in "$ROOT"/tests/packages/*/main.adb; do
   [ -f "$main" ] || continue
   dir=$(dirname "$main")
   name="pkg-$(basename "$dir")"
-  mkdir -p "$TMP/$name"
-  cp "$dir"/*.ads "$dir"/*.adb "$TMP/$name/" 2>/dev/null || true
+  work="$TMP/$name"
+  sdir="$work/scheme"
+  gdir="$work/gnat"
+  mkdir -p "$sdir" "$gdir"
+  cp "$dir"/*.ads "$dir"/*.adb "$sdir/" 2>/dev/null || true
+  cp "$dir"/*.ads "$dir"/*.adb "$gdir/" 2>/dev/null || true
 
-  files="$main"
-  for f in "$dir"/*.ads "$dir"/*.adb; do
+  set --
+  for f in "$sdir"/*.ads "$sdir"/*.adb; do
     [ -f "$f" ] || continue
-    [ "$f" = "$main" ] && continue
-    files="$files $f"
+    set -- "$@" "$f"
   done
 
-  if ! "$TR7ADA" --check $files >"$TMP/$name.check" 2>&1; then
+  if ! (cd "$sdir" && "$TR7ADA" --check "$@" >"$work/$name.check" 2>&1); then
     report "$name" "FAIL (parse)"
-    cat "$TMP/$name.check"
+    cat "$work/$name.check"
     fail=$((fail + 1))
     continue
   fi
 
-  (cd "$TMP/$name" && "$TR7ADA" $files >"$TMP/$name.scheme" 2>&1)
+  (cd "$sdir" && "$TR7ADA" "$@" >"$work/$name.scheme" 2>&1)
   scheme_status=$?
 
   if [ "$have_gnat" = no ]; then
@@ -123,21 +133,22 @@ for main in "$ROOT"/tests/packages/*/main.adb; do
     continue
   fi
 
-  if ! (cd "$TMP/$name" && gnatmake -q -gnat2022 main.adb -o main.bin         >"$TMP/$name.ada-build" 2>&1); then
+  if ! (cd "$gdir" && gnatmake -q -gnat2022 main.adb -o main.bin \
+        >"$work/$name.ada-build" 2>&1); then
     report "$name" "SKIP (GNAT cannot build the test)"
     skip=$((skip + 1))
     continue
   fi
 
-  (cd "$TMP/$name" && ./main.bin >"$TMP/$name.gnat" 2>&1)
+  (cd "$gdir" && ./main.bin >"$work/$name.gnat" 2>&1)
   gnat_status=$?
 
   if [ "$scheme_status" -ne "$gnat_status" ]; then
     report "$name" "FAIL (exit $scheme_status, GNAT $gnat_status)"
     fail=$((fail + 1))
-  elif ! diff -u "$TMP/$name.gnat" "$TMP/$name.scheme" >"$TMP/$name.diff"; then
+  elif ! diff -u "$work/$name.gnat" "$work/$name.scheme" >"$work/$name.diff"; then
     report "$name" "FAIL (output differs)"
-    cat "$TMP/$name.diff"
+    cat "$work/$name.diff"
     fail=$((fail + 1))
   else
     report "$name" "PASS"
@@ -146,4 +157,4 @@ for main in "$ROOT"/tests/packages/*/main.adb; do
 done
 
 printf '\n%d passed, %d failed, %d skipped\n' "$pass" "$fail" "$skip"
-[ "$fail" -eq 0 ]
+[ "$fail" -eq 0 ] && [ "$skip" -eq 0 ]

@@ -18,6 +18,7 @@
           (scheme char)
           (scheme write)
           (scheme file)
+          (srfi 69)
           (tr7-ada util)
           (tr7-ada parser))
   (begin
@@ -252,7 +253,11 @@
                                          (list value))))
                             (let add ((xs new) (acc acc))
                               (cond ((null? xs) acc)
-                                    ((memq (car xs) acc)
+                                    ((let loop ((ys acc))
+                                       (cond ((null? ys) #f)
+                                             ((same-procedure-binding?
+                                               (car xs) (car ys)) #t)
+                                             (else (loop (cdr ys)))))
                                      (add (cdr xs) acc))
                                     (else
                                      (add (cdr xs)
@@ -342,6 +347,10 @@
 (define (define-type! name descriptor env)
   (define-in-frame! (car env) 1 name descriptor))
 (define (define-proc! name closure env)
+  (when (and (memq name '(= /= < <= > >= + - * / ** & and or xor not
+                         abs mod rem))
+             (or (procedure-value? closure) (overload-set? closure)))
+    (set! *user-operator-defined?* #t))
   (define-in-frame! (car env) 2 name closure))
 
 (define (global-lookup-object name env) (lookup-object name env))
@@ -1139,6 +1148,14 @@
   (let ((entry (assq proc *builtin-bounded-max*)))
     (and entry (cdr entry))))
 
+(define (same-procedure-binding? a b)
+  (or (eq? a b)
+      (and (builtin? a) (builtin? b)
+           (string=? (builtin-name a) (builtin-name b))
+           (equal? (builtin-bounded-max a) (builtin-bounded-max b)))
+      (and (overload-set? a) (overload-set? b)
+           (equal? (overload-set-procs a) (overload-set-procs b)))))
+
 (define (display-value value)
   (cond
     ((string? value) (display value))
@@ -1160,50 +1177,7 @@
     ((enum-value? value) (ada-image value (enum-value-type value)))
     (else (display-to-string value))))
 
-(define (make-builtins)
-  (list
-    (cons 'ada.text_io.put
-          (builtin "ada.text_io.put"
-                   (lambda (args)
-                     (cond ((null? args)
-                            (ada-internal-error "Put needs one argument"))
-                           ((and (>= (length args) 2)
-                                 (text-file? (car args)))
-                            (text-file-put! (car args)
-                                            (value->string-for-output
-                                             (cadr args)))
-                            #f)
-                           (else
-                            (let ((file *current-output-file*))
-                              (if file
-                                  (text-file-put!
-                                   file
-                                   (value->string-for-output (car args)))
-                                  (display
-                                   (value->string-for-output (car args))))
-                              #f))))))
-    (cons 'ada.text_io.new_line
-          (builtin "ada.text_io.new_line"
-                   (lambda (args)
-                     (if (and (pair? args) (text-file? (car args)))
-                         (let ((file (car args))
-                               (n (if (and (>= (length args) 2)
-                                           (exact-integer-value? (cadr args)))
-                                      (cadr args) 1)))
-                           (let loop ((i 0))
-                             (when (< i n)
-                               (text-file-new-line! file)
-                               (loop (+ i 1))))
-                           #f)
-                         (let ((n (if (null? args) 1 (car args)))
-                               (file *current-output-file*))
-                           (let loop ((i 0))
-                             (when (< i n)
-                               (if file
-                                   (text-file-new-line! file)
-                                   (newline))
-                               (loop (+ i 1)))))))))
-    ))
+(define (make-builtins) '())
 
 ;; ---------------------------------------------------------------------------
 ;;; Global environment
@@ -1445,14 +1419,10 @@
        builtins)
       ;; Unqualified names after "use Ada.Text_IO".
       (define-proc! 'put_line
-                   (let ((entry (assq 'ada.text_io.put_line builtins)))
-                     (if entry
-                         (cdr entry)
-                         (lookup-proc 'ada.text_io.put_line env)))
-                   env)
-      (define-proc! 'put (cdr (assq 'ada.text_io.put builtins)) env)
+                   (lookup-proc 'ada.text_io.put_line env) env)
+      (define-proc! 'put (lookup-proc 'ada.text_io.put env) env)
       (define-proc! 'new_line
-                   (cdr (assq 'ada.text_io.new_line builtins)) env))
+                   (lookup-proc 'ada.text_io.new_line env) env))
     ;; Boolean literals (Ada enumeration literals, not keywords).
     (define-object! 'false (make-cell (lookup-type 'boolean env) #f #f) env)
     (define-object! 'true (make-cell (lookup-type 'boolean env) #f #t) env)
@@ -1502,8 +1472,8 @@
 (define *record-specialized-from* '())
 (define *tag-registry* '())
 (define *ada-tag-error* #f)
-(define *string-lower-bounds* '())
-(define *string-upper-bounds* '())
+(define *string-lower-bounds* (make-hash-table eq? hash-by-identity))
+(define *string-upper-bounds* (make-hash-table eq? hash-by-identity))
 (define *translation-error* #f)
 (define *picture-error* #f)
 (define *layout-error* #f)
@@ -1520,7 +1490,9 @@
 (define *current-input-file* #f)
 (define *standard-input-buffer* "")
 (define *standard-input-offset* 0)
+(define *standard-input-pending-newline* #f)
 (define *statement-call* #f)
+(define *user-operator-defined?* #f)
 
 (define (make-text-file) (vector 'text-file #f 0 #f 0 "" 'file "" 0 0 0))
 (define (text-file? v)
@@ -1640,12 +1612,26 @@
         (text-file-new-line! target)
         (newline))))
 
+(define (text-io-new-line-args args)
+  (let* ((explicit (and (pair? args) (text-file? (car args)) (car args)))
+         (rest (if explicit (cdr args) args))
+         (spacing (if (and (pair? rest) (number? (car rest)))
+                      (car rest) 1)))
+    (let loop ((i 0))
+      (when (< i spacing)
+        (text-io-output-newline! explicit)
+        (loop (+ i 1))))
+    #f))
+
 (define (join-lines lines)
-  (let loop ((ls lines) (acc ""))
-    (cond ((null? ls) acc)
-          ((null? (cdr ls)) (string-append acc (car ls)))
-          (else (loop (cdr ls)
-                      (string-append acc (car ls) "\n"))))))
+  (let ((port (open-output-string)))
+    (let loop ((ls lines))
+      (cond ((null? ls) (get-output-string port))
+            ((null? (cdr ls)) (write-string (car ls) port))
+            (else (write-string (car ls) port)
+                  (write-string "\n" port)
+                  (loop (cdr ls)))))
+    (get-output-string port)))
 
 (define (count-newlines text end)
   (let loop ((i 0) (n 0))
@@ -1665,19 +1651,25 @@
   (cond
     ((eq? (text-file-kind file) 'standard-input)
      (let loop ()
-       (if (< *standard-input-offset*
-              (string-length *standard-input-buffer*))
-           (let ((ch (string-ref *standard-input-buffer*
-                                 *standard-input-offset*)))
-             (set! *standard-input-offset* (+ *standard-input-offset* 1))
-             ch)
-           (let ((line (read-line (current-input-port))))
-             (if (eof-object? line)
-                 #f
-                 (begin
-                   (set! *standard-input-buffer* line)
-                   (set! *standard-input-offset* 0)
-                   (loop)))))))
+       (cond
+         ((< *standard-input-offset*
+             (string-length *standard-input-buffer*))
+          (let ((ch (string-ref *standard-input-buffer*
+                                *standard-input-offset*)))
+            (set! *standard-input-offset* (+ *standard-input-offset* 1))
+            ch))
+         (*standard-input-pending-newline*
+          (set! *standard-input-pending-newline* #f)
+          #\newline)
+         (else
+          (let ((line (read-line (current-input-port))))
+            (if (eof-object? line)
+                #f
+                (begin
+                  (set! *standard-input-buffer* line)
+                  (set! *standard-input-offset* 0)
+                  (set! *standard-input-pending-newline* #t)
+                  (loop))))))))
     (else
      (let* ((text (text-file-input-text file))
             (offset (text-file-input-offset file)))
@@ -1810,6 +1802,8 @@
                   (text-file-set-lines! name '())
                   (text-file-set-line-length! file 0)
                   (text-file-set-page-length! file 0)
+                  (text-file-set-input-text! file "")
+                  (text-file-set-input-offset! file 0)
                   #f)))
      (list frame))
     (define-proc!
@@ -1841,9 +1835,9 @@
                     (text-file-set-lines! name lines)
                     (text-file-set-line-length! file 0)
                     (text-file-set-page-length! file 0)
-                    (when (= mode-index 0)
-                      (text-file-set-input-text! file (join-lines lines))
-                      (text-file-set-input-offset! file 0))
+                    (text-file-set-input-text!
+                     file (if (= mode-index 0) (join-lines lines) ""))
+                    (text-file-set-input-offset! file 0)
                     #f))))
      (list frame))
     (define-proc!
@@ -1882,9 +1876,17 @@
      'put
      (builtin "ada.text_io.put"
               (lambda (args)
-                (if (and (pair? args) (text-file? (car args)))
-                    (begin (text-file-put! (car args) (cadr args)) #f)
-                    (begin (display (value->string-for-output (car args))) #f))))
+                (if (null? args)
+                    (ada-internal-error "Put needs one argument")
+                    (let* ((explicit (and (pair? args)
+                                          (text-file? (car args))
+                                          (car args)))
+                           (file (or explicit *current-output-file*))
+                           (item (if explicit (cadr args) (car args)))
+                           (text (value->string-for-output item)))
+                      (if file
+                          (begin (text-file-put! file text) #f)
+                          (begin (display text) #f))))))
      (list frame))
     (define-proc!
      'put_line
@@ -1913,9 +1915,21 @@
      'new_line
      (builtin "ada.text_io.new_line"
               (lambda (args)
-                (if (and (pair? args) (text-file? (car args)))
-                    (begin (text-file-new-line! (car args)) #f)
-                    (begin (newline) #f))))
+                (let* ((explicit (and (pair? args)
+                                      (text-file? (car args))
+                                      (car args)))
+                       (file (or explicit *current-output-file*))
+                       (rest (if explicit (cdr args) args))
+                       (spacing (if (and (pair? rest)
+                                         (number? (car rest)))
+                                    (car rest) 1)))
+                  (let loop ((i 0))
+                    (when (< i spacing)
+                      (if file
+                          (text-file-new-line! file)
+                          (newline))
+                      (loop (+ i 1))))
+                  #f)))
      (list frame))
     (define-proc!
      'skip_line
@@ -1939,13 +1953,17 @@
      (builtin "ada.text_io.end_of_file"
               (lambda (args)
                 (let ((file (if (pair? args) (car args)
-                                *current-output-file*)))
+                                *current-input-file*)))
                   (if (and (text-file? file)
                            (eq? (text-file-kind file) 'file))
-                      (>= (text-file-position file)
-                          (length (or (text-file-lines
-                                       (text-file-name file))
-                                      '())))
+                      (let ((lines (or (text-file-lines
+                                        (text-file-name file))
+                                       '()))
+                            (text (text-file-input-text file)))
+                        (or (>= (text-file-position file) (length lines))
+                            (and (> (string-length text) 0)
+                                 (>= (text-file-input-offset file)
+                                     (string-length text)))))
                       #f))))
      (list frame))
     (define-proc!
@@ -1989,9 +2007,7 @@
                                 (host-file-lines name))
                                ((= mode-index 1) '())
                                (else
-                                (if (text-file-open? file)
-                                    (or (text-file-lines name) '())
-                                    (host-file-lines name))))))
+                                (host-file-lines name)))))
                     (when (= mode-index 1)
                       (host-write-text-file name '() ""))
                     (text-file-set-mode! file mode-index)
@@ -2045,11 +2061,7 @@
       (define-proc!
        'new_line
        (builtin "ada.integer_text_io.new_line"
-                (lambda (args)
-                  (text-io-output-newline!
-                   (and (pair? args) (text-file? (car args))
-                        (car args)))
-                  #f))
+                (lambda (args) (text-io-new-line-args args)))
        (list frame))
       (define-proc!
        'get
@@ -2085,11 +2097,7 @@
       (define-proc!
        'new_line
        (builtin "ada.float_text_io.new_line"
-                (lambda (args)
-                  (text-io-output-newline!
-                   (and (pair? args) (text-file? (car args))
-                        (car args)))
-                  #f))
+                (lambda (args) (text-io-new-line-args args)))
        (list frame))
       (define-proc!
        'get
@@ -2118,21 +2126,44 @@
         #f)
     #f))
 
+(define (assoc-arg-expr args name position)
+  (let ((named (let loop ((as args))
+                 (cond ((null? as) #f)
+                       ((and (eq? (caar as) 'named)
+                             (eq? (cadar as) name))
+                        (assoc-value-expr (car as)))
+                       (else (loop (cdr as)))))))
+    (or named
+        (if (and (< position (length args))
+                 (eq? (car (list-ref args position)) 'pos))
+            (assoc-value-expr (list-ref args position))
+            #f))))
+
 (define (execute-get-line args env)
-  (let* ((file (eval-expr (assoc-value-expr (list-ref args 0)) env))
-         (target (eval-expr (assoc-value-expr (list-ref args 1)) env))
-         (last-location (eval-lvalue (assoc-value-expr (list-ref args 2)) env))
+  (let* ((explicit-file (assoc-arg-expr args 'file 0))
+         (file (if explicit-file
+                   (eval-expr explicit-file env)
+                   *current-input-file*))
+         (target-expr (assoc-arg-expr args 'item
+                                      (if explicit-file 1 0)))
+         (last-expr (assoc-arg-expr args 'last
+                                    (if explicit-file 2 1)))
+         (target (eval-expr target-expr env))
+         (last-location (eval-lvalue last-expr env))
          (lines (or (text-file-lines (text-file-name file)) '()))
          (position (text-file-position file))
          (line (if (< position (length lines))
-                   (list-ref lines position) "")))
-    (let ((count (min (string-length target) (string-length line))))
-      (let loop ((i 0))
-        (when (< i count)
-          (string-set! target i (string-ref line i))
-          (loop (+ i 1)))))
+                   (list-ref lines position) ""))
+         (base (string-lower-bound target))
+         (available (max 0 (- (+ base (string-length target)) base)))
+         (count (min available (string-length line))))
+    (let loop ((i 0))
+      (when (< i count)
+        (string-set! target i (string-ref line i))
+        (loop (+ i 1))))
     (text-file-set-position! file (+ position 1))
-    (location-set! last-location (string-length line))
+    (location-set!
+     last-location (if (= count 0) (- base 1) (+ base count -1)))
     #f))
 
 
@@ -3044,34 +3075,27 @@
     (mirror-package! 'editing frame env)))
 
 (define (register-string-lower-bound! string low)
-  (set! *string-lower-bounds*
-        (cons (cons string low) *string-lower-bounds*))
+  (hash-table-set! *string-lower-bounds* string low)
   (register-string-upper-bound! string (+ low (string-length string) -1)))
 
 (define (register-string-upper-bound! string high)
-  (set! *string-upper-bounds*
-        (cons (cons string high) *string-upper-bounds*)))
+  (hash-table-set! *string-upper-bounds* string high))
 
 (define (string-lower-bound string)
-  (let loop ((entries *string-lower-bounds*))
-    (cond ((null? entries) 1)
-          ((eq? (car (car entries)) string) (cdr (car entries)))
-          (else (loop (cdr entries))))))
+  (hash-table-ref/default *string-lower-bounds* string 1))
 
 (define (string-bounds-default? string)
   (and (= (string-lower-bound string) 1)
        (= (string-upper-bound string) (string-length string))))
 
 (define (string-bounds-registered? string)
-  (or (assq string *string-lower-bounds*)
-      (assq string *string-upper-bounds*)))
+  (or (hash-table-ref/default *string-lower-bounds* string #f)
+      (hash-table-ref/default *string-upper-bounds* string #f)))
 
 (define (string-upper-bound string)
-  (let loop ((entries *string-upper-bounds*))
-    (cond ((null? entries) (+ (string-lower-bound string)
-                              (string-length string) -1))
-          ((eq? (car (car entries)) string) (cdr (car entries)))
-          (else (loop (cdr entries))))))
+  (hash-table-ref/default
+   *string-upper-bounds* string
+   (+ (string-lower-bound string) (string-length string) -1)))
 
 (define (string-find source pattern start)
   (let ((n (string-length source))
@@ -4832,7 +4856,8 @@
          (encoding-error (make-exception-object 'encoding_error))
          (utf8-literal (make-enum-value encoding-type 0))
          (utf16be-literal (make-enum-value encoding-type 1))
-         (utf16le-literal (make-enum-value encoding-type 2)))
+         (utf16le-literal (make-enum-value encoding-type 2))
+         (utf16-literal (make-enum-value encoding-type 3)))
     (define-type! 'encoding encoding-type (list frame))
     (define-type! 'utf_string string-type (list frame))
     (define-type! 'utf_8_string string-type (list frame))
@@ -4845,7 +4870,7 @@
                     (list frame))
     (define-object! 'utf_16le (make-cell encoding-type #f utf16le-literal)
                     (list frame))
-    (define-object! 'utf_16 (make-cell encoding-type #f utf16be-literal)
+    (define-object! 'utf_16 (make-cell encoding-type #f utf16-literal)
                     (list frame))
     (define-object! 'bom_8 (make-cell string-type #f *bom8*) (list frame))
     (define-object! 'bom_16be (make-cell string-type #f *bom16be*) (list frame))
@@ -7139,7 +7164,10 @@
               ((= high (- low 1))
                (if (or (< low base) (> low (+ last 1)))
                    (raise-constraint! "string slice out of range")
-                   ""))
+                   (let ((result ""))
+                     (register-string-lower-bound! result low)
+                     (register-string-upper-bound! result high)
+                     result)))
               ((or (< low base) (> high last))
                (raise-constraint! "string slice out of range"))
               (else
@@ -7255,41 +7283,52 @@
      (let ((distance (tagged-distance (record-value-type value)
                                       (type-name param))))
        (if distance (- 100 (* distance 10)) 0)))
-    ((and (scalar-type? param) (scalar-type? value)) 1)
-    ((and (scalar-type? param) (exact-integer-value? value)) 1)
+    ((and (scalar-type? param) (char? value)
+          (eq? (scalar-base param) 'character)) 6)
+    ((and (enum-type? param) (enum-value? value)) 5)
+    ((and (scalar-type? param) (boolean-value? value)
+          (eq? (scalar-base param) 'boolean)) 5)
+    ((and (scalar-type? param) (number-value? value)) 4)
     ((and (string-type? param) (string? value)) 5)
-    ((and (string-type? param) (char? value)) 3)
+    ((and (string-type? param) (char? value)) 1)
     ((and (array-type? param) (array-value? value)) 4)
     (else 0)))
 
 (define (overload-score proc args env)
-  (let loop ((ps (procedure-params proc)) (as args) (score 0))
-    (cond ((null? as) score)
-          ((null? ps) score)
-          ((eq? (caar as) 'named)
-           (let* ((name (cadr (car as)))
-                  (entry (let find ((ps ps))
-                           (cond ((null? ps) #f)
-                                 ((eq? (caar ps) name) (car ps))
-                                 (else (find (cdr ps)))))))
-             (if entry
-                 (let ((value
-                        (maybe-eval-for-overload (caddr (car as)) env)))
-                   (if (and (pair? value) (eq? (car value) 'unknown))
-                       (loop (cdr ps) (cdr as) score)
-                       (loop (cdr ps) (cdr as)
-                             (+ score
-                                (overload-argument-score
-                                 (caddr entry) value)))))
-                 (loop (cdr ps) (cdr as) (- score 1000)))))
-          ((not (eq? (caar as) 'pos)) (loop (cdr ps) (cdr as) score))
-          (else
-           (let ((value (maybe-eval-for-overload (car (cdar as)) env)))
-             (if (and (pair? value) (eq? (car value) 'unknown))
-                 (loop (cdr ps) (cdr as) score)
-                 (loop (cdr ps) (cdr as)
-                       (+ score (overload-argument-score
-                                 (caddr (car ps)) value)))))))))
+  (let ((params (procedure-params proc)))
+    (let loop ((as args) (pos 0) (score 0))
+      (cond
+        ((null? as) score)
+        ((eq? (caar as) 'named)
+         (let* ((name (cadr (car as)))
+                (entry (let find ((ps params))
+                         (cond ((null? ps) #f)
+                               ((eq? (caar ps) name) (car ps))
+                               (else (find (cdr ps)))))))
+           (if entry
+               (let ((value
+                      (maybe-eval-for-overload (caddr (car as)) env)))
+                 (if (and (pair? value) (eq? (car value) 'unknown))
+                     (loop (cdr as) pos score)
+                     (loop (cdr as) pos
+                           (+ score
+                              (overload-argument-score
+                               (caddr entry) value)))))
+               (loop (cdr as) pos (- score 1000)))))
+        ((eq? (caar as) 'pos)
+         (let ((param (if (< pos (length params))
+                          (list-ref params pos)
+                          #f))
+               (value (maybe-eval-for-overload (car (cdar as)) env)))
+           (loop (cdr as) (+ pos 1)
+                 (if (or (not param)
+                         (and (pair? value)
+                              (eq? (car value) 'unknown)))
+                     score
+                     (+ score
+                        (overload-argument-score
+                         (caddr param) value))))))
+        (else (loop (cdr as) pos score))))))
 
 (define (select-overload proc args env)
   (let* ((matching (matching-overloads proc args))
@@ -8198,7 +8237,7 @@
 
 (define (user-binary-operator op left-expr right-expr env)
   (if (or (not (memq op '(+ - * / ** abs)))
-          (lookup-object '*generic-instance* env))
+          (not *user-operator-defined?*))
       #f
       (let* ((proc (lookup-proc op env))
              (left-type (infer-expression-type left-expr env))
@@ -10312,11 +10351,10 @@
                  (object-type
                   (if (and (string-type? type)
                            (string? value)
-                           (not (string-high type))
-                           (string-bounds-default? value))
+                           (not (string-high type)))
                       (make-string-type (type-name type)
-                                        (string-low type)
-                                        (string-length value))
+                                        (string-lower-bound value)
+                                        (string-upper-bound value))
                       type)))
             (register-string-bound-for-type! object-type value)
             (define-object! name
@@ -10972,11 +11010,7 @@
            (define-proc!
             'new_line
             (builtin "text_io_child.new_line"
-                     (lambda (args)
-                       (text-io-output-newline!
-                        (and (pair? args) (text-file? (car args))
-                             (car args)))
-                       #f))
+                     (lambda (args) (text-io-new-line-args args)))
             (list frame))
            (register-package-frame! name frame)
            (mirror-package! name frame env)))
@@ -11674,7 +11708,38 @@
   (set! *record-type-envs* '())
   (set! *record-specialized-from* '())
   (set! *tag-registry* '())
-  (set! *string-lower-bounds* '())
+  (set! *string-lower-bounds* (make-hash-table eq? hash-by-identity))
+  (set! *string-upper-bounds* (make-hash-table eq? hash-by-identity))
+  (set! *user-operator-defined?* #f)
+  (set! *derived-type-parents* '())
+  (set! *generic-formal-type-names* '())
+  (set! *tagged-type-parents* '())
+  (set! *type-interfaces* '())
+  (set! *interface-types* '())
+  (set! *constrained-record-types* '())
+  (set! *type-default-values* '())
+  (set! *type-default-component-values* '())
+  (set! *modular-types* '())
+  (set! *generic-package-templates* '())
+  (set! *task-bodies* '())
+  (set! *activated-tasks* '())
+  (set! *controlled-objects* '())
+  (set! *suspended-tasks* '())
+  (set! *protected-bodies* '())
+  (set! *hidden-procedures* '())
+  (set! *builtin-bounded-max* '())
+  (set! *anonymous-type-counter* 0)
+  (set! *component-default-override* #f)
+  (set! *private-scope* #f)
+  (set! *current-exception* #f)
+  (set! *current-stmt* #f)
+  (set! *return-type* #f)
+  (set! *call-stack* '())
+  (set! *statement-call* #f)
+  (set! *standard-input-buffer* "")
+  (set! *standard-input-offset* 0)
+  (set! *standard-input-pending-newline* #f)
+  (set! *current-input-file* #f)
   (set! *text-files* '())
   (let ((env (make-global-environment))
         (specs '())

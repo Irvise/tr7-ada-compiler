@@ -148,6 +148,6 @@ work does not repeat the same mistakes.
 - Always compare against GNAT when adding a feature: GNAT catches semantic
   mistakes in the test itself, and output differences (images, leading spaces)
   are easy to miss.
-- `tests/run-tests.sh` runs each program under GNAT and under `tr7-ada`, then
+- `tools/run-tests.sh` runs each program under GNAT and under `tr7-ada`, then
   compares stdout and exit status. `make test` does this for `tests/cases` and
   `examples`.

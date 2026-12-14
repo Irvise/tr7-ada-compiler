@@ -4,6 +4,7 @@ bin/
 *.o
 *.ali
 *.a
+!tests/acats/support/*.a
 *.so
 *.exe
 *.bin

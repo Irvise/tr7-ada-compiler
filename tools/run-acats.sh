@@ -21,6 +21,7 @@ trap 'rm -rf "$TMP"' EXIT
 
 pass=0
 fail=0
+skip=0
 for test in "$@"; do
   out="$TMP/$test"
   mkdir -p "$out"
@@ -47,6 +48,7 @@ for test in "$@"; do
     -print | grep -v '/report\.\(ads\|adb\)$' | sort)
   if [ -z "$files" ]; then
     echo "$test: SKIP (no test sources found)"
+    skip=$((skip + 1))
     continue
   fi
   files="$files $out/report.ads $out/report.adb"
@@ -76,5 +78,5 @@ for test in "$@"; do
 done
 
 echo
-echo "$pass passed, $fail failed"
-[ "$fail" -eq 0 ]
+echo "$pass passed, $fail failed, $skip skipped"
+[ "$fail" -eq 0 ] && [ "$skip" -eq 0 ]

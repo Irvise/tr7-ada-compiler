@@ -1,7 +1,7 @@
 # Status and verification
 
-As of the current commit, the product is a working bootstrap Ada
-2022 compiler/interpreter in pure R7RS Scheme on TR7.
+The product is a partial Ada 2022 compiler/interpreter in pure R7RS Scheme
+on TR7. The counts below are from a clean verification of the current tree.
 
 ## Reproduce
 
@@ -43,7 +43,8 @@ Covered by the differential suite:
 | `pkg-var` | assignment to a package-qualified variable |
 | `pkg-contextuse` | `with`/`use` context clauses on a package body |
 | `pkg-nesteduse` | `use` inside a `declare` block |
-| `regressions/*` | case ranges, based literals, bare return, record `others`, aggregate arguments, empty strings, enum subtypes, Boolean/Character ranges, exponent precedence |
+| `tests/regressions/*` | bare return, record `others`, aggregate arguments, empty strings, enum subtypes, Boolean/Character ranges |
+| `tests/cases/*` | based literals, case ranges, exponent precedence, and the feature cases listed below |
 | `exceptions`, `exception_reraise`, `catch_constraint`, `catch_index` | user exceptions, messages, handlers, re-raise, nested blocks, catchable constraint/index errors |
 | `for_of`, `record_defaults`, `character_enum`, `character_enum_compare`, `qualified_expression`, `membership`, `derived_enum_conversion` | Ada 2012 array iteration, record defaults, character enums, qualified expressions, membership tests, derived enum conversions |
 | ACATS `c34005a` | unconstrained array types, array subtype/object constraints, slices, array concatenation, package-local arrays |
@@ -116,7 +117,8 @@ cxf3a02  cxf3a03  cxf3a04  cxf3a05  cxf3a06  cxf3a07
 cxf3a08
 ```
 
-These cover derived enumeration/Boolean/integer types, base-type ranges,
-`'First`/`'Last`/`'Base`/`'Val`/`'Value`/`'Width`, qualification and
-membership. `tests/acats/passing.txt` is the expected-pass list; see
+These cover derived types and ranges, scalar and wide-character handling,
+string packages, editing, UTF encoding, host-backed Text_IO, controlled,
+tagged, tasking and protected-object tests, plus the remaining scalar
+attribute and qualification/membership cases. `tests/acats/passing.txt` is the expected-pass list; see
 `tests/acats/README.md` for the workflow.

@@ -7,10 +7,12 @@ An Ada 2022 compiler and interpreter written in pure R7RS Scheme, hosted on
 analysis, and executes it. The whole pipeline is Scheme: GNAT is used only as
 an oracle/checker in the test suite, never by the compiler itself.
 
-> **Status:** bootstrap subset. The lexer, parser, semantic environment and
-> interpreter cover a useful core of Ada 2022 (subprograms, control flow,
-> scalar types, arrays, records, strings, packages, `Ada.Text_IO`). See
-> [`docs/compiler.md`](docs/compiler.md) for the supported subset.
+> **Status:** partial Ada 2022 implementation. The lexer, parser, semantic
+> environment and interpreter cover a substantial subset: packages, generics,
+  access/tagged/protected types, cooperative tasking, exceptions, strings,
+> UTF encoding, editing and host-backed `Ada.Text_IO`. See
+> [`docs/compiler.md`](docs/compiler.md) for the supported subset and
+> [`docs/known-issues.md`](docs/known-issues.md) for remaining gaps.
 
 ## Usage
 
@@ -44,8 +46,8 @@ Hello, Ada 2022 from Scheme!
 ## Design
 
 - **Implementation language:** portable R7RS-small Scheme. Only TR7's standard
-  `(scheme base)`, `(scheme char)`, `(scheme read)`, `(scheme write)`,
-  `(scheme file)` and `(scheme process-context)` libraries are used.
+  `(scheme base)`, `(scheme char)`, `(scheme write)`, `(scheme file)`,
+  `(scheme process-context)` and `(srfi 69)` libraries are used.
 - **Host:** TR7, vendored in `third_party/tr7`.
 - **Front end:** hand-written lexer and recursive-descent parser producing an
   s-expression AST; identifiers are case-insensitive as required by Ada.
@@ -89,9 +91,10 @@ Hello, Ada 2022 from Scheme!
 - [x] Standard-library modules (`.sld`) for lexer, parser and interpreter
 - [x] Package specs/bodies and multi-file compilation
 - [x] Basic exceptions (`raise`, handlers, re-raise)
-- [ ] Generics, tasking, access types, separate-library compilation
+- [x] Generics, access types, tagged/protected types and cooperative tasking
+- [ ] True separate compilation and real concurrency
 - [ ] Static type checker pass before execution
-- [ ] Run and triage ACATS by category (see `tests/acats/README.md`)
+- [x] Run and triage ACATS by category (see `tests/acats/README.md`)
 - [ ] Constant folding and an internal "compiled" instruction form
 - [ ] Better diagnostics with source spans
 

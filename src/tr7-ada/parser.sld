@@ -293,7 +293,7 @@
          ((accept-keyword! 'null) (list 'null-literal))
          ((accept-keyword! 'case) (parse-case-expression))
          ((accept-keyword! 'raise)
-          (let ((name (parse-selected-name)))
+          (let ((name (parse-name)))
             (let ((message (if (accept-keyword! 'with)
                                (parse-expression) #f)))
               (list 'raise-expr name message))))
@@ -1561,11 +1561,11 @@
                (loop-names (cons name names))
                (begin
                  (expect-value! ";")
-                 (if (= (length names) 0)
-                     (loop (cons (list 'use-clause name) acc))
-                     (loop (cons (list 'use-clause
-                                       (reverse (cons name names)))
-                                 acc))))))))
+                 (let ((all (reverse (cons name names))))
+                   (loop (append
+                          (reverse
+                           (map (lambda (n) (list 'use-clause n)) all))
+                          acc))))))))
       ((peek-keyword? 'pragma) (skip-pragma!) (loop acc))
       (else (reverse acc)))))
 

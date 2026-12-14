@@ -47,14 +47,14 @@ TR7 only passes extra arguments to `(command-line)` in `-1` mode; see
 Recursive descent over the token vector. It produces tagged s-expression
 nodes:
 
-- compilation unit with context clauses, declarations and statements;
-- object/constant declarations, type/subtype declarations, nested
-  subprograms;
-- statements: assignment, call, `if`/`elsif`/`else`, `case`, `for`, `while`,
-  `loop`, `exit`, `return`, `null`, `declare` blocks;
-- expressions: literals, names, calls, indexing, field selection, attributes
-  (`'Image`, `'Length`, `'First`, `'Last`, `'Range`, `'Pos`, `'Val`, `'Succ`,
-  `'Pred`), unary/binary operators, aggregates and ranges.
+- compilation units with context clauses, package specs/bodies, child units,
+  separate bodies and library-level subprograms;
+- object/constant, type/subtype, exception, generic, task and protected
+  declarations, nested subprograms and package instantiations;
+- statements: assignment, call, `if`/`elsif`/`else`, `case`, loop forms,
+  `accept`/`select`, `raise`, `return`, `null`, `declare` blocks;
+- expressions: literals, names, calls, indexing, field selection, attributes,
+  case/if/raise expressions, unary/binary operators, aggregates and ranges.
 
 ## Semantic model
 
@@ -64,7 +64,7 @@ normalised identifier. (Ada itself forbids most same-name declarations in one
 region; this separation is a simplification, not a claim about Ada's rules.)
 
 - Type descriptors are tagged values: scalar, subtype, enumeration, array,
-  record.
+  record, access, tagged/interface, protected and task types.
 - Objects are cells, so assignments, `in out` parameters and record
   components mutate in place.
 - Subprograms are closures over their declaration frame; because frames are
@@ -94,8 +94,9 @@ a differential oracle rather than a dependency of the compiler.
   interpreted internal AST, with semantic checking before execution.
 - The Ada subset is documented in `docs/compiler.md`. Unsupported constructs
   produce a clear error rather than silently misbehaving.
-- Tasking, protected objects, generics, tagged types and access types are not
-  implemented yet. Basic exceptions are implemented; run-time checks raise a
-  catchable `Constraint_Error` for range/index/division violations.
-- ACATS is vendored but not yet passable; the harness and Report support are
-  in `tests/acats/` and `tools/run-acats.sh`.
+- Generics, access types, tagged types, protected objects and cooperative
+  tasking are implemented with the limitations listed in
+  `docs/compiler.md`; real concurrency and some advanced contracts remain
+  unimplemented.
+- ACATS is vendored and a growing subset passes; the harness and Report
+  support are in `tests/acats/` and `tools/run-acats.sh`.
