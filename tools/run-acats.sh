@@ -26,6 +26,11 @@ for test in "$@"; do
   # Minimal Report support package shipped with this repository.
   cp "$ROOT"/tests/acats/support/report.ads "$out/" 2>/dev/null || true
   cp "$ROOT"/tests/acats/support/report.adb "$out/" 2>/dev/null || true
+  case "$test" in
+    c760*|c431a*|c433a*)
+      cp "$ROOT"/tests/acats/support/tctouch.ada "$out/" 2>/dev/null || true
+      ;;
+  esac
   # ACATS sources are .ada/.ads/.adb. TEST is a test prefix such as c32001a;
   # all files beginning with that prefix are copied (multi-file tests).
   find "$ACATS_DIR/tests" -type f -iname "$test*" \

@@ -631,12 +631,9 @@
                  (let loop ((td target-dims) (vd value-dims))
                    (cond ((null? td) #t)
                          ((not (cadr (car td))) (loop (cdr td) (cdr vd)))
-                         ((and (= (discrete-position (cadr (car td)))
-                                  (discrete-position (cadr (car vd))))
-                               (= (discrete-position (caddr (car td)))
-                                  (discrete-position (caddr (car vd)))))
-                          (loop (cdr td) (cdr vd)))
-                         (else #f)))))))
+                         ((not (= (dim-count (car td)) (dim-count (car vd))))
+                          #f)
+                         (else (loop (cdr td) (cdr vd)))))))))
     ((record)
      (and (record-value? value)
           (or (eq? (type-name (record-value-type value)) (type-name type))
@@ -997,6 +994,15 @@
   (and (record-type? type)
        (or (record-descendant-of? type 'controlled)
            (record-descendant-of? type 'limited_controlled))))
+
+(define (controlled-contains? type)
+  (cond
+    ((controlled-type? type) #t)
+    ((record-type? type)
+     (any (lambda (field) (controlled-contains? (cadr field)))
+          (record-fields type)))
+    ((array-type? type) (controlled-contains? (array-element-type type)))
+    (else #f)))
 
 (define (record-descendant-of? type base-name)
   (let loop ((name (type-name type)))
@@ -2028,6 +2034,17 @@
        ((new)
         (let* ((declared-type (resolve-type-spec (cadr expr) env))
                (init (caddr expr))
+               (expected-designated
+                (and expected (access-type? expected)
+                     (access-type-designated expected)))
+               (declared-type
+                (if (and expected-designated
+                         (or (not (array-type? declared-type))
+                             (any (lambda (d)
+                                    (or (not (cadr d)) (not (caddr d))))
+                                  (array-type-dims declared-type))))
+                    expected-designated
+                    declared-type))
                (type
                 (if (and (array-type? declared-type)
                          (any (lambda (d)
@@ -2049,9 +2066,13 @@
                     expected
                     (make-access-type (fresh-anonymous-type-name) type)))
                (value (if init
-                          (eval-expr-typed init env type)
-                          (default-value type))))
-          (make-access-value access-type (make-cell type #t value))))
+                          (copy-value (eval-expr-typed init env type))
+                          (default-value type)))
+               (cell (make-cell type #t value)))
+          (when (controlled-contains? type)
+            (controlled-tree-operation!
+             (if init 'adjust 'initialize) type cell env))
+          (make-access-value access-type cell)))
        ((name)
         (eval-name (cadr expr) env))
        ((select)
@@ -2210,7 +2231,8 @@
         (let ((location (lookup-object full env)))
           (cond
             (location (location-get location))
-            ((lookup-proc full env) (lookup-proc full env))
+            ((lookup-proc full env)
+             (nullary-function-call (lookup-proc full env) env))
             ((lookup-type full env) (lookup-type full env))
             (else
              (let ((base (eval-expr (cadr expr) env)))
@@ -2409,6 +2431,7 @@
 
 (define (call-primitive-on-location! name type location env)
   (let ((proc (find-primitive-operation name type env)))
+
     (when proc
       (let* ((params (procedure-params proc))
              (frame (make-frame))
@@ -2463,11 +2486,9 @@
      (let* ((type (car entry))
             (name (cadr entry))
             (env (caddr entry))
-            (proc (find-primitive-operation 'finalize type env)))
-       (when proc
-         (call-closure proc
-                       (list (list 'pos (list 'name name)))
-                       env))))
+            (location (lookup-object name env)))
+       (when location
+         (controlled-tree-operation! 'finalize type location env))))
    *controlled-objects*))
 
 (define (execute-select-stmt stmt env)
@@ -3818,9 +3839,8 @@
            (lambda (value)
              (if (not (array-value? value))
                  (raise-constraint! "array slice assignment needs an array"))
-             (if (or (not (= (array-value-low value) slice-low))
-                     (not (= (array-value-high value) slice-high)))
-                 (raise-constraint! "array slice bounds mismatch"))
+             (if (not (= (array-value-total value) count))
+                 (raise-constraint! "array slice length mismatch"))
              (let loop ((i 0))
                (when (< i count)
                  (vector-set! elems (+ (- slice-low low) i)
@@ -3888,6 +3908,39 @@
              ((record-value? base)
               (record-field-location base (caddr expr)))
              (else (ada-internal-error "component selection is not assignable"))))))
+    ((and (pair? expr) (eq? (car expr) 'apply)
+          (dotted-name (cadr expr))
+          (lookup-type (dotted-name (cadr expr)) env))
+     (let* ((type (lookup-type (dotted-name (cadr expr)) env))
+            (arg-exprs (map cadr (caddr expr))))
+       (if (or (not (record-type? type)) (not (= (length arg-exprs) 1)))
+           (let ((value (eval-conversion type (caddr expr) env)))
+             (ada-internal-error
+              (string-append "conversion target is not assignable: "
+                             (display-to-string value))))
+           (let ((source (eval-lvalue (car arg-exprs) env)))
+             (make-location
+              type (location-mutable? source)
+              (lambda ()
+                (let ((value (location-get source)))
+                  (if (record-value? value)
+                      (make-record-value-with-constrained
+                       type (record-value-fields value)
+                       (record-type-constrained? type))
+                      value)))
+              (lambda (value)
+                (let ((source-value (location-get source)))
+                  (if (and (record-value? source-value) (record-value? value))
+                      (for-each
+                       (lambda (entry)
+                         (let ((target (assq (car entry)
+                                             (record-value-fields source-value))))
+                           (when target
+                             (location-set! (cdr target)
+                                            (copy-value
+                                             (location-get (cdr entry)))))))
+                       (record-value-fields value))
+                      (location-set! source value)))))))))
     ((and (pair? expr) (eq? (car expr) 'apply))
      (let* ((base-expr (cadr expr))
             (args (caddr expr))
@@ -3906,7 +3959,11 @@
          (cond
            ((array-value? base) (array-lvalue base values mutable))
            ((string? base) (string-lvalue base index mutable env))
-           (else (ada-internal-error "indexed target is not an array"))))))
+           (else
+            (ada-internal-error
+             (string-append "indexed target is not an array: "
+                            (display-to-string base) " expr="
+                            (display-to-string expr))))))))
     (else (ada-internal-error
            (string-append "invalid assignment target: "
                           (display-to-string expr))))))
@@ -4287,7 +4344,7 @@
             (define-object! name
                             (make-cell object-type (not constant) value)
                             env)
-            (when (controlled-type? object-type)
+            (when (controlled-contains? object-type)
               (set! *controlled-objects*
                     (cons (list object-type name env)
                           *controlled-objects*))
@@ -4839,13 +4896,14 @@
      (let* ((target (eval-lvalue (cadr stmt) env))
             (type (location-type target))
             (value (eval-expr-typed (caddr stmt) env type)))
-       (if (controlled-type? type)
+       (if (controlled-contains? type)
            (controlled-tree-operation! 'finalize type target env))
        (location-set! target
                       (copy-value
                        (coerce-record-assignment
                         type (require-type type value "assignment"))))
-       (controlled-tree-operation! 'adjust type target env)
+       (when (controlled-contains? type)
+         (controlled-tree-operation! 'adjust type target env))
        'normal))
     ((call-stmt)
      (eval-expr (cadr stmt) env)
