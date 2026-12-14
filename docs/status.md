@@ -102,9 +102,10 @@ cxa3008  cxa4001  cxa4002  cxa4003  cxa4004  cxa4005
 cxa4006  cxa4007  cxa4008  cxa4009  cxa4010  cxa4011
 cxa4012  cxa4013  cxa4014  cxa4015  cxa4016  cxa4017
 cxa4018  cxa4019  cxa4020  cxa4021  cxa4022  cxa4023
-cxa4024  cxa4025  cxa4026  cxa4028  cxa4030  cxa4031
-cxa4037  cxa4038  cxa4039  cxf3a01  cxf3a02  cxf3a03
-cxf3a04  cxf3a05  cxf3a06  cxf3a07  cxf3a08
+cxa4024  cxa4025  cxa4026  cxa4027  cxa4028  cxa4029
+cxa4030  cxa4031  cxa4032  cxa4033  cxa4037  cxa4038
+cxa4039  cxf3a01  cxf3a02  cxf3a03  cxf3a04  cxf3a05
+cxf3a06  cxf3a07  cxf3a08
 ```
 
 These cover derived enumeration/Boolean/integer types, base-type ranges,

@@ -1876,6 +1876,56 @@
                                     (let ((code (char->integer ch)))
                                       (and (>= code 32) (not (= code 127)))))))
                       (list constants-frame))
+      (for-each
+       (lambda (entry)
+         (define-object!
+          (car entry)
+          (make-cell set-type #f
+                     (make-character-set-from-predicate set-type (cdr entry)))
+          (list constants-frame)))
+       (list
+        (cons 'lower_set
+              (lambda (ch)
+                (let ((c (char->integer ch))) (and (>= c 97) (<= c 122)))))
+        (cons 'upper_set
+              (lambda (ch)
+                (let ((c (char->integer ch))) (and (>= c 65) (<= c 90)))))
+        (cons 'decimal_digit_set
+              (lambda (ch)
+                (let ((c (char->integer ch))) (and (>= c 48) (<= c 57)))))
+        (cons 'letter_set
+              (lambda (ch)
+                (let ((c (char->integer ch)))
+                  (or (and (>= c 65) (<= c 90))
+                      (and (>= c 97) (<= c 122))))))
+        (cons 'alphanumeric_set
+              (lambda (ch)
+                (let ((c (char->integer ch)))
+                  (or (and (>= c 48) (<= c 57))
+                      (and (>= c 65) (<= c 90))
+                      (and (>= c 97) (<= c 122))))))
+        (cons 'hexadecimal_digit_set
+              (lambda (ch)
+                (let ((c (char->integer ch)))
+                  (or (and (>= c 48) (<= c 57))
+                      (and (>= c 65) (<= c 70))
+                      (and (>= c 97) (<= c 102))))))
+        (cons 'special_set
+              (lambda (ch)
+                (let ((c (char->integer ch)))
+                  (and (>= c 32)
+                       (not (and (>= c 48) (<= c 57)))
+                       (not (and (>= c 65) (<= c 90)))
+                       (not (and (>= c 97) (<= c 122)))
+                       (not (= c 127))))))
+        (cons 'basic_set
+              (lambda (ch)
+                (let ((c (char->integer ch)))
+                  (or (and (>= c 65) (<= c 90))
+                      (and (>= c 97) (<= c 122))
+                      (memv c '(198 208 222 223 230 240 254))))))
+        (cons 'iso_646_set
+              (lambda (ch) (<= (char->integer ch) 127)))))
       (register-package-frame! 'ada.strings.wide_maps.wide_constants
                                constants-frame)
       (mirror-package! 'ada.strings.wide_maps.wide_constants
@@ -3155,17 +3205,25 @@
      'tail
      (builtin "ada.strings.unbounded.tail"
               (lambda (args)
-                (let ((pad (if (>= (length args) 3) (caddr args) #\space)))
-                  (make-unbounded
-                   (string-tail (unbounded-text (car args)) (cadr args) pad)))))
+                (let* ((source (car args))
+                       (pad (if (>= (length args) 3) (caddr args) #\space))
+                       (text (string-tail (unbounded-text source)
+                                          (cadr args) pad)))
+                  (if *statement-call*
+                      (begin (vector-set! source 1 text) #f)
+                      (make-unbounded text)))))
      (list frame))
     (define-proc!
      'head
      (builtin "ada.strings.unbounded.head"
               (lambda (args)
-                (let ((pad (if (>= (length args) 3) (caddr args) #\space)))
-                  (make-unbounded
-                   (string-head (unbounded-text (car args)) (cadr args) pad)))))
+                (let* ((source (car args))
+                       (pad (if (>= (length args) 3) (caddr args) #\space))
+                       (text (string-head (unbounded-text source)
+                                          (cadr args) pad)))
+                  (if *statement-call*
+                      (begin (vector-set! source 1 text) #f)
+                      (make-unbounded text)))))
      (list frame))
     (define-proc!
      'element
@@ -3207,53 +3265,106 @@
      'insert
      (builtin "ada.strings.unbounded.insert"
               (lambda (args)
-                (let* ((text (unbounded-text (car args)))
+                (let* ((source (car args))
+                       (text (unbounded-text source))
                        (before (cadr args))
-                       (item-value (caddr args))
-                       (item (if (unbounded-value? item-value)
-                                 (unbounded-text item-value)
-                                 item-value)))
-                  (make-unbounded
-                   (string-append (substring text 0 (- before 1))
-                                  item
-                                  (substring text (- before 1)
-                                             (string-length text)))))))
+                       (item (unbounded-as-text (caddr args)))
+                       (n (string-length text)))
+                  (if (or (< before 1) (> before (+ n 1)))
+                      (raise (list 'ada-exception *strings-index-error*
+                                   "Insert index out of range")))
+                  (let ((result
+                         (string-append (substring text 0 (- before 1))
+                                        item
+                                        (substring text (- before 1) n))))
+                    (if *statement-call*
+                        (begin (vector-set! source 1 result) #f)
+                        (make-unbounded result))))))
      (list frame))
     (define-proc!
      'overwrite
      (builtin "ada.strings.unbounded.overwrite"
               (lambda (args)
-                (let* ((text (unbounded-text (car args)))
+                (let* ((source (car args))
+                       (text (unbounded-text source))
                        (position (cadr args))
-                       (item-value (caddr args))
-                       (item (if (unbounded-value? item-value)
-                                 (unbounded-text item-value)
-                                 item-value))
-                       (start (- position 1))
-                       (prefix (substring text 0 (min start (string-length text))))
-                       (suffix-start (min (+ start (string-length item))
-                                          (string-length text))))
-                  (make-unbounded
-                   (string-append prefix item (substring text suffix-start
-                                                         (string-length text)))))))
+                       (item (unbounded-as-text (caddr args)))
+                       (n (string-length text)))
+                  (if (or (< position 1) (> position (+ n 1)))
+                      (raise (list 'ada-exception *strings-index-error*
+                                   "Overwrite index out of range")))
+                  (let* ((start (- position 1))
+                         (end (min (+ start (string-length item)) n))
+                         (result (string-append
+                                  (substring text 0 start)
+                                  item
+                                  (if (< end n) (substring text end n) ""))))
+                    (if *statement-call*
+                        (begin (vector-set! source 1 result) #f)
+                        (make-unbounded result))))))
      (list frame))
     (define-proc!
      'replace_slice
      (builtin "ada.strings.unbounded.replace_slice"
               (lambda (args)
-                (let* ((text (unbounded-text (car args)))
+                (let* ((source (car args))
+                       (text (unbounded-text source))
                        (low (cadr args))
                        (high (caddr args))
                        (by-value (cadddr args))
                        (by (if (unbounded-value? by-value)
                                (unbounded-text by-value)
                                by-value))
-                       (start (- low 1))
-                       (end (min high (string-length text))))
-                  (make-unbounded
-                   (string-append (substring text 0 start)
+                       (n (string-length text)))
+                  (if (or (< low 1) (> low (+ n 1))
+                          (< high 0) (> high n))
+                      (raise (list 'ada-exception *strings-index-error*
+                                   "Replace_Slice index out of range")))
+                  (let* ((start (- low 1))
+                         (end (if (> low high) start (min high n)))
+                         (result (string-append
+                                  (substring text 0 start)
                                   by
-                                  (substring text end (string-length text)))))))
+                                  (substring text end n))))
+                    (if *statement-call*
+                        (begin (vector-set! source 1 result) #f)
+                        (make-unbounded result))))))
+     (list frame))
+    (define-proc!
+     '=
+     (builtin "ada.strings.unbounded.="
+              (lambda (args)
+                (if (value-equal? (car args) (cadr args)) #t #f)))
+     (list frame))
+    (define-proc!
+     '/=
+     (builtin "ada.strings.unbounded./="
+              (lambda (args)
+                (if (value-equal? (car args) (cadr args)) #f #t)))
+     (list frame))
+    (define-proc!
+     '<
+     (builtin "ada.strings.unbounded.<"
+              (lambda (args)
+                (compare-values (car args) (cadr args) <)))
+     (list frame))
+    (define-proc!
+     '<=
+     (builtin "ada.strings.unbounded.<="
+              (lambda (args)
+                (compare-values (car args) (cadr args) <=)))
+     (list frame))
+    (define-proc!
+     '>
+     (builtin "ada.strings.unbounded.>"
+              (lambda (args)
+                (compare-values (car args) (cadr args) >)))
+     (list frame))
+    (define-proc!
+     '>=
+     (builtin "ada.strings.unbounded.>="
+              (lambda (args)
+                (compare-values (car args) (cadr args) >=)))
      (list frame))
     (define-proc!
      'count
@@ -3311,22 +3422,29 @@
      'trim
      (builtin "ada.strings.unbounded.trim"
               (lambda (args)
-                (let ((source (unbounded-text (car args)))
-                      (second (cadr args)))
-                  (if (character-set-value? second)
-                      (make-unbounded
-                       (string-trim-sets source second (caddr args)))
-                      (make-unbounded
-                       (strings-trim source
-                                     (strings-trim-side second)))))))
+                (let* ((source-value (car args))
+                       (source (unbounded-text source-value))
+                       (second (cadr args))
+                       (result
+                        (if (character-set-value? second)
+                            (string-trim-sets source second (caddr args))
+                            (strings-trim source
+                                          (strings-trim-side second)))))
+                  (if *statement-call*
+                      (begin (vector-set! source-value 1 result) #f)
+                      (make-unbounded result)))))
      (list frame))
     (define-proc!
      'delete
      (builtin "ada.strings.unbounded.delete"
               (lambda (args)
-                (make-unbounded
-                 (string-delete-value (unbounded-text (car args))
-                                      (cadr args) (caddr args)))))
+                (let* ((source (car args))
+                       (result (string-delete-value (unbounded-text source)
+                                                    (cadr args)
+                                                    (caddr args))))
+                  (if *statement-call*
+                      (begin (vector-set! source 1 result) #f)
+                      (make-unbounded result)))))
      (list frame))
     (define-proc!
      'find_token
@@ -4028,6 +4146,56 @@
                                     (let ((code (char->integer ch)))
                                       (and (>= code 32) (not (= code 127)))))))
                       (list constants-frame))
+      (for-each
+       (lambda (entry)
+         (define-object!
+          (car entry)
+          (make-cell set-type #f
+                     (make-character-set-from-predicate set-type (cdr entry)))
+          (list constants-frame)))
+       (list
+        (cons 'lower_set
+              (lambda (ch)
+                (let ((c (char->integer ch))) (and (>= c 97) (<= c 122)))))
+        (cons 'upper_set
+              (lambda (ch)
+                (let ((c (char->integer ch))) (and (>= c 65) (<= c 90)))))
+        (cons 'decimal_digit_set
+              (lambda (ch)
+                (let ((c (char->integer ch))) (and (>= c 48) (<= c 57)))))
+        (cons 'letter_set
+              (lambda (ch)
+                (let ((c (char->integer ch)))
+                  (or (and (>= c 65) (<= c 90))
+                      (and (>= c 97) (<= c 122))))))
+        (cons 'alphanumeric_set
+              (lambda (ch)
+                (let ((c (char->integer ch)))
+                  (or (and (>= c 48) (<= c 57))
+                      (and (>= c 65) (<= c 90))
+                      (and (>= c 97) (<= c 122))))))
+        (cons 'hexadecimal_digit_set
+              (lambda (ch)
+                (let ((c (char->integer ch)))
+                  (or (and (>= c 48) (<= c 57))
+                      (and (>= c 65) (<= c 70))
+                      (and (>= c 97) (<= c 102))))))
+        (cons 'special_set
+              (lambda (ch)
+                (let ((c (char->integer ch)))
+                  (and (>= c 32)
+                       (not (and (>= c 48) (<= c 57)))
+                       (not (and (>= c 65) (<= c 90)))
+                       (not (and (>= c 97) (<= c 122)))
+                       (not (= c 127))))))
+        (cons 'basic_set
+              (lambda (ch)
+                (let ((c (char->integer ch)))
+                  (or (and (>= c 65) (<= c 90))
+                      (and (>= c 97) (<= c 122))
+                      (memv c '(198 208 222 223 230 240 254))))))
+        (cons 'iso_646_set
+              (lambda (ch) (<= (char->integer ch) 127)))))
       (register-package-frame! 'ada.strings.maps.constants constants-frame))
     (register-package-frame! 'ada.strings.fixed fixed-frame)
     (register-package-frame! 'ada.strings.bounded (make-frame))
@@ -10366,7 +10534,7 @@
     (and entry (cdr entry))))
 
 (define (separate-unit-decl body)
-  (if (and (pair? body) (eq? (car body) 'program)
+  (if (and (pair? body) (memq (car body) '(program subprogram-unit))
            (pair? (caddr body)))
       (caddr body)
       body))
@@ -10587,6 +10755,7 @@
   (let ((env (make-global-environment))
         (specs '())
         (bodies '())
+        (subprograms '())
         (main #f))
     (for-each
      (lambda (unit)
@@ -10598,6 +10767,7 @@
                         *separate-units*))))
          ((package-spec) (set! specs (cons unit specs)))
          ((package-body) (set! bodies (cons unit bodies)))
+         ((subprogram-unit) (set! subprograms (cons unit subprograms)))
          ((program)
           (if main
               (ada-internal-error "multiple main subprograms")
@@ -10609,6 +10779,8 @@
     (for-each (lambda (u) (run-package-spec! u env))
               (order-package-specs (reverse specs)))
     (for-each (lambda (u) (run-package-body! u env)) (reverse bodies))
+    (for-each (lambda (u) (exec-declaration (caddr u) env))
+              (reverse subprograms))
     (activate-all-package-tasks!)
     (let* ((m (program-main main))
            (params (cadddr m))
