@@ -50,8 +50,11 @@ silently doing something different.
   - anonymous `array (...)` types in object declarations.
 - Record types and record components, including per-component default
   expressions.
-- Derived scalar, enumeration, array and record types via
-  `type T is new Base;`. Derived enumerations accept their parent's literals
+- Derived scalar, enumeration, array, record and access types via
+  `type T is new Base;`.
+- Access types (`type P is access Integer;`), including constrained access
+  subtypes, `null`, allocators (`new T'(...)`), `.all`, implicit
+  dereference for record components/array indexing, and access equality. Derived enumerations accept their parent's literals
   and support explicit conversion back to the parent.
 - Subprogram parameters with `in`, `out`, `in out`, and defaults.
 - `pragma` is skipped.

@@ -24,8 +24,9 @@ authoritative feature matrix is `docs/compiler.md`.
 - No tasking, protected objects, rendezvous, abort, or asynchronous transfer
   of control.
 - No generics or formal packages.
-- No access types, allocators, controlled types, tagged types, interfaces or
-  class-wide programming.
+- Basic access types and allocators are implemented. Controlled, tagged,
+  interface and class-wide types are not.
+- Access types with discriminants are not implemented yet.
 - No child units, `separate` units, or true separate compilation; passing
   several source files in one invocation is supported as a convenience.
 - Package `private` sections are parsed but visibility is not enforced.

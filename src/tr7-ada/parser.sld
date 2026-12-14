@@ -77,7 +77,7 @@
       (cond
         ((peek-value? ".")
          (advance-token!)
-         (loop (list 'select base (expect-ident!))))
+         (loop (list 'select base (expect-any-name!))))
         ((peek-value? "(")
          (loop (list 'apply base (parse-argument-list))))
         ((eq? (token-kind (peek-token)) 'tick)
@@ -228,6 +228,17 @@
        (cond
          ((accept-keyword! 'null) (list 'null-literal))
          ((accept-keyword! 'if) (parse-if-expression))
+         ((accept-keyword! 'new)
+          (let ((type-spec (parse-type-spec)))
+            (let ((init
+                   (if (eq? (token-kind (peek-token)) 'tick)
+                       (begin
+                         (advance-token!)
+                         (if (not (peek-value? "("))
+                             (parse-error "expected '(' after allocation qualification"))
+                         (parse-parenthesized))
+                       #f)))
+              (list 'new type-spec init))))
          (else (parse-error "expected an expression"))))
       ((delim)
        (if (peek-value? "(")
@@ -256,7 +267,7 @@
        (list 'aggregate
              (parse-aggregate-rest (list (list 'others value))))))
     (else
-      (let* ((first (parse-expression))
+      (let* ((first (parse-range-expression))
              (tok (peek-token)))
         (cond
           ((peek-value? ")")
@@ -517,7 +528,9 @@
                     (digits #f) (delta #f) (low #f) (high #f))
                 (cond ((accept-keyword! 'digits)
                        (set! digits (parse-expression)))
-                      ((accept-keyword! 'delta)
+                      ((accept-keyword! 'access)
+              (list 'access-def (parse-type-spec)))
+             ((accept-keyword! 'delta)
                        (set! delta (parse-expression))))
                 (when (accept-keyword! 'range)
                   (set! low (parse-expression))
@@ -535,6 +548,8 @@
                       (begin
                         (expect-value! ")")
                         (list 'enum-def (reverse (cons item acc))))))))
+             ((accept-keyword! 'access)
+              (list 'access-def (parse-type-spec)))
              ((accept-keyword! 'delta)
               (let ((delta (parse-expression))
                     (low #f) (high #f))
