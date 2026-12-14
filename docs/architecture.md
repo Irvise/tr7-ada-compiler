@@ -84,7 +84,7 @@ the package subset.
 
 ## Verification
 
-`tests/run-tests.sh` compiles each test with GNAT, runs the native binary,
+`tools/run-tests.sh` compiles each test with GNAT, runs the native binary,
 runs the Scheme interpreter, and diffs stdout and exit status. This makes GNAT
 a differential oracle rather than a dependency of the compiler.
 

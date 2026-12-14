@@ -21,36 +21,38 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## Language / runtime
 
-- Tasking support is synchronous and limited to simple task/entry/accept
-  rendezvous; concurrency, select alternatives, entry queues/families,
-  delays, abort and protected objects are not implemented.
+- Tasking/protected support is cooperative rather than truly concurrent:
+  entries, families, select/terminate, delay statements, abort and protected
+  objects exist, but entry queues, timing and preemption are simulated.
 - Generic support is limited to formal scalar/enumeration types plus generic
   subprogram and package instantiation; formal objects/subprograms/packages
   and full generic contract checking are not implemented.
 - Basic access types, allocators, discriminated records, tagged records,
   type extensions, class-wide parameter matching and basic package-level
   controlled initialization/adjust/finalization, allocation and per-scope
-  finalization are implemented. Some advanced controlled semantics remain
-  missing; full controlled semantics,
-  interfaces and full tagged dispatch are not.
+  finalization are implemented. Interfaces, multiple inheritance and
+  dispatching calls are implemented; some advanced controlled semantics and
+  edge-case tagged dispatch remain.
 - `separate` package and subprogram bodies are supported, but there is no
   true separate compilation; passing several source files in one invocation
   is supported as a convenience.
 - Package `private` declarations are hidden from imports and qualified
   package names; full Ada visibility/legality rules are still approximated.
 - Visibility rules for `use` are approximated (overloads are selected by
-  argument count only, with no full ambiguity/type-based resolution, and no
-  `use type`).
+  argument count and by checking actual argument types; full ambiguity and
+  legality checks and `use type` semantics remain partial).
 - Array aggregates support integer and enumeration indexes, choices, ranges
   and box/default components; some advanced dynamic-bound cases remain.
 - Named multi-dimensional aggregate associations are not implemented;
   positional/nested aggregates and `others` are.
-- `Ada.Calendar` covers `Time`, `Time_Of`, `Clock`, `Year`, `Month`, `Day`,
-  `Seconds` and simple arithmetic. `Ada.Tags` covers `Tag`, `External_Tag`,
-  `Expanded_Name`, `Internal_Tag` and `Tag_Error`. `Ada.Strings.Fixed` covers
-  `Index`, `Count`, `Trim`, `Replace_Slice` and the string constructor
-  operator, with basic `Direction`, `Trim_End` and identity mapping support.
-  `Ada.Text_IO` input/files and most of the predefined library are absent.
+- The predefined library is still partial. Implemented areas include
+  `Ada.Calendar`, `Ada.Tags`, `Ada.Characters.Latin_1`,
+  `Ada.Characters.Handling`, `Ada.Strings.Fixed/Maps/Bounded/Unbounded`,
+  wide/wide-wide string packages, `Ada.Text_IO.Editing` and basic
+  in-memory `Ada.Text_IO` files, `Ada.Strings.Wide_Fixed`,
+  `Ada.Strings.Wide_Bounded`, `Ada.Strings.Wide_Unbounded` (partial), and
+  Character/Wide_Character handling. Host-filesystem I/O, many Text_IO child
+  packages, numerics, containers and other library packages are absent.
 - Extensions to `return` values, aggregates and numeric conversions can be
   more permissive than GNAT (for example mixed integer/float arithmetic).
 - Runtime errors that are not a range/index/division check are reported as
@@ -58,7 +60,7 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## ACATS
 
-One hundred thirteen tests pass today (see `tests/acats/passing.txt`). Many tests still
+One hundred twenty-five tests pass today (see `tests/acats/passing.txt`). Many tests still
 fail at unsupported declarations such as fixed-point subtype syntax, nested
 packages, advanced tasking and controlled types. The harness is
 honest about this: `make acats` runs only the currently passing list.

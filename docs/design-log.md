@@ -55,6 +55,6 @@ object, so every scope that imported the forward declaration sees the body.
   (for example an undeclared name in an unexecuted branch) are only reported
   when execution reaches them. The roadmap includes a static checking pass.
 - No garbage collector; the host TR7 manages Scheme memory.
-- No tasking, generics, access types, exceptions, or full runtime library yet.
+- Early bootstrap; tasking, generics, access types and exceptions were added later.
 - Source positions are attached to tokens but not yet carried on every AST
   node, so many interpreter errors lack a line/column.

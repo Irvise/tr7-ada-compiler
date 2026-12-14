@@ -1,8 +1,9 @@
 #!/bin/sh
 # Run selected ACATS test directories with tr7-ada.
 #
-# ACATS is not vendored. Point ACATS_DIR at a local checkout, then pass one
-# or more test directory names (for example c3a0010).
+# ACATS is vendored under third_party/acats. Point ACATS_DIR at another
+# checkout if desired, then pass one or more test prefixes (for example
+# c3a0010).
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -50,7 +51,6 @@ for test in "$@"; do
   fi
   files="$files $out/report.ads $out/report.adb"
 
-  # shellcheck disable=SC2086
   # shellcheck disable=SC2086
   if "$ROOT/tools/tr7-ada" $files >"$TMP/$test.out" 2>&1; then
     if grep -q '^FAILED' "$TMP/$test.out"; then

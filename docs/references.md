@@ -25,7 +25,7 @@ repository keeps notes here so the rationale is available later.
 
 - Ada Conformity Assessment Test Suite:
   <https://www.adaic.org/ada-resources/acats/>
-- The suite is not vendored here; `tests/acats/README.md` documents the
+- The suite is vendored under `third_party/acats`; `tests/acats/README.md` documents the
   intended partial-run workflow.
 
 ## TR7

@@ -276,27 +276,35 @@ silently doing something different.
   checked.
 - Generic formal objects/subprograms/packages and full generic contract
   checking.
-- Tasking, protected objects, rendezvous.
+- Genuinely concurrent tasking and protected-object execution; current
+  tasking/protected semantics are cooperative and simulated.
 - Full controlled-type semantics (anonymous controlled results, complete
   finalization-order edge cases) and remaining class-wide/interface dispatch
   edge cases.
-- Full concurrent tasking: select `else`, entry queues/counts, real timing,
-  task activation/termination rules, abort and protected objects.
-- Some run-time checks (subtype range checks, division by zero, index/slice
-  bounds) raise a catchable `Constraint_Error`. Other interpreter errors and
-  arithmetic overflow remain ordinary diagnostics.
-- Exception propagation across tasking or abort. Explicit `raise` and
-  handlers are supported.
+- Full concurrent tasking: select `else`, real entry queues/counts, timing,
+  preemption and task activation/termination rules.
+- Some remaining run-time checks and arithmetic overflow are ordinary
+  interpreter diagnostics rather than catchable Ada exceptions. Subtype
+  range, division by zero and index/slice bounds are catchable.
+- Exception propagation across tasking or abort (explicit `raise` and
+  handlers are supported).
 - Quantified expressions, delta aggregates, target names `@` and other newer
   Ada 2022 expression forms. Conditional expressions are supported.
-- Wide/wide-wide characters and strings; source is treated as byte strings.
-  Character images above 127 follow TR7's UTF-8 output rather than GNAT's
+- Host-filesystem I/O and the remaining predefined library packages
+  (`Ada.Numerics.*`, containers, Text_IO child packages beyond the modelled
+  subset).
+- Full Unicode tables for wide/wide-wide case conversion; classification and
+  conversion cover ASCII, Latin-1, Greek, Cyrillic and common punctuation.
+  Source is read as byte-oriented Latin-1 text.
+- Character images above 127 follow TR7's UTF-8 output rather than GNAT's
   Latin-1 byte output.
 - `'Address`, `'Size` and `'Alignment` are approximations intended for
   programs that only inspect/compare them loosely, not for memory access.
-- Named array aggregate choices are supported for integer index expressions
-  and `others`; record named/positional/`others` aggregates are supported.
-- `Ada.Text_IO` input, files, and the full runtime library.
+- Some named multi-dimensional aggregate associations and advanced
+  dynamic-bound aggregate cases. Positional/nested aggregates and `others`
+  are supported.
+- The full runtime library. Basic in-memory `Ada.Text_IO` files, input and
+  output are implemented.
 
 These are tracked in the roadmap. The guiding rule is that an unsupported
 construct must fail clearly, not be approximated silently.

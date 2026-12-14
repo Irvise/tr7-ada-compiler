@@ -16,7 +16,7 @@ stdout and exit status. GNAT is used only as an oracle.
 Latest result:
 
 ```
-62 passed, 0 failed, 0 skipped
+77 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -60,18 +60,20 @@ Covered by the differential suite:
 | `controlled_scope` | per-scope controlled finalization at block exit |
 | `abstract_dispatch` | abstract tagged types, abstract primitives, overrides and derived dispatch |
 | `interface_dispatch` | interface declarations, multiple inheritance and class-wide interface dispatch |
+| `wide_strings_ops`, `characters_handling` | wide fixed/bounded string operations, character classification and conversion |
 | `task_interface` | task interfaces, interface-derived tasks, Callable/Terminated and abort |
-| Child units | child package specs/bodies, parent visibility, package renaming, access-to-subprogram |
-| Separate units | separate package/subprogram bodies, elaboration-time Program_Error |
-| Protected objects | protected types/objects, discriminants, procedures, functions, entries and barriers |
-| Predefined library | minimal `Ada.Calendar`, `Ada.Characters.Latin_1`, `Ada.Characters.Handling`, `Ada.Tags`, `Ada.Strings.Fixed`, `Ada.Strings.Maps`, `Ada.Strings.Bounded`, `Ada.Strings.Wide_Maps`, `Ada.Strings.Wide_Fixed`, `Ada.Strings.Wide_Wide_Maps`, `Ada.Strings.Wide_Wide_Fixed`, `Ada.Strings.Unbounded`, `Ada.Text_IO.Editing` pictures and `Decimal_Output`, plus basic file-backed `Ada.Text_IO` |
+| Child units | child package specs/bodies, parent visibility, access-to-subprogram (ACATS `c3a0011`) |
+| Separate units | separate package/subprogram bodies, elaboration-time `Program_Error` (ACATS `c3a0012`) |
+| Protected objects | protected types/objects, discriminants, procedures, functions, entries and barriers (`protected_objects`, `protected_discriminants`) |
+| Predefined library | `Ada.Calendar`, `Ada.Tags`, `Ada.Characters.Latin_1`, `Ada.Characters.Handling`, `Ada.Strings.Fixed/Maps/Bounded/Unbounded`, `Ada.Strings.Wide_Maps/Wide_Fixed/Wide_Bounded/Wide_Unbounded` (partial), wide-wide maps and fixed, `Ada.Text_IO.Editing` pictures and `Decimal_Output`, plus basic in-memory `Ada.Text_IO` files |
 | `errors/*` | constant components, character/float subtype violations, string length changes, uncaught `raise`, loop-variable assignment, undeclared names must fail |
 
 ## Not yet verified
 
 Full tasking/rendezvous semantics, real protected-entry queuing, advanced
 generic contracts, true separate compilation, full controlled/tagged edge
-cases and most of the predefined library are not implemented. See `docs/compiler.md`.
+cases, host-filesystem I/O and many predefined library packages are not
+implemented. See `docs/compiler.md`.
 
 ACATS is vendored as `third_party/acats`. The current bootstrap passes a
 first small set of official tests (run `make acats`):
@@ -92,9 +94,11 @@ c392005  c392d02  c392d03  c393007  c394001  c394002
 c394003  c3a0011  c3a0012  c431001  c431002  c433002
 c433003  c433004  c433005  c433006  c760002  c761001
 c940002  c940006  c940011  c940012  c940015  cxa3001
-cxa3002  cxa3003  cxa3004  cxa3007  cxa3008  cxa4001
-cxa4002  cxa4003  cxa4006  cxa4007  cxa4008  cxa4009
-cxa4010  cxa4012  cxa4013  cxf3a01  cxf3a02  cxf3a03
+cxa3002  cxa3003  cxa3004  cxa3005  cxa3006  cxa3007
+cxa3008  cxa4001  cxa4002  cxa4003  cxa4004  cxa4005
+cxa4006  cxa4007  cxa4008  cxa4009  cxa4010  cxa4011
+cxa4012  cxa4013  cxa4014  cxa4015  cxa4016  cxa4017
+cxa4018  cxa4019  cxa4020  cxf3a01  cxf3a02  cxf3a03
 cxf3a04  cxf3a05  cxf3a06  cxf3a07  cxf3a08
 ```
 

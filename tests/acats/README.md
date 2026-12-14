@@ -2,9 +2,10 @@
 
 The [Ada Conformity Assessment Test Suite](https://www.adaic.org/ada-resources/acats/)
 is the reference conformance suite for Ada compilers. Passing ACATS is the
-long-term target for `tr7-ada`, but the current bootstrap subset is far from
-ACATS-complete (no tasking, generics, access types, exceptions, or the full
-predefined library).
+long-term target for `tr7-ada`. The current bootstrap implements a broad
+Ada subset (packages, generics, access types, exceptions, tagged/protected
+types and cooperative tasking) but remains far from ACATS-complete, especially
+in the predefined library and in full legality checking.
 
 ## Current state
 
@@ -47,19 +48,22 @@ c392005  c392d02  c392d03  c393007  c394001  c394002
 c394003  c3a0011  c3a0012  c431001  c431002  c433002
 c433003  c433004  c433005  c433006  c760002  c761001
 c940002  c940006  c940011  c940012  c940015  cxa3001
-cxa3002  cxa3003  cxa3004  cxa3007  cxa3008  cxa4001
-cxa4002  cxa4003  cxa4006  cxa4007  cxa4008  cxa4009
-cxa4010  cxa4012  cxa4013  cxf3a01  cxf3a02  cxf3a03
+cxa3002  cxa3003  cxa3004  cxa3005  cxa3006  cxa3007
+cxa3008  cxa4001  cxa4002  cxa4003  cxa4004  cxa4005
+cxa4006  cxa4007  cxa4008  cxa4009  cxa4010  cxa4011
+cxa4012  cxa4013  cxa4014  cxa4015  cxa4016  cxa4017
+cxa4018  cxa4019  cxa4020  cxf3a01  cxf3a02  cxf3a03
 cxf3a04  cxf3a05  cxf3a06  cxf3a07  cxf3a08
 ```
 
 ## Roadmap to ACATS
 
-1. Static name/type resolution (`--check` beyond structure).
-2. Packages, child units and separate compilation.
-3. Discriminated records, controlled and tagged types.
-4. Exceptions (`raise`, handlers, propagated exceptions).
-5. Generics and formal packages.
-6. Tasking and protected objects.
-7. The full predefined environment (`Ada.*` library).
-8. Then run ACATS by category and triage failures.
+1. Static name/type resolution and legality checking (`--check` beyond
+   structure).
+2. True separate compilation and library-file dependency management.
+3. Remaining controlled/tagged dispatch edge cases.
+4. Generic formal objects/subprograms/packages.
+5. Genuinely concurrent tasking and protected objects.
+6. The full predefined environment (`Ada.*` library), including host
+   filesystem I/O.
+7. Run ACATS by category and triage remaining failures.
