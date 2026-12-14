@@ -341,6 +341,13 @@
 (define *activated-tasks* '())
 (define *controlled-objects* '())
 (define *current-task-entry* #f)
+(define *suspended-tasks* '())
+
+(define (remove-eq item items)
+  (let loop ((rest items) (acc '()))
+    (cond ((null? rest) (reverse acc))
+          ((eq? (car rest) item) (loop (cdr rest) acc))
+          (else (loop (cdr rest) (cons (car rest) acc))))))
 (define *current-task* #f)
 (define *task-return* #f)
 
@@ -671,9 +678,14 @@
           (eq? (type-name (task-value-type value))
                (type-name type))))
     ((class-wide)
-     (and (record-value? value)
-          (record-is-covered? (record-value-type value)
-                              (type-name (class-wide-base type)))))
+     (cond
+       ((record-value? value)
+        (record-is-covered? (record-value-type value)
+                            (type-name (class-wide-base type))))
+       ((task-value? value)
+        (record-is-covered? (task-value-type value)
+                            (type-name (class-wide-base type))))
+       (else #f)))
     (else #f)))
 
 (define (require-type type value where)
@@ -1828,10 +1840,11 @@
            (type-size-bits (array-element-type base))
            (ada-internal-error "'Component_Size requires an array type")))
       ((callable)
-       (cond
-         ((task-value-from-value base) #t)
-         ((procedure-value? base) #t)
-         (else #f)))
+       (let ((task (task-value-from-value base)))
+         (cond
+           (task (not (task-value-done? task)))
+           ((procedure-value? base) #t)
+           (else #f))))
       ((terminated)
        (let ((task (task-value-from-value base)))
          (and task (task-value-done? task) #t)))
@@ -2312,6 +2325,30 @@
                (or (not call-index) (equal? value call-index)))
              #t))))
 
+(define (yield-current-task!)
+  (call/cc
+   (lambda (k)
+     (task-value-set-resume! *current-task* k)
+     (if (not (memq *current-task* *suspended-tasks*))
+         (set! *suspended-tasks* (cons *current-task* *suspended-tasks*)))
+     (*task-return* 'yielded))))
+
+(define (resume-suspended-tasks!)
+  (let ((tasks (reverse *suspended-tasks*)))
+    (set! *suspended-tasks* '())
+    (for-each
+     (lambda (task)
+       (let ((resume (task-value-resume task)))
+         (when (and resume (not (task-value-done? task)))
+           (task-value-set-resume! task #f)
+           (set! *current-task* task)
+           (set! *current-task-entry* (list #f #f '() #f))
+           (call/cc
+            (lambda (caller)
+              (set! *task-return* caller)
+              (resume 'resume))))))
+     tasks)))
+
 (define (call-task-entry task entry-name index args caller-env)
   (let* ((type (task-value-type task))
          (body-entry (assq (type-name type) *task-bodies*))
@@ -2322,6 +2359,7 @@
         (ada-internal-error "task body is not defined"))
     (if (task-value-done? task)
         (ada-internal-error "entry call on terminated task"))
+    (set! *suspended-tasks* (remove-eq task *suspended-tasks*))
     (call/cc
      (lambda (caller)
        (set! *task-return* caller)
@@ -2353,6 +2391,8 @@
         (args (caddr *current-task-entry*))
         (caller-env (cadddr *current-task-entry*))
         (task-frame (task-value-frame *current-task*)))
+    (if (not call-name)
+        (begin (yield-current-task!) 'normal)
     (if (not (and (eq? name call-name)
                   (if index
                       (let ((value (eval-expr index env)))
@@ -2369,11 +2409,8 @@
                (proc (make-procedure name params #f '() '() env)))
           (bind-arguments! proc args caller-env task-frame)
           (let ((signal (execute-body (list-ref stmt 4) env)))
-            (call/cc
-             (lambda (k)
-               (task-value-set-resume! *current-task* k)
-               (*task-return* 'yielded)))
-            signal)))))
+            (yield-current-task!)
+            signal))))))
 
 (define (ast-contains-task-wait? expr)
   (cond
@@ -2757,10 +2794,11 @@
            (type-size-bits (array-element-type base))
            (ada-internal-error "'Component_Size requires an array type")))
       ((callable)
-       (cond
-         ((task-value-from-value base) #t)
-         ((procedure-value? base) #t)
-         (else #f)))
+       (let ((task (task-value-from-value base)))
+         (cond
+           (task (not (task-value-done? task)))
+           ((procedure-value? base) #t)
+           (else #f))))
       ((terminated)
        (let ((task (task-value-from-value base)))
          (and task (task-value-done? task) #t)))
@@ -3312,10 +3350,11 @@
            (type-size-bits (array-element-type base))
            (ada-internal-error "'Component_Size requires an array type")))
       ((callable)
-       (cond
-         ((task-value-from-value base) #t)
-         ((procedure-value? base) #t)
-         (else #f)))
+       (let ((task (task-value-from-value base)))
+         (cond
+           (task (not (task-value-done? task)))
+           ((procedure-value? base) #t)
+           (else #f))))
       ((terminated)
        (let ((task (task-value-from-value base)))
          (and task (task-value-done? task) #t)))
@@ -4483,6 +4522,10 @@
                    elem name dims)))
                ((incomplete-type-decl)
                 (make-private-type name))
+               ((task-interface-def)
+                (register-type-interfaces! name (list name))
+                (set! *interface-types* (cons name *interface-types*))
+                (make-task-type name '()))
                ((interface-def)
                 (let* ((progenitors (map (lambda (p) (resolve-type-spec p env))
                                          (cadr def)))
@@ -4826,8 +4869,17 @@
      (define-type! (cadr decl) (make-private-type (cadr decl)) env))
     ((generic-object-decl) (if #f #f))
     ((task-type-decl)
-     (define-type! (cadr decl)
-                   (make-task-type (cadr decl) (caddr decl)) env))
+     (let* ((progenitors (if (>= (length decl) 4) (cadddr decl) '()))
+            (interfaces
+             (apply append
+                    (map (lambda (p)
+                           (let ((pt (resolve-type-spec p env)))
+                             (cons (type-name pt)
+                                   (or (interfaces-of (type-name pt)) '()))))
+                         progenitors))))
+       (register-type-interfaces! (cadr decl) interfaces)
+       (define-type! (cadr decl)
+                     (make-task-type (cadr decl) (caddr decl)) env)))
     ((task-decl)
      (let ((type (make-task-type (cadr decl) (caddr decl))))
        (define-object! (cadr decl)
@@ -5185,7 +5237,17 @@
                (eval-expr-typed (cadr stmt) env *return-type*))))
     ((accept-stmt) (execute-accept-stmt stmt env))
     ((select-stmt) (execute-select-stmt stmt env))
-    ((delay-stmt) 'normal)
+    ((delay-stmt) (resume-suspended-tasks!) 'normal)
+    ((abort-stmt)
+     (for-each
+      (lambda (expr)
+        (let ((task (task-value-from-value (eval-expr expr env))))
+          (if task
+              (begin
+                (task-value-set-done! task #t)
+                (set! *suspended-tasks* (remove-eq task *suspended-tasks*))))))
+      (cadr stmt))
+     'normal)
     ((null-stmt) 'normal)
     ((raise-stmt)
      (let ((exception (cadr stmt))

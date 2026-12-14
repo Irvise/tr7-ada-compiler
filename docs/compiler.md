@@ -67,9 +67,10 @@ silently doing something different.
   `Default_Value` aspects.
 - Abstract primitive subprogram declarations and overriding in derived
   tagged types.
-- Interfaces: limited and nonlimited interface declarations, interface
-  inheritance (`and` progenitors), concrete implementations, class-wide
-  interface parameters and dispatching primitive calls.
+- Interfaces: limited and nonlimited interface declarations, task
+  interfaces, interface inheritance (`and` progenitors), concrete
+  implementations, class-wide interface parameters and dispatching
+  primitive calls.
 - Tagged-aware overload selection and primitive dispatch for record values.
 - Array aggregate defaults with `<>`, `others => <>`, multiple index choices
   (`2 | 3 =>`), `Default_Value` and `Default_Component_Value`, including
@@ -218,8 +219,8 @@ silently doing something different.
   checking.
 - Tasking, protected objects, rendezvous.
 - Full controlled-type semantics (anonymous controlled results, complete
-  finalization-order edge cases), task interfaces, and remaining
-  class-wide/interface dispatch edge cases.
+  finalization-order edge cases), and remaining class-wide/interface
+  dispatch edge cases.
 - Full concurrent tasking: select `else`, entry queues/counts, real timing,
   task activation/termination rules, abort and protected objects.
 - Some run-time checks (subtype range checks, division by zero, index/slice
