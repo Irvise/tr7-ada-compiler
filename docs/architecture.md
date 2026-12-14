@@ -38,6 +38,8 @@ The pipeline lives in standard Scheme libraries under `src/tr7-ada/`:
   package frames/helpers
 - `numerics.sld` -- random, elementary and complex numeric helpers and
   predefined Numerics package installation
+- `text-io.sld` -- host-backed Text_IO file model, stream/package installers,
+  child/numeric IO packages and numeric formatting helpers
 - `interpreter.sld` -- semantic packages, evaluator and execution (remaining
   systems are being split into predefined-package and evaluator modules)
 

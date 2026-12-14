@@ -16,6 +16,18 @@
     make-fixed-type
     scalar-small-delta
     quantize-fixed-value
+    decimal-aft
+    decimal-fore
+    ada-integer-image
+    justify-left
+    ada-float-image
+    *character-names*
+    ada-character-image
+    ada-image
+    display-value
+    ada-integer-base-image
+    pad-output-left
+    value->string-for-output
     make-enum-type
     make-enum-subtype
     make-array-type
@@ -434,5 +446,133 @@
         ((char? value) (char->integer value))
         ((boolean? value) (if value 1 0))
         (else value)))
+
+
+(define (ada-integer-image n)
+  (string-append (if (>= n 0) " " "") (number->string n)))
+
+(define (justify-left s width)
+  (if (>= (string-length s) width)
+      s
+      (string-append s (make-string (- width (string-length s)) #\space))))
+
+(define (ada-float-image x)
+  (if (= x 0.0)
+      " 0.00000E+00"
+      (let ((negative? (< x 0.0))
+            (ax (abs x)))
+        (let loop ((m ax) (e 0))
+          (cond ((>= m 10.0) (loop (/ m 10.0) (+ e 1)))
+                ((< m 1.0) (loop (* m 10.0) (- e 1)))
+                (else
+                 (let* ((scaled
+                         (exact (floor (+ (* m 100000) 0.5))))
+                        (scaled (if (>= scaled 1000000)
+                                    (begin (set! e (+ e 1)) 100000)
+                                    scaled))
+                        (digits (number->string scaled))
+                        (digits (string-append
+                                 (make-string (max 0 (- 6 (string-length digits)))
+                                              #\0)
+                                 digits))
+                        (mantissa (string-append (substring digits 0 1)
+                                                 "."
+                                                 (substring digits 1 6)))
+                        (expstr (number->string (abs e)))
+                        (expstr (if (< (string-length expstr) 2)
+                                    (string-append "0" expstr)
+                                    expstr))
+                        (sign (if negative? "-" " ")))
+                   (string-append sign mantissa "E"
+                                  (if (>= e 0) "+" "-")
+                                  expstr))))))))
+
+(define *character-names*
+  '#("NUL" "SOH" "STX" "ETX" "EOT" "ENQ" "ACK" "BEL"
+     "BS" "HT" "LF" "VT" "FF" "CR" "SO" "SI"
+     "DLE" "DC1" "DC2" "DC3" "DC4" "NAK" "SYN" "ETB"
+     "CAN" "EM" "SUB" "ESC" "FS" "GS" "RS" "US"))
+
+(define (ada-character-image c)
+  (let ((code (char->integer c)))
+    (cond
+      ((< code 32) (vector-ref *character-names* code))
+      ((= code 127) "DEL")
+      ((and (>= code 128) (<= code 159))
+       (string-append "RESERVED_" (number->string code)))
+      (else (string-append "'" (string c) "'")))))
+
+(define (ada-image value type-name)
+  (cond
+    ((exact-integer-value? value) (ada-integer-image value))
+    ((flonum-value? value) (ada-float-image value))
+    ((boolean-value? value) (if value "TRUE" "FALSE"))
+    ((char? value) (ada-character-image value))
+    ((enum-value? value)
+     (let* ((index (enum-value-index value))
+            (literal (list-ref (enum-literals (enum-value-type value)) index)))
+       (if (char? literal)
+           (ada-character-image literal)
+           (string-upcase (symbol->string literal)))))
+    (else (ada-internal-error "no 'Image for this value"))))
+
+;; ---------------------------------------------------------------------------
+;;; Built-in packages
+;; ---------------------------------------------------------------------------
+
+(define (display-value value)
+  (cond
+    ((string? value) (display value))
+    ((char? value) (display value))
+    ((exact-integer-value? value) (display (ada-integer-image value)))
+    ((flonum-value? value) (display (ada-float-image value)))
+    ((boolean-value? value) (display (if value "TRUE" "FALSE")))
+    ((enum-value? value)
+     (display (ada-image value (enum-value-type value))))
+    (else (display value))))
+
+(define (ada-integer-base-image n base)
+  (if (= base 10)
+      (if (exact-integer-value? n)
+          (number->string n)
+          (number->string (round n)))
+      (let* ((value (if (exact-integer-value? n) n (round n)))
+             (negative (< value 0))
+             (digits (string-upcase
+                      (number->string (if negative (- value) value) base)))
+             (text (string-append (number->string base) "#" digits "#")))
+        (if negative (string-append "-" text) text))))
+
+(define (pad-output-left text width)
+  (if (>= (string-length text) width)
+      text
+      (string-append (make-string (- width (string-length text)) #\space)
+                     text)))
+
+(define (value->string-for-output value)
+  (cond
+    ((string? value) value)
+    ((char? value) (string value))
+    ((exact-integer-value? value) (ada-integer-image value))
+    ((flonum-value? value) (ada-float-image value))
+    ((boolean-value? value) (if value "TRUE" "FALSE"))
+    ((enum-value? value) (ada-image value (enum-value-type value)))
+    (else (display-to-string value))))
+
+
+(define (decimal-fore low high)
+  (let ((magnitude (max (abs (or low 0)) (abs (or high 0)))))
+    (let loop ((value magnitude) (digits 1))
+      (if (< value 10)
+          (if (and low (< low 0)) (+ digits 1) digits)
+          (loop (/ value 10) (+ digits 1))))))
+
+(define (decimal-aft delta)
+  (if (not delta)
+      0
+      (let loop ((value (/ 1.0 delta)) (digits 0))
+        (if (<= value 1.0)
+            (if (= value 1.0) digits (max 0 digits))
+            (loop (/ value 10.0) (+ digits 1))))))
 
 ))
