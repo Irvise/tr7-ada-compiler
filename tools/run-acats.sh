@@ -52,7 +52,7 @@ for test in "$@"; do
   files="$files $out/report.ads $out/report.adb"
 
   # shellcheck disable=SC2086
-  if "$ROOT/tools/tr7-ada" $files >"$TMP/$test.out" 2>&1; then
+  if (cd "$out" && "$ROOT/tools/tr7-ada" $files >"$TMP/$test.out" 2>&1); then
     if grep -q '^FAILED' "$TMP/$test.out"; then
       echo "$test: FAIL (test reported FAILED)"
       sed -n '1,8p' "$TMP/$test.out" | sed 's/^/  /'

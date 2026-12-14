@@ -95,9 +95,9 @@ silently doing something different.
   `Translate`, `Replace_Slice`, operator `"*"` string construction,
   `Direction`, `Trim_End`, membership and padding support, plus lower-bound
   tracking for string slices.
-- Basic file-backed `Ada.Text_IO`: `File_Type`, `Create`, `Open`, `Close`,
-  `Delete`, `Is_Open`, `Put`, `New_Line`, `Get_Line`, and `Skip_Line` using an
-  in-memory file model.
+- Host-file-backed `Ada.Text_IO`: `File_Type`, `Create`, `Open`, `Close`,
+  `Delete`, `Is_Open`, `Put`, `Put_Line`, `New_Line`, `Get_Line`, and
+  `Skip_Line`, including host `Append_File` behavior.
 - `Ada.Text_IO.Editing` picture validation and conversion: `Picture`,
   `Valid`, `To_Picture`, `Pic_String`, `Blank_When_Zero`, `Picture_Error`
   and `Max_Picture_Length`. Generic `Decimal_Output` instances provide
@@ -291,9 +291,8 @@ silently doing something different.
   queries. Exception propagation across tasking or abort is still partial.
 - Quantified expressions, delta aggregates, target names `@` and other newer
   Ada 2022 expression forms. Conditional expressions are supported.
-- Host-filesystem I/O and the remaining predefined library packages
-  (`Ada.Numerics.*`, containers, Text_IO child packages beyond the modelled
-  subset).
+- Standard input/output/error files, Text_IO child packages, `Ada.Numerics.*`,
+  containers and other remaining predefined library packages.
 - Full Unicode tables for wide/wide-wide case conversion; classification and
   conversion cover ASCII, Latin-1, Greek, Cyrillic and common punctuation.
   Source is read as byte-oriented Latin-1 text.
@@ -304,7 +303,7 @@ silently doing something different.
 - Some named multi-dimensional aggregate associations and advanced
   dynamic-bound aggregate cases. Positional/nested aggregates and `others`
   are supported.
-- The full runtime library. Basic in-memory `Ada.Text_IO` files, input and
+- The full runtime library. Basic host-backed `Ada.Text_IO` files, input and
   output are implemented.
 
 These are tracked in the roadmap. The guiding rule is that an unsupported

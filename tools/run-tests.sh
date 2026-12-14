@@ -28,7 +28,7 @@ for src in "$ROOT"/tests/cases/*.adb "$ROOT"/tests/regressions/*.adb "$ROOT"/exa
     continue
   fi
 
-  "$TR7ADA" "$src" >"$TMP/$name.scheme" 2>&1
+  (cd "$TMP" && "$TR7ADA" "$src" >"$TMP/$name.scheme" 2>&1)
   scheme_status=$?
 
   if [ "$have_gnat" = no ]; then
@@ -69,7 +69,7 @@ done
 for src in "$ROOT"/tests/errors/*.adb; do
   [ -f "$src" ] || continue
   name="err-$(basename "$src" .adb)"
-  if "$TR7ADA" "$src" >"$TMP/$name.out" 2>&1; then
+  if (cd "$TMP" && "$TR7ADA" "$src" >"$TMP/$name.out" 2>&1); then
     report "$name" "FAIL (expected an error)"
     fail=$((fail + 1))
   else
@@ -100,7 +100,7 @@ for main in "$ROOT"/tests/packages/*/main.adb; do
     continue
   fi
 
-  "$TR7ADA" $files >"$TMP/$name.scheme" 2>&1
+  (cd "$TMP/$name" && "$TR7ADA" $files >"$TMP/$name.scheme" 2>&1)
   scheme_status=$?
 
   if [ "$have_gnat" = no ]; then

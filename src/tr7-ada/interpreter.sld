@@ -17,6 +17,7 @@
   (import (scheme base)
           (scheme char)
           (scheme write)
+          (scheme file)
           (tr7-ada util)
           (tr7-ada parser))
   (begin
@@ -1569,6 +1570,57 @@
                           (append lines (list (text-file-buffer file))))
     (text-file-set-buffer! file "")))
 
+(define (host-file-lines name)
+  (if (not (file-exists? name))
+      '()
+      (let* ((port (open-input-file name))
+             (text
+              (let loop ((chars '()))
+                (let ((ch (read-char port)))
+                  (if (eof-object? ch)
+                      (begin (close-input-port port)
+                             (list->string (reverse chars)))
+                      (loop (cons ch chars))))))
+             (n (string-length text)))
+        (let loop ((i 0) (start 0) (acc '()))
+          (cond
+            ((>= i n)
+             (reverse
+              (if (< start n)
+                  (cons (substring text start n) acc)
+                  acc)))
+            ((char=? (string-ref text i) #\newline)
+             (let* ((line (substring text start i))
+                    (line (if (and (> (string-length line) 0)
+                                   (char=?
+                                    (string-ref line
+                                                (- (string-length line) 1))
+                                    #\return))
+                              (substring line 0 (- (string-length line) 1))
+                              line)))
+               (loop (+ i 1) (+ i 1) (cons line acc))))
+            (else (loop (+ i 1) start acc)))))))
+
+(define (host-write-text-file name lines buffer)
+  (call-with-output-file
+   name
+   (lambda (port)
+     (for-each (lambda (line)
+                 (display line port)
+                 (newline port))
+               lines)
+     (when (> (string-length buffer) 0)
+       (display buffer port)))))
+
+(define (text-file-flush! file)
+  (when (and (text-file-open? file)
+             (text-file-name file)
+             (not (= (text-file-mode file) 0)))
+    (host-write-text-file
+     (text-file-name file)
+     (or (text-file-lines (text-file-name file)) '())
+     (text-file-buffer file))))
+
 (define (install-text-io-package! env)
   (let* ((frame (make-frame))
          (file-type (list 'file-type 'ada.text_io.file_type))
@@ -1595,9 +1647,12 @@
               (lambda (args)
                 (let* ((file (car args))
                        (mode (cadr args))
-                       (name-value (caddr args))
+                       (name-value (if (>= (length args) 3)
+                                       (caddr args) "tr7_text_io.tmp"))
                        (name (if (string? name-value)
-                                 name-value name-value)))
+                                 name-value
+                                 "tr7_text_io.tmp")))
+                  (host-write-text-file name '() "")
                   (text-file-set-name! file name)
                   (text-file-set-mode! file
                                        (enum-value-index mode))
@@ -1614,14 +1669,19 @@
                 (let* ((file (car args))
                        (mode (cadr args))
                        (name (caddr args))
-                       (mode-index (enum-value-index mode))
-                       (existing (text-file-lines name)))
-                  (if (and (= mode-index 0) (not existing))
+                       (mode-index (enum-value-index mode)))
+                  (if (not (file-exists? name))
                       (raise (list 'ada-exception
                                    (location-get
                                     (lookup-object 'name_error (list frame)))
                                    "Open: file does not exist")))
-                  (let ((lines (or existing '())))
+                  (let ((lines (if (= mode-index 0)
+                                   (host-file-lines name)
+                                   (if (= mode-index 2)
+                                       (host-file-lines name)
+                                       '()))))
+                    (when (= mode-index 1)
+                      (host-write-text-file name '() ""))
                     (text-file-set-name! file name)
                     (text-file-set-mode! file mode-index)
                     (text-file-set-open! file #t)
@@ -1636,10 +1696,7 @@
      (builtin "ada.text_io.close"
               (lambda (args)
                 (let ((file (car args)))
-                  (when (and (text-file-open? file)
-                             (not (= (text-file-mode file) 0))
-                             (> (string-length (text-file-buffer file)) 0))
-                    (text-file-new-line! file))
+                  (text-file-flush! file)
                   (text-file-set-open! file #f)
                   #f)))
      (list frame))
@@ -1649,6 +1706,8 @@
               (lambda (args)
                 (let ((file (car args)))
                   (when (text-file-name file)
+                    (when (file-exists? (text-file-name file))
+                      (delete-file (text-file-name file)))
                     (set! *text-files*
                           (let loop ((fs *text-files*))
                             (cond ((null? fs) '())

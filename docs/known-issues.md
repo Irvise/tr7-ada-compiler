@@ -49,10 +49,11 @@ authoritative feature matrix is `docs/compiler.md`.
   `Ada.Calendar`, `Ada.Tags`, `Ada.Characters.Latin_1`,
   `Ada.Characters.Handling`, `Ada.Strings.Fixed/Maps/Bounded/Unbounded`,
   wide/wide-wide string packages, `Ada.Text_IO.Editing` and basic
-  in-memory `Ada.Text_IO` files, `Ada.Strings.Wide_Fixed`,
+  host-backed `Ada.Text_IO` files, `Ada.Strings.Wide_Fixed`,
   `Ada.Strings.Wide_Bounded`, `Ada.Strings.Wide_Unbounded` (partial), and
-  Character/Wide_Character handling. Host-filesystem I/O, many Text_IO child
-  packages, numerics, containers and other library packages are absent.
+  Character/Wide_Character handling. Standard input/output/error streams,
+  many Text_IO child packages, numerics, containers and other library
+  packages are absent.
 - Extensions to `return` values, aggregates and numeric conversions can be
   more permissive than GNAT (for example mixed integer/float arithmetic).
 - Runtime errors that are not a range/index/division check are reported as

@@ -16,7 +16,7 @@ stdout and exit status. GNAT is used only as an oracle.
 Latest result:
 
 ```
-82 passed, 0 failed, 0 skipped
+83 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -65,20 +65,21 @@ Covered by the differential suite:
 | `mapping_function` | `Character_Mapping_Function` with Fixed/Unbounded Index, Count and Translate |
 | `case_insensitive` | case-insensitive equality/ordering for String, Bounded_String and Unbounded_String |
 | `utf_encoding` | UTF-8/UTF-16 BOM constants, Encode, Decode, Encoding and Convert |
+| `text_io_files_more` | host-backed Create/Open/Append/Close/Delete, Put_Line, Put, New_Line, Get_Line and Skip_Line |
 | `wide_strings_ops`, `characters_handling` | wide fixed/bounded string operations, character classification and conversion |
 | `task_interface` | task interfaces, interface-derived tasks, Callable/Terminated and abort |
 | Child units | child package specs/bodies, parent visibility, access-to-subprogram (ACATS `c3a0011`) |
 | Separate units | separate package/subprogram bodies, elaboration-time `Program_Error` (ACATS `c3a0012`) |
 | Protected objects | protected types/objects, discriminants, procedures, functions, entries and barriers (`protected_objects`, `protected_discriminants`) |
-| Predefined library | `Ada.Calendar`, `Ada.Tags`, `Ada.Characters.Latin_1`, `Ada.Characters.Handling`, `Ada.Strings.Fixed/Maps/Bounded/Unbounded`, `Ada.Strings.Wide_Maps/Wide_Fixed/Wide_Bounded/Wide_Unbounded` (partial), wide-wide maps and fixed, `Ada.Text_IO.Editing` pictures and `Decimal_Output`, plus basic in-memory `Ada.Text_IO` files |
+| Predefined library | `Ada.Calendar`, `Ada.Tags`, `Ada.Characters.Latin_1`, `Ada.Characters.Handling`, `Ada.Strings.Fixed/Maps/Bounded/Unbounded`, `Ada.Strings.Wide_Maps/Wide_Fixed/Wide_Bounded/Wide_Unbounded` (partial), wide-wide maps and fixed, `Ada.Text_IO.Editing` pictures and `Decimal_Output`, plus basic host-backed `Ada.Text_IO` files |
 | `errors/*` | constant components, character/float subtype violations, string length changes, uncaught `raise`, loop-variable assignment, undeclared names must fail |
 
 ## Not yet verified
 
 Full tasking/rendezvous semantics, real protected-entry queuing, advanced
 generic contracts, true separate compilation, full controlled/tagged edge
-cases, host-filesystem I/O and many predefined library packages are not
-implemented. See `docs/compiler.md`.
+cases, standard file/device semantics and many predefined library packages
+are not implemented. See `docs/compiler.md`.
 
 ACATS is vendored as `third_party/acats`. The current bootstrap passes a
 first small set of official tests (run `make acats`):
