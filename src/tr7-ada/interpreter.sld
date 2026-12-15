@@ -1118,12 +1118,15 @@
                       (caddr named)
                       positional))
                  (value
-                  (if constraint-expr
-                      (eval-expr-typed constraint-expr env2 type)
-                      (if (caddr d)
-                          (eval-expr-typed (caddr d) env2 type)
-                          (raise-constraint!
-                           "discriminated record needs discriminant values")))))
+                  (require-type
+                   type
+                   (if constraint-expr
+                       (eval-expr-typed constraint-expr env2 type)
+                       (if (caddr d)
+                           (eval-expr-typed (caddr d) env2 type)
+                           (raise-constraint!
+                            "discriminated record needs discriminant values")))
+                   "discriminant constraint")))
             (define-object! name (make-cell type #f value) env2)
             (loop (cdr ds)
                   (if (and positional (not named))
@@ -9848,11 +9851,18 @@
                            (cons (list location (location-type location)
                                        formal-cell name)
                                  copy-outs)))
-                   (let ((formal-location
-                          (make-location
-                           type #t
-                           (lambda () (location-get location))
-                           (lambda (v) (location-set! location v)))))
+                   (let* ((actual-type (location-type location))
+                          ;; A distinct descriptor preserves the actual
+                          ;; constraints without applying its subtype
+                          ;; predicates inside the subprogram body.
+                          (view-type (append actual-type '()))
+                          (formal-location
+                           (make-location
+                            view-type #t
+                            (lambda () (location-get location))
+                            (lambda (v) (location-set! location v))
+                            (location-identity location)
+                            (location-accessibility location))))
                      (when (not (formal-composite-actual-compatible?
                                  type (location-get location)))
                        (raise-constraint!
@@ -9861,7 +9871,7 @@
                      ;; Out/in-out composite actuals alias storage but are
                      ;; checked against the actual subtype on return.
                      (loop (+ index 1)
-                           (cons (list location (location-type location)
+                           (cons (list location actual-type
                                        formal-location name)
                                  copy-outs))))))
             (else
