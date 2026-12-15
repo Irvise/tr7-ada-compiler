@@ -5566,13 +5566,10 @@
           (let ((low (cadr index)) (high (caddr index)))
             (cond
               ((< high low)
-               (if (or (< low base) (> low (+ last 1))
-                       (< high (- base 1)) (> high last))
-                   (raise-constraint! "string slice out of range")
-                   (let ((result ""))
-                     (register-string-lower-bound! result low)
-                     (register-string-upper-bound! result high)
-                     result)))
+               (let ((result ""))
+                 (register-string-lower-bound! result low)
+                 (register-string-upper-bound! result high)
+                 result))
               ((or (< low base) (> high last))
                (raise-constraint! "string slice out of range"))
               (else
@@ -8099,7 +8096,8 @@
                  slice-low slice-high
                  (array-element-type type)
                  (array-base-name type))))
-          (if (or (< slice-low low) (> slice-high high))
+          (if (and (not (= count 0))
+                   (or (< slice-low low) (> slice-high high)))
               (raise-constraint! "array slice out of range"))
           (make-location
            slice-type mutable
@@ -8135,18 +8133,18 @@
         (let* ((slice-low (cadr index))
                (slice-high (caddr index))
                (count (max 0 (+ (- slice-high slice-low) 1))))
-          (if (cond
-                ((< slice-high slice-low)
-                 (or (< slice-low lb) (> slice-low (+ last 1))
-                     (< slice-high (- lb 1)) (> slice-high last)))
-                (else (or (< slice-low lb) (> slice-high last))))
+          (if (and (not (= count 0))
+                   (or (< slice-low lb) (> slice-high last)))
               (raise-constraint! "string slice out of range"))
           (make-location
            (make-string-type 'string slice-low (+ slice-low count -1))
            mutable
            (lambda ()
-             (let ((result (substring base (- slice-low lb)
-                                      (+ (- slice-low lb) count))))
+             (let ((result
+                    (if (= count 0)
+                        ""
+                        (substring base (- slice-low lb)
+                                   (+ (- slice-low lb) count)))))
                (register-string-lower-bound! result slice-low)
                result))
            (lambda (value)
@@ -10074,13 +10072,51 @@
        (cond
          ((eq? (car unit) 'package-spec)
           (register-generic-package-template! (cadr unit) formals unit))
+         ((eq? (car unit) 'generic-rename)
+          (let* ((name (caddr unit))
+                 (target-name (cadddr unit))
+                 (target (or (lookup-proc target-name env)
+                             (let ((suffix (symbol-last-suffix target-name)))
+                               (and suffix (lookup-proc suffix env)))
+                             (ada-internal-error
+                              (string-append
+                               "generic renamed subprogram not found: "
+                               (symbol->string target-name)))))
+                 (target-formals
+                  (let ((entry (or (assq target-name
+                                         *generic-subprogram-formals*)
+                                   (let ((suffix (symbol-last-suffix
+                                                  target-name)))
+                                     (and suffix
+                                          (assq suffix
+                                                *generic-subprogram-formals*))))))
+                    (and entry (cdr entry)))))
+            (define-proc! name target env)
+            (set! *generic-subprogram-formals*
+                  (cons (cons name target-formals)
+                        *generic-subprogram-formals*))))
          (else
           (exec-declaration unit env)
           (if (memq (car unit)
                     '(subprogram subprogram-forward subprogram-rename))
-              (set! *generic-subprogram-formals*
-                    (cons (cons (cadr unit) formals)
-                          *generic-subprogram-formals*)))))))
+              (let* ((registered-formals
+                      (if (and (null? formals)
+                               (eq? (car unit) 'subprogram-rename)
+                               (>= (length unit) 6))
+                          (let* ((target-name (list-ref unit 5))
+                                 (entry (or (assq target-name
+                                                  *generic-subprogram-formals*)
+                                            (let ((suffix
+                                                   (symbol-last-suffix
+                                                    target-name)))
+                                              (and suffix
+                                                   (assq suffix
+                                                         *generic-subprogram-formals*))))))
+                            (if entry (cdr entry) formals))
+                          formals)))
+                (set! *generic-subprogram-formals*
+                      (cons (cons (cadr unit) registered-formals)
+                            *generic-subprogram-formals*))))))))
     ((package-instantiation)
      (let* ((name (cadr decl))
             (target (caddr decl))
@@ -10179,7 +10215,9 @@
           (case (car formal)
             ((type)
              (define-in-frame! formal-frame 1 (cadr formal)
-                               (resolve-type-spec actual-spec env)))
+                               (resolve-type-spec
+                                (generic-type-actual-spec actual-spec)
+                                env)))
             ((subprogram)
              (let* ((expr (generic-actual-expression actual-spec))
                     (proc (resolve-generic-actual-subprogram expr env))

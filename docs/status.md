@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-226 passed, 0 failed, 0 skipped
+228 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -114,6 +114,8 @@ Covered by the differential suite:
 | `quantified_expressions` | `for all`/`for some` quantified expressions over ranges and arrays, ordering, short-circuit evaluation, empty domains, and exception propagation |
 | `for_of_reverse` | reverse array component iteration and writable array component iterator variables |
 | `fortran_array_iteration` | canonical column-major array component iteration for `Convention => Fortran` arrays |
+| `null_string_slices` | null string slices and aggregates with bounds outside the target index range |
+| `generic_toplevel_spec` | generic formal subprogram defaults (`is <>`) and generic package declaration/body parsing in local scopes |
 | `return_exception` | return subtype conversion errors caught by local exception handlers |
 | `select_goto_flow` | select accept/delay alternative trailing statements, `goto` out of select, entry `'Count`, and nested block task activation/completion |
 | `variant_others_null` | discriminated record variant `when others => null` alternatives |

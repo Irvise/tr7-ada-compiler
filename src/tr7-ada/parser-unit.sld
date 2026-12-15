@@ -155,14 +155,19 @@
     (if is-function
         (expect-keyword! 'function)
         (expect-keyword! 'procedure))
-    (let* ((name (expect-ident!))
+    (let* ((name (expect-defining-name!))
            (params (if (peek-value? "(") (parse-parameter-list) '()))
            (ret (if is-function
                     (begin (expect-keyword! 'return)
                            (parse-type-spec))
-                    #f)))
+                    #f))
+           (default (if (accept-keyword! 'is)
+                        (if (accept-op! "<>")
+                            'box
+                            (parse-selected-name))
+                        #f)))
       (expect-value! ";")
-      (list 'generic-subprogram-decl name is-function params ret))))
+      (list 'generic-subprogram-decl name is-function params ret default))))
 
 (define (parse-generic-formal-package)
   (expect-keyword! 'with)
@@ -891,6 +896,25 @@
             (loop-formals (cons (parse-generic-formal-subprogram) formals)))
            ((peek-ident?)
             (loop-formals (cons (parse-generic-object-declaration) formals)))
+           ((or (peek-keyword? 'procedure) (peek-keyword? 'function))
+            (let ((save (parser-position))
+                  (is-function (peek-keyword? 'function)))
+              (advance-token!)
+              (let ((name (expect-defining-name!)))
+                (if (accept-keyword! 'renames)
+                    (let ((target (parse-selected-name)))
+                      (expect-value! ";")
+                      (loop (cons (list 'generic-declaration
+                                        (reverse formals)
+                                        (list 'generic-rename
+                                              is-function name target))
+                                  acc)))
+                    (begin
+                      (set-parser-position! save)
+                      (let ((unit (parse-subprogram)))
+                        (loop (cons (list 'generic-declaration
+                                          (reverse formals) unit)
+                                    acc))))))))
            (else
              (let ((unit
                     (cond
@@ -1319,9 +1343,14 @@
                         contexts)
                   (parse-error
                    "generic compilation unit must be a package spec"))))
+           ((or (peek-keyword? 'procedure) (peek-keyword? 'function))
+            (let ((unit (parse-subprogram)))
+              (list 'subprogram-unit contexts
+                    (list 'generic-declaration
+                          (reverse formals) unit))))
            (else
             (parse-error
-             "generic formal part must be followed by a package spec")))))
+             "generic formal part must be followed by a subprogram or package spec")))))
       ((or (peek-keyword? 'procedure) (peek-keyword? 'function))
        (let ((unit (parse-subprogram)))
          (case (car unit)

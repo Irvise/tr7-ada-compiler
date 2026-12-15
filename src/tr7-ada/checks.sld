@@ -1307,6 +1307,7 @@
       (collect-record-component-names (cdr tree) acc)))))
 
 (define *task-entry-map* '())
+(define *generic-body-formals* '())
 
 (define (task-decl-entry-names decl)
   (let ((entries (and (>= (length decl) 3) (caddr decl))))
@@ -1674,6 +1675,24 @@
          (cons '() '())))
     (else (cons '() '()))))
 
+(define (collect-generic-subprogram-formals units)
+  (let loop ((us units) (acc '()))
+    (if (null? us)
+        acc
+        (let* ((unit (car us))
+               (decl (and (>= (length unit) 3) (caddr unit)))
+               (inner (and (pair? decl)
+                           (eq? (car decl) 'generic-declaration)
+                           (>= (length decl) 3)
+                           (caddr decl))))
+          (if (and (pair? inner)
+                   (memq (car inner)
+                         '(subprogram subprogram-forward subprogram-rename))
+                   (symbol? (cadr inner)))
+              (loop (cdr us)
+                    (cons (cons (cadr inner) (cadr decl)) acc))
+              (loop (cdr us) acc))))))
+
 (define (collect-unit-metadata units)
   (for-each
    (lambda (unit)
@@ -1696,7 +1715,16 @@
       ((program subprogram-unit)
        (let* ((decl (caddr unit))
               (scope (scope-add-values
-                      scope (decl-direct-value-names decl))))
+                      scope (decl-direct-value-names decl)))
+              (generic-entry
+               (and (pair? decl)
+                    (symbol? (cadr decl))
+                    (assq (cadr decl) *generic-body-formals*)))
+              (scope (if generic-entry
+                         (scope-add-exports
+                          scope
+                          (collect-decl-list-names (cdr generic-entry)))
+                         scope)))
          (walk-scope-decl decl scope)))
       ((package-spec)
        (let* ((decls (caddr unit))
@@ -1796,6 +1824,8 @@
                     (collect-package-derived-parents (car ts) acc)))))
   (set! *unit-contexts* '())
   (set! *unit-decl-exports* '())
+  (set! *generic-body-formals*
+        (collect-generic-subprogram-formals units))
   (collect-unit-metadata units)
   (set! *protected-exports*
         (let loop ((ts units) (acc '()))

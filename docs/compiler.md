@@ -236,8 +236,11 @@ documented below and in `docs/known-issues.md`.
   indexing or slicing null access values and parameterless functions returning
   null access values. Assignment through access-parameter components is
   permitted in static checks.
-- Generic object formals may carry default expressions, including array and
-  string aggregates. Array aggregates over unconstrained array types with
+- Generic subprogram specs and bodies may appear at library level, generic
+  formal subprograms accept `is <>` defaults, generic function renaming
+  declarations are supported, and named type actuals are resolved in generic
+  package instantiations. Generic object formals may carry default
+  expressions, including array and string aggregates. Array aggregates over unconstrained array types with
   constrained index subtypes use the index subtype's lower bound, and string
   literals are accepted as rows of multidimensional character arrays,
   including unconstrained function result types. Unary `not` is parsed at
@@ -455,7 +458,9 @@ documented below and in `docs/known-issues.md`.
   and aggregates. Aggregates are accepted as subprogram actual parameters,
   object initialisers and function results.
 - Ranges `L .. R` in loops, slices, and case choices, plus `A'Range`
-  index definitions/constraints for anonymous and named array types.
+  index definitions/constraints for anonymous and named array types. Null
+  string/array slices with bounds outside the target index range are accepted
+  as zero-length slices when assigned or read.
   Array component iterators `for E of [reverse] A loop` bind a writable view
   of each component; `Convention => Fortran` on array types selects
   column-major canonical component traversal.

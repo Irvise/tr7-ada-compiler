@@ -56,10 +56,15 @@ authoritative feature matrix is `docs/compiler.md`.
   ACATS tests accept this implementation limit.
 - Generic support includes formal scalar/enumeration types, formal objects,
   generic package formal subprograms with basic runtime profile conformance
-  checks, basic formal packages with simple actual-instance checks, and
-  generic subprogram/package instantiation; full formal-package instantiation
-  contracts, formal subprogram defaults and complete generic contract
-  checking are not implemented.
+  checks, basic formal packages with simple actual-instance checks, generic
+  subprogram/package instantiation, top-level generic subprogram specs, and
+  formal subprogram defaults bounded by `is <>`; full formal-package
+  instantiation contracts, full formal subprogram default resolution and
+  complete generic contract checking are not implemented.
+- Elaboration order is approximated by elaborating all package specs before
+  package bodies; `pragma Elaborate`/`Elaborate_All` ordering effects are not
+  fully modeled, so some spec-level initializations that call another
+  package's body subprogram remain unsupported.
 - Basic access types, allocators, discriminated records, tagged records,
   type extensions, class-wide parameter matching and basic package-level
   controlled initialization/adjust/finalization, allocation and per-scope
@@ -109,7 +114,7 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## ACATS
 
-Nine hundred eighty-seven tests pass today (see `tests/acats/passing.txt`). Many tests still
+Nine hundred eighty-nine tests pass today (see `tests/acats/passing.txt`). Many tests still
 fail at unsupported declarations such as advanced generic contracts,
 asynchronous tasking and remaining library packages. The harness is
 honest about this: `make acats` runs only the currently passing list.
