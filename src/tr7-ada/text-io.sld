@@ -129,7 +129,27 @@
     (if entry
         (set-cdr! entry lines)
         (set! *text-files* (cons (cons name lines) *text-files*)))))
+(define (text-io-raise-mode-error! message)
+  (raise (list 'ada-exception
+               (predefined-exception 'mode_error)
+               message)))
+
+(define (text-file-require-input-mode! file where)
+  (when (and (text-file? file)
+             (eq? (text-file-kind file) 'file)
+             (not (= (text-file-mode file) 0)))
+    (text-io-raise-mode-error!
+     (string-append where " requires a file of mode In_File"))))
+
+(define (text-file-require-output-mode! file where)
+  (when (and (text-file? file)
+             (eq? (text-file-kind file) 'file)
+             (= (text-file-mode file) 0))
+    (text-io-raise-mode-error!
+     (string-append where " requires a file of mode Out_File or Append_File"))))
+
 (define (text-file-put! file text)
+  (text-file-require-output-mode! file "Put")
   (case (text-file-kind file)
     ((standard-output) (display text) #f)
     ((standard-error) (display text (current-error-port)) #f)
@@ -147,6 +167,7 @@
            (text-file-set-col! file (+ (text-file-col file) 1))
            (loop (+ i 1))))))))
 (define (text-file-new-line! file)
+  (text-file-require-output-mode! file "New_Line")
   (case (text-file-kind file)
     ((standard-output) (newline) #f)
     ((standard-error) (newline (current-error-port)) #f)
@@ -273,6 +294,7 @@
              (+ offset (string-length (car ls)) 1))))))
 
 (define (text-file-input-char file)
+  (text-file-require-input-mode! file "Get")
   (cond
     ((eq? (text-file-kind file) 'standard-input)
      (let loop ()
@@ -660,6 +682,7 @@
               (lambda (args)
                 (let ((file (if (pair? args) (car args)
                                 *current-input-file*)))
+                  (text-file-require-input-mode! file "End_Of_File")
                   (if (and (text-file? file)
                            (eq? (text-file-kind file) 'file))
                       (let ((lines (or (text-file-lines

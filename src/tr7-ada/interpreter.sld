@@ -616,13 +616,24 @@
     (define-object! 'true (make-cell (lookup-type 'boolean env) #f #t) env)
     (for-each
      (lambda (name)
-       (let ((object (make-exception-object name)))
+       (let ((object (make-exception-object name))
+             (text-frame (find-package-frame 'ada.text_io)))
          (set! *predefined-exceptions*
                (cons (cons name object) *predefined-exceptions*))
-         (define-object! name (make-cell #f #f object) env)))
+         (define-object! name (make-cell #f #f object) env)
+         (when (and text-frame
+                    (memq name '(status_error mode_error name_error use_error
+                                 device_error end_error data_error
+                                 layout_error)))
+           (define-object! name (make-cell #f #f object)
+                           (list text-frame)))))
      '(constraint_error program_error storage_error tasking_error
        status_error mode_error name_error use_error device_error end_error
        data_error layout_error))
+    (let ((text-frame (find-package-frame 'ada.text_io)))
+      (when text-frame
+        (mirror-package! 'ada.text_io text-frame env)
+        (mirror-package! 'text_io text-frame env)))
     (set! *layout-error* (predefined-exception 'layout_error))
     (set! *data-error* (predefined-exception 'data_error))
     (define-object! 'ada.text_io.layout_error
@@ -799,6 +810,12 @@
                                     (if explicit-file 2 1)))
          (target (eval-expr target-expr env))
          (last-location (eval-lvalue last-expr env))
+         (_ (when (and (text-file? file)
+                       (eq? (text-file-kind file) 'file)
+                       (not (= (text-file-mode file) 0)))
+              (raise (list 'ada-exception
+                           (predefined-exception 'mode_error)
+                           "Get_Line requires a file of mode In_File"))))
          (lines (or (text-file-lines (text-file-name file)) '()))
          (position (text-file-position file))
          (line (if (< position (length lines))

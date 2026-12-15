@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-157 passed, 0 failed, 0 skipped
+158 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -47,6 +47,7 @@ Covered by the differential suite:
 | `enum_pred_bounds` | Constraint_Error for Succ/Pred beyond enumeration base bounds |
 | `enum_overload_default` | expected-type disambiguation of overloaded enumeration literals in defaults |
 | `enum_shadow` | local object shadowing an enumeration literal in a typed context |
+| `file_mode_errors` | Text_IO Mode_Error enforcement for append-file reads and in-file writes |
 | `variant_others_null` | discriminated record variant `when others => null` alternatives |
 | `forward_completion` | subprogram forward declaration completed by a body in the same declarative part |
 | `goto_labels` | Ada 83 labels (`<<label>>` and identifier labels), forward/backward `goto`, loops, and block exit |

@@ -313,8 +313,10 @@ documented below and in `docs/known-issues.md`.
   `End_Of_File`, `End_Of_Page`, `Reset`, `Page`, `Line`, `Col`, `Set_Line`,
   `Set_Col`, `New_Page`, `Skip_Page`, `Line_Length`, `Page_Length`,
   `Set_Line_Length`, `Set_Page_Length`, `Set_Output`, `Set_Error`,
-  `Set_Input`, and standard input/output/error stream files with file
-  modes including `Append_File`.
+  `Set_Input`, standard input/output/error stream files with file modes
+  including `Append_File`, catchable `Mode_Error` enforcement for reading
+  non-In_File files or writing In_File files, and Text_IO exception names
+  visible through qualified package names.
 - `Ada.Integer_Text_IO` and `Ada.Float_Text_IO` `Put`/`Get`, plus generic
   `Integer_IO`, `Float_IO`, `Fixed_IO`, `Decimal_IO`, and `Enumeration_IO`
   instantiation. Formatted Put supports width/base, Fore/Aft/Exp, and output
