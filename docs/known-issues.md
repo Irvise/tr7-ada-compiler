@@ -30,8 +30,9 @@ authoritative feature matrix is `docs/compiler.md`.
   floating types uses TR7 double precision, and nonstatic universal-real
   expressions remain exact rather than being explicitly rounded to
   `System.Max_Digits`.
-- `Character` values above 127 are emitted as TR7 UTF-8 characters, while
-  GNAT emits Latin-1 bytes for `Character'Image`. ASCII behaviour matches.
+- `Character` covers all 256 positions with Ada's non-graphic names and
+  `'Value` round-tripping; graphic values above 127 are still emitted as TR7
+  UTF-8 characters while GNAT emits Latin-1 bytes for `Character'Image`.
 - `'Address`, `'Size`, `'Alignment`, `'Position`, `'First_Bit` and
   `'Last_Bit` are approximations, not a real target layout. Default floating
   type bounds and `Duration`'s range use bounded surrogate values rather than
@@ -140,7 +141,7 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## ACATS
 
-One thousand twenty-one tests pass today (see `tests/acats/passing.txt`). Many tests still
+One thousand twenty-two tests pass today (see `tests/acats/passing.txt`). Many tests still
 fail at unsupported declarations such as advanced generic contracts,
 asynchronous tasking and remaining library packages. The harness is
 honest about this: `make acats` runs only the currently passing list.

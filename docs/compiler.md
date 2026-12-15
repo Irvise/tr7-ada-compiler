@@ -540,6 +540,9 @@ documented below and in `docs/known-issues.md`.
     and raise catchable `Constraint_Error` when the operand is outside the
     target range. Case statements/expressions with no matching alternative
     and no `others` choice raise catchable `Constraint_Error`.
+- `Character` and `Wide_Character` `'Image`, `'Wide_Image`, `'Value` and
+  `'Wide_Value` support Ada control-character names, `RESERVED_n`/`DEL`
+  names, quoted graphic characters and `Hex_XXXXXXXX` wide-character forms.
 - Predefined exceptions: `Constraint_Error`, `Program_Error`,
   `Storage_Error`, `Tasking_Error`, `Status_Error`, `Mode_Error`,
   `Name_Error`, `Use_Error`, `Device_Error`, `End_Error`, `Data_Error`,

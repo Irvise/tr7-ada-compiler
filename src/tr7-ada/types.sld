@@ -25,6 +25,8 @@
     ada-float-image
     *character-names*
     ada-character-image
+    ada-wide-character-image
+    ada-character-value
     ada-image
     display-value
     ada-integer-base-image
@@ -580,14 +582,85 @@
      "DLE" "DC1" "DC2" "DC3" "DC4" "NAK" "SYN" "ETB"
      "CAN" "EM" "SUB" "ESC" "FS" "GS" "RS" "US"))
 
+(define *character-names-128*
+  '#("RESERVED_128" "RESERVED_129" "BPH" "NBH" "RESERVED_132" "NEL"
+     "SSA" "ESA" "HTS" "HTJ" "VTS" "PLD" "PLU" "RI" "SS2" "SS3"
+     "DCS" "PU1" "PU2" "STS" "CCH" "MW" "SPA" "EPA" "SOS"
+     "RESERVED_153" "SCI" "CSI" "ST" "OSC" "PM" "APC"))
+
+(define (character-name-for-code code)
+  (cond
+    ((< code 32) (vector-ref *character-names* code))
+    ((= code 127) "DEL")
+    ((and (>= code 128) (<= code 159))
+     (vector-ref *character-names-128* (- code 128)))
+    (else #f)))
+
 (define (ada-character-image c)
-  (let ((code (char->integer c)))
+  (let* ((code (char->integer c))
+         (name (character-name-for-code code)))
+    (if name name (string-append "'" (string c) "'"))))
+
+(define (ada-wide-character-image c)
+  (let* ((code (char->integer c))
+         (name (and (< code 160) (character-name-for-code code))))
+    (if name
+        name
+        (if (< code 127)
+            (string-append "'" (string c) "'")
+            (let* ((digits
+                    (let loop ((n code) (acc '()))
+                      (if (= n 0)
+                          acc
+                          (loop (quotient n 16)
+                                (cons (string-ref "0123456789ABCDEF"
+                                                  (remainder n 16))
+                                      acc)))))
+                   (hex (list->string digits))
+                   (hex (string-append
+                         (make-string (max 0 (- 8 (string-length hex))) #\0)
+                         hex)))
+              (string-append "Hex_" hex))))))
+
+(define (ada-character-value text)
+  (let ((s (let loop ((start 0) (end (string-length text)))
+             (cond ((and (< start end)
+                         (char=? (string-ref text start) #\space))
+                    (loop (+ start 1) end))
+                   ((and (< start end)
+                         (char=? (string-ref text (- end 1)) #\space))
+                    (loop start (- end 1)))
+                   (else (substring text start end))))))
     (cond
-      ((< code 32) (vector-ref *character-names* code))
-      ((= code 127) "DEL")
-      ((and (>= code 128) (<= code 159))
-       (string-append "RESERVED_" (number->string code)))
-      (else (string-append "'" (string c) "'")))))
+      ((and (= (string-length s) 3)
+            (char=? (string-ref s 0) #\')
+            (char=? (string-ref s 2) #\'))
+       (string-ref s 1))
+      ((let loop ((code 0))
+         (cond ((> code 159) #f)
+               ((let ((name (character-name-for-code code)))
+                  (and name (string-ci=? s name)
+                       (integer->char code))))
+               (else (loop (+ code 1))))))
+      ((and (>= (string-length s) 5)
+            (string-ci=? (substring s 0 4) "HEX_"))
+       (let ((digits (substring s 4 (string-length s))))
+         (let loop ((i 0) (value 0))
+           (if (= i (string-length digits))
+               (integer->char value)
+               (let* ((c (char-downcase (string-ref digits i)))
+                      (code (char->integer c))
+                      (d (cond ((<= (char->integer #\0) code
+                                    (char->integer #\9))
+                                (- code (char->integer #\0)))
+                               ((<= (char->integer #\a) code
+                                    (char->integer #\f))
+                                (+ 10 (- code (char->integer #\a))))
+                               (else #f))))
+                 (if d
+                     (loop (+ i 1) (+ (* value 16) d))
+                     (raise-constraint! "invalid character value")))))))
+      (else (raise-constraint! "invalid character value")))))
 
 (define (ada-image value type-name)
   (cond
