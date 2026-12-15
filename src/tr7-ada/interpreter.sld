@@ -2569,6 +2569,13 @@
                (car cs)))
             (else (loop (cdr cs) (cons (car cs) prefix))))))))
 
+(define (pending-call-available? task name index env)
+  (let ((entry (and task (assq task *task-pending-calls*))))
+    (and entry
+         (any (lambda (pending)
+                (pending-call-matches? pending name index env))
+              (cdr entry)))))
+
 (define (accept-bind-and-run stmt env args caller-env)
   (let* ((raw-params (list-ref stmt 3))
          (params
@@ -2791,26 +2798,54 @@
              (else (loop (cdr entries) (cons (car entries) keep)))))))
     (set! *controlled-objects* remaining)))
 
+(define (find-select-alt alts tag)
+  (let loop ((as alts))
+    (cond ((null? as) #f)
+          ((and (pair? (car as))
+                (eq? (car (car as)) tag))
+           (car as))
+          (else (loop (cdr as))))))
+
 (define (execute-select-stmt stmt env)
-  (let loop ((alts (cadr stmt)))
-    (cond
-      ((null? alts) 'normal)
-      ((eq? (caar alts) 'terminate-alt)
-       (if (and *current-task* (not (car *current-task-entry*)))
-           (begin
-             (yield-current-task! #t)
-             (execute-select-stmt stmt env))
-           'normal))
-      ((eq? (caar alts) 'delay-alt)
-       (loop (cdr alts)))
-      ((eq? (caar alts) 'else-alt)
-       (execute-statements (cadr (car alts)) env))
-      ((and (eq? (caar alts) 'accept-stmt)
-            (task-accept-matches? (car alts) env
-                                  (car *current-task-entry*)
-                                  (cadr *current-task-entry*)))
-       (execute-accept-stmt (car alts) env))
-      (else (loop (cdr alts))))))
+  (let* ((alts (cadr stmt))
+         (call-name (and *current-task-entry*
+                         (car *current-task-entry*)))
+         (call-index (and *current-task-entry*
+                          (cadr *current-task-entry*))))
+    (let ((ready
+           (let loop ((as alts))
+             (cond
+               ((null? as) #f)
+               ((and (pair? (car as))
+                     (eq? (car (car as)) 'accept-stmt))
+                (let ((alt (car as)))
+                  (if (or (and call-name
+                               (task-accept-matches? alt env
+                                                     call-name call-index))
+                          (and (not call-name)
+                               *current-task*
+                               (pending-call-available?
+                                *current-task*
+                                (list-ref alt 1)
+                                (list-ref alt 2) env)))
+                      alt
+                      (loop (cdr as)))))
+               (else (loop (cdr as)))))))
+      (if ready
+          (execute-accept-stmt ready env)
+          (let ((else-alt (find-select-alt alts 'else-alt))
+                (terminate? (and (find-select-alt alts 'terminate-alt) #t)))
+            (cond
+              (else-alt
+               (execute-statements (cadr else-alt) env))
+              ((or terminate? call-name (null? alts))
+               (if *current-task*
+                   (begin
+                     (set-task-wait! *current-task* '(select))
+                     (yield-current-task! #t)
+                     (execute-select-stmt stmt env))
+                   'normal))
+              (else 'normal)))))))
 
 (define (task-entry-call-info base-expr args env)
   (guard (e (#t #f))

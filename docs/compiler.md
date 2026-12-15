@@ -199,10 +199,11 @@ documented below and in `docs/known-issues.md`.
   clobbering task-local objects, entry-family index Constraint_Error checks,
   catchable Tasking_Error on calls to terminated tasks, nested task entry
   calls from within accept bodies with saved/restored task context, pending
-  entry-call queueing when a target is blocked at a different accept with
-  later caller resumption, and draining runnable task continuations at
-  program/master completion before controlled finalization. Entry calls are
-  still simulated cooperatively rather than on true parallel threads.
+  multi-caller entry-call queueing when targets are blocked at different
+  accepts or selective waits with later caller resumption, and draining
+  runnable task continuations at program/master completion before controlled
+  finalization. Entry calls are still simulated cooperatively rather than on
+  true parallel threads.
 - Derived subprograms are inherited with substituted profiles, including
   their original default expressions.
 - Subprogram parameters with `in`, `out`, `in out`, and defaults; calls may
