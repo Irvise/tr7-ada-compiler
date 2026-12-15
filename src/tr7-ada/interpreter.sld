@@ -8052,9 +8052,11 @@
            (if (null? values)
                (ada-internal-error "an index is required for assignment"))
            (let* ((base-location (location-of-object base-expr env))
-                  (mutable (if base-location
-                               (location-mutable? base-location)
-                               #t))
+                  (mutable (if (access-value? raw-base)
+                               #t
+                               (if base-location
+                                   (location-mutable? base-location)
+                                   #t)))
                   (index (car values)))
              (cond
                ((array-value? base) (array-lvalue base values mutable))

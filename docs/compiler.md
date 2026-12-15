@@ -361,7 +361,9 @@ documented below and in `docs/known-issues.md`.
   defaults. OUT and IN OUT composite parameters check constrained array bounds
   and record discriminant/component constraints before the call; array type
   and access type conversion views are assignable lvalues with exact
-  designated bounds/discriminant checks before and after calls. Positional extension aggregate associations fill extension components
+  designated bounds/discriminant checks before and after calls. Components
+  accessed through `.all`, indexing, or record selection on an `IN` access
+  parameter remain assignable. Positional extension aggregate associations fill extension components
   after inherited ancestor components. Selected allocator, access-type and
   numeric package conformance tests are verified against GNAT.
 - Derived primitive subprograms are inherited for scalar, enumeration,

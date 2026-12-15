@@ -47,6 +47,7 @@
 
 (define *known-object-names* '())
 (define *access-in-parameters* '())
+(define *access-type-names* '())
 
 (define (parameter-list-names params)
   (let loop ((ps params) (acc '()))
@@ -228,6 +229,31 @@
     (else
      (collect-type-names (car tree)
                          (collect-type-names (cdr tree) acc)))))
+
+(define (collect-access-type-names tree acc)
+  (cond
+    ((not (pair? tree)) acc)
+    ((symbol? (car tree))
+     (let* ((tag (car tree))
+            (acc
+             (if (and (eq? tag 'type-decl)
+                      (>= (length tree) 3)
+                      (pair? (caddr tree))
+                      (eq? (car (caddr tree)) 'access-def))
+                 (cons (cadr tree) acc)
+                 acc)))
+       (collect-access-type-names (cdr tree) acc)))
+    (else
+     (collect-access-type-names
+      (car tree)
+      (collect-access-type-names (cdr tree) acc)))))
+
+(define (collect-unit-access-type-names units)
+  (let loop ((ts units) (acc '()))
+    (if (null? ts)
+        acc
+        (loop (cdr ts)
+              (collect-access-type-names (car ts) acc)))))
 
 (define (collect-unit-type-names units)
   (let loop ((ts units) (acc '()))
@@ -1723,6 +1749,7 @@
   (set! *known-object-names* (collect-unit-object-names units))
   (set! *known-package-names* (collect-unit-package-names units))
   (set! *known-type-names* (collect-unit-type-names units))
+  (set! *access-type-names* (collect-unit-access-type-names units))
   (set! *known-value-names*
         (append (collect-unit-value-names units)
                 *predefined-value-names*
@@ -1877,7 +1904,11 @@
                 (symbol? (caar ps))
                 (eq? (cadr (car ps)) 'in)
                 (let ((spec (caddr (car ps))))
-                  (and (pair? spec) (eq? (car spec) 'access-spec))))
+                  (or (and (pair? spec) (eq? (car spec) 'access-spec))
+                      (and (pair? spec)
+                           (eq? (car spec) 'type-ref)
+                           (symbol? (cadr spec))
+                           (memq (cadr spec) *access-type-names*)))))
            (loop (cdr ps) (cons (caar ps) acc)))
           (else (loop (cdr ps) acc)))))
 
