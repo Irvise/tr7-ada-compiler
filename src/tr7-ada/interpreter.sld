@@ -1771,17 +1771,6 @@
              fields))))
     (else (ada-internal-error (string-append "cannot default this type: " (display-to-string type))))))
 
-(define (repeat-vector v n)
-  (let ((size (vector-length v))
-        (result (make-vector (* (vector-length v) n))))
-    (let loop ((i 0))
-      (when (< i n)
-        (let copy ((j 0))
-          (when (< j size)
-            (vector-set! result (+ (* i size) j) (vector-ref v j))
-            (copy (+ j 1))))
-        (loop (+ i 1))))
-    result))
 
 (define (default-component-value type env)
   (let ((value (if *component-default-override*
@@ -5270,12 +5259,6 @@
                (loop (cdr ps) best best-distance))))
         (else (loop (cdr ps) best best-distance))))))
 
-(define (call-controlled-operation! name type object-name env)
-  (let ((proc (find-primitive-operation name type env)))
-    (when proc
-      (call-closure proc
-                    (list (list 'pos (list 'name object-name)))
-                    env))))
 
 (define (adjustable-controlled-type? type)
   (and (record-type? type)
@@ -7722,13 +7705,6 @@
     ((others) (cadr assoc))
     (else #f)))
 
-(define (aggregate-index-range assoc)
-  (if (eq? (car assoc) 'named)
-      (let ((index (cadr assoc)))
-        (if (and (pair? index) (eq? (car index) 'range))
-            (list (cadr index) (caddr index))
-            #f))
-      #f))
 
 (define (infer-aggregate-dims assocs env . rank-arg)
   (let* ((rank (and (pair? rank-arg) (car rank-arg)))
@@ -8692,8 +8668,6 @@
   (if (and (exact-integer-value? a) (exact-integer-value? b))
       (if (= b 0) (raise-constraint! "rem by zero") (remainder a b))
       (ada-internal-error "rem requires integers")))
-(define (array-elements-vector value)
-  (array-value-elems value))
 
 (define (concat-arrays a b . preferred-low-arg)
   (let* ((preferred-low (and (pair? preferred-low-arg)
@@ -9382,8 +9356,6 @@
 ;;; Subprograms and calls
 ;; ---------------------------------------------------------------------------
 
-(define (type-name-matches? type name)
-  (and (pair? type) (eq? (type-name type) name)))
 
 (define (bounded-length-actual actuals env)
   (let* ((actual
@@ -9691,16 +9663,6 @@
              (procedure-body proc)
              (procedure-env proc))))))
 
-(define (local-procedure-same-profile? name proc env)
-  (let ((entry (assq name (frame-slot (car env) 2))))
-    (and entry
-         (let ((value (cdr entry)))
-           (let loop ((ps (if (overload-set? value)
-                              (overload-set-procs value)
-                              (list value))))
-             (cond ((null? ps) #f)
-                   ((procedure-same-profile? (car ps) proc) #t)
-                   (else (loop (cdr ps)))))))))
 
 (define (local-procedure-same-profile name proc env)
   (let ((entry (assq name (frame-slot (car env) 2))))
@@ -12324,35 +12286,6 @@
   (for-each (lambda (entry) (activate-tasks-in-frame! (cdr entry)))
             *package-frames*))
 
-(define (order-package-specs specs)
-  (let ((table (map (lambda (spec) (cons (cadr spec) spec)) specs)))
-    (let loop ((remaining specs) (visited '()) (result '()))
-      (if (null? remaining)
-          (reverse result)
-          (let dfs ((spec (car remaining))
-                    (visited visited)
-                    (result result))
-            (if (memq (cadr spec) visited)
-                (loop (cdr remaining) visited result)
-                (let* ((contexts (cadddr spec))
-                       (deps (let dep-loop ((cs contexts))
-                               (cond ((null? cs) '())
-                                     ((eq? (car (car cs)) 'with-clause)
-                                      (cons (cadr (car cs))
-                                            (dep-loop (cdr cs))))
-                                     (else (dep-loop (cdr cs))))))
-                       (visited (cons (cadr spec) visited)))
-                  (let dep-run ((ds deps) (visited visited) (result result))
-                    (if (null? ds)
-                        (loop (cdr remaining) visited (cons spec result))
-                        (let ((dep (assq (car ds) table)))
-                          (if dep
-                              (let dfs2 ((s (cdr dep)) (v visited) (r result))
-                                (if (memq (cadr s) v)
-                                    (dep-run (cdr ds) v r)
-                                    (let ((cv (cons (cadr s) v)))
-                                      (dep-run (cdr ds) cv (cons s r)))))
-                              (dep-run (cdr ds) visited result))))))))))))
 
 (define (package-unit-contexts unit)
   (if (eq? (car unit) 'package-body)
@@ -12468,6 +12401,11 @@
   (set! *task-waits* '())
   (set! *task-pending-calls* '())
   (set! *expected-indexed-element-type* #f)
+  (set! *expected-apply-type* #f)
+  (set! *assertion-policy* 'ignore)
+  (set! *assert-check-policy* 'ignore)
+  (set! *suppress-predicate-checks* #f)
+  (set! *share-next-aggregate-cache* #f)
   (set! *assignment-rhs-expr* #f)
   (set! *assignment-target-location* #f)
   (set! *controlled-objects* '())

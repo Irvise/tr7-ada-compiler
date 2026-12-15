@@ -58,3 +58,24 @@ object, so every scope that imported the forward declaration sees the body.
 - Early bootstrap; tasking, generics, access types and exceptions were added later.
 - Source positions are attached to tokens but not yet carried on every AST
   node, so many interpreter errors lack a line/column.
+
+## 2026-12-15 -- architecture review and module extraction plan
+
+A read-only review found that `interpreter.sld` is 12.5k of ~26.9k Scheme
+lines. Extracted libraries otherwise depend downward cleanly; only
+`ada-run.scm` imports the interpreter facade. The immediate low-risk cleanup
+removed verified dead helpers and centralized missing per-run state resets.
+
+Recommended staged extraction:
+
+1. Move remaining per-run globals and `reset-runtime-state!` into `state.sld`;
+   move numeric helpers into `exact-numbers.sld`/`util.sld` and pure AST
+   helpers into `names.sld` or a package-graph library.
+2. Extract side-effect-free attribute/discrete helpers into a new attributes
+   library, leaving evaluator-dependent code in `interpreter.sld`.
+3. Introduce a small evaluator API/callback layer before extracting cyclic
+   evaluator sections: attributes, operators/equality, tasking/protected,
+   declarations, then statements. Keep `interpreter.sld` as the public facade.
+
+The guiding constraint is to peel acyclic leaves first and avoid a risky
+"big bang" split of mutually recursive evaluator sections.
