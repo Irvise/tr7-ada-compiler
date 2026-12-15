@@ -74,6 +74,9 @@ authoritative feature matrix is `docs/compiler.md`.
   more advanced class-wide view/access edge cases remain partial. Interfaces, multiple
   inheritance and dispatching calls are implemented; some advanced controlled
   semantics and edge-case tagged dispatch remain.
+- Floating `'Succ`/`'Pred` use IEEE-style adjacent representable steps based on
+  the TR7 double exponent; ordinary fixed `'Small`/`'Delta` and conversion
+  rounding retain the documented predefined-target approximations.
 - Static predicate expressions are enforced for membership tests and for-loop
   iteration with subtype predicates and inherited range constraints, and
   `T'Base` removes subtype constraints; full static-predicate legality and
@@ -121,7 +124,7 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## ACATS
 
-Nine hundred ninety-eight tests pass today (see `tests/acats/passing.txt`). Many tests still
+One thousand one tests pass today (see `tests/acats/passing.txt`). Many tests still
 fail at unsupported declarations such as advanced generic contracts,
 asynchronous tasking and remaining library packages. The harness is
 honest about this: `make acats` runs only the currently passing list.

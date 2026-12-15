@@ -49,6 +49,9 @@ documented below and in `docs/known-issues.md`.
   - nested and `others` aggregates, row-major indexing, per-dimension
     attributes (`'First (N)`, `'Last (N)`, `'Length (N)`, `'Range (N)`);
   - anonymous `array (...)` types in object declarations.
+- Floating and fixed-point attributes: `'Machine`, `'Truncation`,
+  `'Succ`/`'Pred`, `'Small`, `'Delta`, and `'Machine_Rounds` (false for
+  ordinary fixed point and true for floating point).
 - Subtype static predicates (`with Static_Predicate => ...`) with inherited
   predicates through range subtypes; predicate-aware membership tests and
   forward/reverse `for` loop iteration; `T'Base` base-type specifications.

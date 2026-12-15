@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-238 passed, 0 failed, 0 skipped
+239 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -126,6 +126,7 @@ Covered by the differential suite:
 | `classwide_view_conversion` | class-wide view conversions with dynamic-tag dispatch and tag coverage checks |
 | `view_conversion_assignment` | assignment through parent/child view conversions preserving extension fields and rejecting invalid tags |
 | `static_predicate_iteration` | static predicate subtype loops, inherited predicates, `'Base` element types, membership checks, and modular predicates |
+| `float_fixed_attributes` | `'Machine`, `'Truncation`, `'Succ`/`'Pred`, `'Small`, and `'Machine_Rounds` for floating and fixed subtypes |
 | `return_exception` | return subtype conversion errors caught by local exception handlers |
 | `select_goto_flow` | select accept/delay alternative trailing statements, `goto` out of select, entry `'Count`, and nested block task activation/completion |
 | `variant_others_null` | discriminated record variant `when others => null` alternatives |
@@ -207,7 +208,7 @@ cases, broader standard file/device semantics and many predefined library
 packages are not implemented. See `docs/compiler.md`.
 
 ACATS is vendored as `third_party/acats`. `make acats` runs the expected-pass
-list in `tests/acats/passing.txt`; the current bootstrap passes 998 official
+list in `tests/acats/passing.txt`; the current bootstrap passes 1001 official
 tests covering derived types, scalar/wide-character handling, string and
 editing packages, host-backed Text_IO, controlled/tagged/tasking/protected
 objects, generics, aggregates, access types, tasking, and predefined numerics.
