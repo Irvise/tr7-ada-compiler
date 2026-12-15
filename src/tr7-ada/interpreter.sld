@@ -8706,7 +8706,20 @@
                (else
                 (ada-internal-error "operator rename arity")))))
           (else
-           (eval-procedure-call target arg-asts caller-env))))
+           (if (pair? (procedure-params proc))
+               (let* ((frame (make-frame))
+                      (copy-outs
+                       (bind-arguments! proc arg-asts caller-env frame))
+                      (call-env (cons frame (procedure-env proc)))
+                      (forward-args
+                       (map (lambda (p)
+                              (list 'pos (list 'name (car p))))
+                            (procedure-params proc)))
+                      (result (eval-procedure-call target forward-args
+                                                   call-env)))
+                 (perform-argument-copy-outs! copy-outs)
+                 result)
+               (eval-procedure-call target arg-asts caller-env)))))
   (let ((frame (make-frame))
         (saved-return-type *return-type*)
         (saved-stack *call-stack*))
@@ -9429,7 +9442,11 @@
             env)
            (let* ((actual-specs (car (cddddr decl)))
                   (generic-formals
-                   (let ((entry (assq target-name *generic-subprogram-formals*)))
+                   (let ((entry (or (assq target-name *generic-subprogram-formals*)
+                                    (let ((suffix (symbol-last-suffix target-name)))
+                                      (and suffix
+                                           (assq suffix
+                                                 *generic-subprogram-formals*))))))
                      (and entry (cdr entry))))
                   (object-specs
                    (utf-filter (lambda (spec)
@@ -9466,7 +9483,22 @@
                        (loop (cdr ps) (cons (car ps) acc)))
                       (else (loop (cdr ps) acc))))))
              (if (null? templates)
-                 (ada-internal-error "no generic template found")
+                 (if generic-formals
+                     (let loop ((ps (overload-set-procs target))
+                                (fallback #f))
+                       (cond ((null? ps)
+                              (if fallback
+                                  (set! target fallback)
+                                  (ada-internal-error
+                                   "no generic template found")))
+                             ((and (procedure-value? (car ps))
+                                   (not (procedure-forward? (car ps))))
+                              (set! target (car ps)))
+                             ((and (not fallback)
+                                   (procedure-value? (car ps)))
+                              (loop (cdr ps) (car ps)))
+                             (else (loop (cdr ps) fallback))))
+                     (ada-internal-error "no generic template found"))
                  (set! target (car templates)))))
        (if generic-formals
            (subprogram-instance-from-formals target generic-formals
