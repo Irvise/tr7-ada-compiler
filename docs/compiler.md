@@ -454,7 +454,10 @@ documented below and in `docs/known-issues.md`.
 - Assignment to variables, array elements, array slices, record components
   and string elements/slices. Multi-dimensional elements use `A (I, J)`.
   The Ada 2022 target name `@` may be used in an assignment's right-hand side
-  to denote the current value of the assignment target.
+  to denote the current value of the assignment target. Ada 2022 record,
+  one-dimensional array and string delta aggregates
+  (`(Value with delta Component => Expr, ... , others => Expr)`) update
+  selected components while preserving the base value and bounds.
 - Logical operators on Boolean arrays (`and`, `or`, `xor`, `not`) and
   lexicographic array comparisons.
 - Character arrays are compatible with string literals in contextual
@@ -659,8 +662,9 @@ documented below and in `docs/known-issues.md`.
 - Exception handlers support named occurrence parameters
   (`when E : others =>`) and `Ada.Exceptions` name/message/information
   queries. Exception propagation across tasking or abort is still partial.
-- Delta aggregates and other newer Ada 2022 expression forms beyond
-  conditional/case expressions, quantified expressions and target names.
+- Multidimensional array delta aggregates and other newer Ada 2022 expression
+  forms beyond conditional/case expressions, quantified expressions, target
+  names and record/one-dimensional delta aggregates.
 - Broader Text_IO child packages (including `Complex_IO`), complex arrays,
   matrices/vectors, and other numerics beyond scalar/complex elementary
   functions and random generators, containers and other remaining

@@ -315,17 +315,23 @@
            first)
           ((peek-keyword? 'with)
            (advance-token!)
-           (if (and (peek-keyword? 'null)
-                    (token-is-keyword? (peek-token-n 1) 'record))
-               (begin
-                 (advance-token!)
-                 (advance-token!)
-                 (expect-value! ")")
-                 (list 'extension-aggregate first '()))
-               (let ((first-assoc (parse-association)))
-                 (list 'extension-aggregate
-                       first
-                       (parse-aggregate-rest (list first-assoc))))))
+           (cond
+             ((accept-keyword! 'delta)
+              (let ((first-assoc (parse-association)))
+                (list 'delta-aggregate
+                      first
+                      (parse-aggregate-rest (list first-assoc)))))
+             ((and (peek-keyword? 'null)
+                   (token-is-keyword? (peek-token-n 1) 'record))
+              (advance-token!)
+              (advance-token!)
+              (expect-value! ")")
+              (list 'extension-aggregate first '()))
+             (else
+              (let ((first-assoc (parse-association)))
+                (list 'extension-aggregate
+                      first
+                      (parse-aggregate-rest (list first-assoc)))))))
           ((peek-op? "|")
            (let loop ((choices (list first)))
              (if (accept-op! "|")

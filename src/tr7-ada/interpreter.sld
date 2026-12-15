@@ -3218,6 +3218,188 @@
        assocs)
       (make-record-value type cells)))))
 
+(define (delta-index-position value)
+  (if (exact-integer-value? value)
+      value
+      (discrete-position value)))
+
+(define (delta-value-offsets raw low env)
+  (define (add-bounds bounds acc)
+    (let ((lo (car bounds))
+          (hi (cadr bounds)))
+      (let loop ((p (delta-index-position lo)) (acc acc))
+        (if (> p (delta-index-position hi))
+            acc
+            (loop (+ p 1) (cons (- p (delta-index-position low)) acc))))))
+  (cond
+    ((and (pair? raw) (eq? (car raw) 'range))
+     (add-bounds (list (cadr raw) (caddr raw)) '()))
+    ((and (pair? raw) (eq? (car raw) 'choices))
+     (let loop ((cs (cadr raw)) (acc '()))
+       (if (null? cs)
+           acc
+           (loop (cdr cs) (add-bounds (choice-bounds (car cs) env) acc)))))
+    (else (add-bounds (list raw raw) '()))))
+
+(define (delta-choice-offsets choice env low)
+  (let ((raw
+         (if (symbol? choice)
+             (eval-expr (list 'name choice) env)
+             (eval-expr choice env))))
+    (delta-value-offsets raw low env)))
+
+(define (eval-delta-aggregate base-expr assocs expected env)
+  (let* ((base (eval-expr-typed base-expr env (if expected expected #f)))
+         (result (copy-value base)))
+    (cond
+      ((record-value? result)
+       (let* ((fields (record-value-fields result))
+              (used (make-hash-table eq? hash-by-identity)))
+         (for-each
+          (lambda (assoc)
+            (case (car assoc)
+              ((named)
+               (let ((name (cadr assoc)))
+                 (if (not (symbol? name))
+                     (ada-internal-error
+                      "record delta aggregate requires component names"))
+                 (let loop ((fs fields))
+                   (cond
+                     ((null? fs)
+                      (ada-internal-error
+                       (string-append "unknown record component "
+                                      (symbol->string name))))
+                     ((eq? (caar fs) name)
+                      (let* ((cell (cdar fs))
+                             (ftype (location-type cell))
+                             (v (eval-expr-typed (caddr assoc) env ftype))
+                             (v (coerce-record-assignment
+                                 ftype
+                                 (coerce-array-assignment ftype v env))))
+                        (location-set!
+                         cell
+                         (require-type ftype v "delta aggregate component"))
+                        (hash-table-set! used name #t)))
+                     (else (loop (cdr fs)))))))
+              ((choices)
+               (for-each
+                (lambda (choice)
+                  (when (and (pair? choice) (eq? (car choice) 'name)
+                             (symbol? (cadr choice)))
+                    (let ((name (cadr choice)))
+                      (let loop ((fs fields))
+                        (cond
+                          ((null? fs)
+                           (ada-internal-error
+                            (string-append "unknown record component "
+                                           (symbol->string name))))
+                          ((eq? (caar fs) name)
+                           (let* ((cell (cdar fs))
+                                  (ftype (location-type cell))
+                                  (v (eval-expr-typed (caddr assoc) env ftype))
+                                  (v (coerce-record-assignment
+                                      ftype
+                                      (coerce-array-assignment ftype v env))))
+                             (location-set!
+                              cell
+                              (require-type ftype v
+                                            "delta aggregate component"))
+                             (hash-table-set! used name #t)))
+                          (else (loop (cdr fs))))))))
+                (cadr assoc)))
+              ((others)
+               (for-each
+                (lambda (entry)
+                  (unless (hash-table-ref/default used (car entry) #f)
+                    (let* ((cell (cdr entry))
+                           (ftype (location-type cell))
+                           (v (eval-expr-typed (cadr assoc) env ftype))
+                           (v (coerce-record-assignment
+                               ftype
+                               (coerce-array-assignment ftype v env))))
+                      (location-set!
+                       cell
+                       (require-type ftype v "delta aggregate component")))))
+                fields))
+              (else
+               (ada-internal-error
+                "invalid association in record delta aggregate"))))
+          assocs)
+         result))
+      ((or (array-value? result) (string? result))
+       (let* ((text? (string? result))
+              (dims (if text?
+                        (list (list 'string
+                                    (string-lower-bound result)
+                                    (+ (string-lower-bound result)
+                                       (string-length result) -1)))
+                        (array-value-dims result)))
+              (low (cadr (car dims)))
+              (high (caddr (car dims)))
+              (count (max 0 (+ (- (delta-index-position high)
+                                  (delta-index-position low)) 1)))
+              (used (make-vector count #f))
+              (elem-type (if text?
+                             (lookup-type 'character env)
+                             (array-element-type
+                              (array-value-type result))))
+              (elements (if text?
+                            result
+                            (array-value-elems result))))
+         (unless (= (length dims) 1)
+           (ada-internal-error
+            "delta aggregate for multidimensional arrays is not supported"))
+         (define (check-offset offset context)
+           (unless (and (exact-integer? offset) (>= offset 0)
+                        (< offset count))
+             (raise-constraint!
+              (string-append "delta aggregate index out of range: "
+                             context)))
+           offset)
+         (define (put-offset! offset expr)
+           (let* ((idx (check-offset offset "component"))
+                  (v (eval-expr-typed expr env elem-type)))
+             (if text?
+                 (let ((ch (require-type elem-type v
+                                         "delta aggregate component")))
+                   (if (not (char? ch))
+                       (ada-internal-error
+                        "string delta aggregate requires a character")
+                       (string-set! elements idx ch)))
+                 (vector-set! elements idx
+                              (require-type elem-type v
+                                            "delta aggregate component")))
+             (vector-set! used idx #t)))
+         (for-each
+          (lambda (assoc)
+            (case (car assoc)
+              ((named)
+               (let ((idx-val (eval-array-index-choice (cadr assoc) env)))
+                 (for-each
+                  (lambda (offset) (put-offset! offset (caddr assoc)))
+                  (delta-value-offsets idx-val low env))))
+              ((choices)
+               (for-each
+                (lambda (choice)
+                  (for-each
+                   (lambda (offset) (put-offset! offset (caddr assoc)))
+                   (delta-choice-offsets choice env low)))
+                (cadr assoc)))
+              ((others)
+               (let loop ((offset 0))
+                 (when (< offset count)
+                   (unless (vector-ref used offset)
+                     (put-offset! offset (cadr assoc)))
+                   (loop (+ offset 1)))))
+              (else
+               (ada-internal-error
+                "invalid association in array delta aggregate"))))
+          assocs)
+         result))
+      (else
+       (ada-internal-error
+        "delta aggregate requires an array, string or record value")))))
+
 (define (fixed-scalar-type? type)
   (and (scalar-type? type)
        (eq? (scalar-base type) 'float)
@@ -4230,6 +4412,8 @@
         (if (not expected)
             (ada-internal-error "extension aggregate needs a type")
             (eval-extension-aggregate (cadr expr) (caddr expr) expected env)))
+       ((delta-aggregate)
+        (eval-delta-aggregate (cadr expr) (caddr expr) expected env))
        ((aggregate)
         (if expected
             (eval-aggregate (cadr expr) expected env)
