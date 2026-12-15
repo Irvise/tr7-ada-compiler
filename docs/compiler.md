@@ -546,6 +546,8 @@ documented below and in `docs/known-issues.md`.
 - `Character` and `Wide_Character` `'Image`, `'Wide_Image`, `'Value` and
   `'Wide_Value` support Ada control-character names, `RESERVED_n`/`DEL`
   names, quoted graphic characters and `Hex_XXXXXXXX` wide-character forms.
+  Wide-character images use `Hex_XXXXXXXX` only above 255 with range-checked
+  values, and `Character'Value` rejects wide hexadecimal forms.
 - Predefined exceptions: `Constraint_Error`, `Program_Error`,
   `Storage_Error`, `Tasking_Error`, `Status_Error`, `Mode_Error`,
   `Name_Error`, `Use_Error`, `Device_Error`, `End_Error`, `Data_Error`,

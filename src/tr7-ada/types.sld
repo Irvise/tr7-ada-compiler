@@ -606,7 +606,7 @@
          (name (and (< code 160) (character-name-for-code code))))
     (if name
         name
-        (if (< code 127)
+        (if (< code 256)
             (string-append "'" (string c) "'")
             (let* ((digits
                     (let loop ((n code) (acc '()))
@@ -622,7 +622,11 @@
                          hex)))
               (string-append "Hex_" hex))))))
 
-(define (ada-character-value text)
+(define (ada-character-value text max-code allow-hex)
+  (define (check-code code)
+    (if (and (exact-integer? code) (>= code 0) (<= code max-code))
+        (integer->char code)
+        (raise-constraint! "invalid character value")))
   (let ((s (let loop ((start 0) (end (string-length text)))
              (cond ((and (< start end)
                          (char=? (string-ref text start) #\space))
@@ -635,19 +639,23 @@
       ((and (= (string-length s) 3)
             (char=? (string-ref s 0) #\')
             (char=? (string-ref s 2) #\'))
-       (string-ref s 1))
+       (let ((c (string-ref s 1)))
+         (if (<= (char->integer c) max-code)
+             c
+             (raise-constraint! "invalid character value"))))
       ((let loop ((code 0))
          (cond ((> code 159) #f)
                ((let ((name (character-name-for-code code)))
                   (and name (string-ci=? s name)
-                       (integer->char code))))
+                       (check-code code))))
                (else (loop (+ code 1))))))
-      ((and (>= (string-length s) 5)
+      ((and allow-hex
+            (= (string-length s) 12)
             (string-ci=? (substring s 0 4) "HEX_"))
-       (let ((digits (substring s 4 (string-length s))))
+       (let ((digits (substring s 4 12)))
          (let loop ((i 0) (value 0))
            (if (= i (string-length digits))
-               (integer->char value)
+               (check-code value)
                (let* ((c (char-downcase (string-ref digits i)))
                       (code (char->integer c))
                       (d (cond ((<= (char->integer #\0) code
