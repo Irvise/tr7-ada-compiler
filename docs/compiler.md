@@ -432,6 +432,10 @@ documented below and in `docs/known-issues.md`.
 
 ## Expressions
 
+- Quantified expressions `(for all|some I in [reverse] range => P)` and
+  `(for all|some V of [reverse] array => P)` with short-circuit evaluation,
+  source-order traversal, empty-domain identities, and normal exception
+  propagation.
 - Integer, real, string, character, and Boolean literals. Real/universal-real
   literals, including based real literals, are parsed into exact
   arbitrary-precision rationals and evaluated with exact rational arithmetic
@@ -452,6 +456,9 @@ documented below and in `docs/known-issues.md`.
   object initialisers and function results.
 - Ranges `L .. R` in loops, slices, and case choices, plus `A'Range`
   index definitions/constraints for anonymous and named array types.
+  Array component iterators `for E of [reverse] A loop` bind a writable view
+  of each component; `Convention => Fortran` on array types selects
+  column-major canonical component traversal.
 - Default_Value/Default_Component_Value aspects propagate to constrained
   subtypes and invalid scalar/composite default components raise
   Constraint_Error during object/record/aggregate initialization.

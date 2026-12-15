@@ -40,6 +40,7 @@
   (begin
 
 (define *aggregate-base-dims* '())
+(define *fortran-array-types* '())
 (define *aggregate-choice-cache* #f)
 (define *object-address-counter* 0)
 (define *object-addresses* (make-hash-table eq? hash-by-identity))
@@ -3184,6 +3185,42 @@
         (raise-constraint!
          "null string literal with modular index subtype")))))
 
+(define (fortran-array-offsets dims)
+  (let* ((counts (map dim-count dims))
+         (strides
+          (let loop ((cs (reverse counts)) (stride 1) (acc '()))
+            (if (null? cs)
+                acc
+                (loop (cdr cs) (* stride (car cs)) (cons stride acc)))))
+         (tuples
+          (let build ((cs counts))
+            (if (null? cs)
+                '(())
+                (let ((c (car cs))
+                      (rests (build (cdr cs))))
+                  (let loop ((rs rests) (acc '()))
+                    (if (null? rs)
+                        (reverse acc)
+                        (let p-loop ((p 0) (a acc))
+                          (if (= p c)
+                              (loop (cdr rs) a)
+                              (p-loop (+ p 1)
+                                      (cons (cons p (car rs)) a)))))))))))
+    (map (lambda (pos)
+           (let loop ((ps pos) (ss strides) (off 0))
+             (if (null? ps)
+                 off
+                 (loop (cdr ps) (cdr ss)
+                       (+ off (* (car ps) (car ss)))))))
+         tuples)))
+
+(define (array-canonical-offsets array)
+  (let ((elems (array-value-elems array)))
+    (if (memq (type-name (array-value-type array))
+              *fortran-array-types*)
+        (fortran-array-offsets (array-value-dims array))
+        (iota (vector-length elems)))))
+
 (define (eval-expr expr env) (eval-expr-typed expr env #f))
 
 (define (eval-expr-typed expr env expected)
@@ -3588,6 +3625,90 @@
                                choices))
                       (eval-expr-typed body env expected)
                       (loop (cdr alts))))))))
+       ((quantified)
+        (let* ((quantifier (cadr expr))
+               (var (caddr expr))
+               (mode (cadddr expr))
+               (reverse? (car (cddddr expr)))
+               (domain (cadr (cddddr expr)))
+               (predicate (caddr (cddddr expr)))
+               (all? (eq? quantifier 'all))
+               (bool-type (lookup-type 'boolean env)))
+          (define (loop-var-type value)
+            (cond ((enum-value? value) (enum-value-type value))
+                  ((boolean-value? value) (lookup-type 'boolean env))
+                  ((char? value) (lookup-type 'character env))
+                  (else (lookup-type 'integer env))))
+          (define (run-predicate var-type value)
+            (let* ((frame (make-frame))
+                   (cell (make-cell var-type #f value)))
+              (define-object! var cell (list frame))
+              (let ((result (eval-expr-typed predicate
+                                             (cons frame env)
+                                             bool-type)))
+                (if (not (boolean-value? result))
+                    (ada-internal-error
+                     "quantified expression predicate is not Boolean"))
+                result)))
+          (cond
+            ((eq? mode 'in)
+             (let ((range (eval-expr domain env)))
+               (call-with-values
+                (lambda () (range->bounds range))
+                (lambda (raw-low raw-high)
+                  (let* ((var-type (loop-var-type raw-low))
+                         (valid (<= (discrete-compare raw-low raw-high) 0))
+                         (start (if reverse? raw-high raw-low))
+                         (end (if reverse? raw-low raw-high)))
+                    (if (not valid)
+                        all?
+                        (let loop ((value start))
+                          (let ((r (run-predicate var-type value)))
+                            (cond
+                              ((and all? (not r)) #f)
+                              ((and (not all?) r) #t)
+                              ((= (discrete-compare value end) 0) all?)
+                              (else
+                               (loop (if reverse?
+                                         (discrete-prev value)
+                                         (discrete-next value)))))))))))))
+            ((eq? mode 'of)
+             (let ((sequence (eval-expr domain env)))
+               (cond
+                 ((array-value? sequence)
+                  (let* ((elems (array-value-elems sequence))
+                         (elem-type
+                          (array-element-type (array-value-type sequence)))
+                         (offsets (array-canonical-offsets sequence))
+                         (ordered (if reverse?
+                                      (reverse offsets)
+                                      offsets)))
+                    (let loop ((rest ordered))
+                      (if (null? rest)
+                          all?
+                          (let ((r (run-predicate elem-type
+                                                  (vector-ref elems (car rest)))))
+                            (cond
+                              ((and all? (not r)) #f)
+                              ((and (not all?) r) #t)
+                              (else (loop (cdr rest)))))))))
+                 ((string? sequence)
+                  (let* ((n (string-length sequence))
+                         (char-type (lookup-type 'character env)))
+                    (let loop ((i (if reverse? (- n 1) 0)))
+                      (if (or (and reverse? (< i 0))
+                              (and (not reverse?) (>= i n)))
+                          all?
+                          (let ((r (run-predicate char-type
+                                                  (string-ref sequence i))))
+                            (cond
+                              ((and all? (not r)) #f)
+                              ((and (not all?) r) #t)
+                              (else (loop (+ i (if reverse? -1 1))))))))))
+                 (else
+                  (ada-internal-error
+                   "quantified expression requires an array or string")))))
+            (else (ada-internal-error "invalid quantified expression mode")))))
        ((if-expr)
         (let ((condition (eval-expr (cadr expr) env)))
           (if (not (boolean-value? condition))
@@ -5511,6 +5632,7 @@
              (let ((index-type (and (symbol? name)
                                     (lookup-type name env))))
                (when (and index-type
+                          (not (dim-null-range? slow shigh))
                           (not (and (bound-in-index-subtype? slow index-type)
                                     (bound-in-index-subtype? shigh index-type))))
                  (raise-constraint!
@@ -7013,6 +7135,8 @@
      (infer-expression-type (car (caddr expr)) env))
     ((and (pair? expr) (eq? (car expr) 'unary))
      (infer-expression-type (caddr expr) env))
+    ((and (pair? expr) (eq? (car expr) 'quantified))
+     (lookup-type 'boolean env))
     ((and (pair? expr) (eq? (car expr) 'binary))
      (or (infer-binary-operator-type (cadr expr)
                                      (caddr expr) (cadddr expr) env)
@@ -9619,6 +9743,16 @@
                                  env))
                (loop (cdr literals) (+ i 1)))))
        (let ((aspects (if (>= (length decl) 4) (cadddr decl) '())))
+         (let ((convention (assq 'convention aspects)))
+           (when (and (array-type? descriptor)
+                      convention
+                      (let ((v (cdr convention)))
+                        (and (pair? v)
+                             (eq? (car v) 'name)
+                             (eq? (cadr v) 'fortran))))
+             (unless (memq name *fortran-array-types*)
+               (set! *fortran-array-types*
+                     (cons name *fortran-array-types*)))))
          (let ((default-aspect (assq 'default_value aspects)))
            (when default-aspect
              (set! *type-default-values*
@@ -10624,41 +10758,67 @@
                         (else signal)))))))))))
     ((for-of)
      (let* ((var (cadr stmt))
-            (sequence (eval-expr (caddr stmt) env))
-            (body (cadddr stmt)))
-       (define (iterate values element-type)
-         (let* ((frame (make-frame))
-                (cell (make-cell element-type #t (if (null? values) (if #f #f) (car values)))))
-           (define-object! var
-                           (make-location element-type #f
-                                          (lambda () (location-get cell))
-                                          (lambda (v) (location-set! cell v)))
-                           (list frame))
-           (let ((loop-env (cons frame env)))
-             (let loop ((rest values))
-               (if (null? rest)
-                   'normal
-                   (begin
-                     (location-set! cell (car rest))
-                     (let ((signal (execute-statements body loop-env)))
-                       (cond ((eq? signal 'normal) (loop (cdr rest)))
-                             ((and (pair? signal) (eq? (car signal) 'exit)
-                                   (or (not (cadr signal))
-                                       (eq? (cadr signal) #f)))
-                              'normal)
-                             (else signal)))))))))
+            (reverse? (caddr stmt))
+            (sequence (eval-expr (cadddr stmt) env))
+            (body (car (cddddr stmt))))
+       (define (run-indexed n elem-type getter setter)
+         (let loop ((i (if reverse? (- n 1) 0)))
+           (if (or (and reverse? (< i 0))
+                   (and (not reverse?) (>= i n)))
+               'normal
+               (let* ((frame (make-frame))
+                      (location
+                       (make-location elem-type #t
+                                      (lambda () (getter i))
+                                      (lambda (v) (setter i v)))))
+                 (define-object! var location (list frame))
+                 (let ((signal (execute-statements body
+                                                   (cons frame env))))
+                   (cond
+                     ((eq? signal 'normal)
+                      (loop (+ i (if reverse? -1 1))))
+                     ((and (pair? signal) (eq? (car signal) 'exit)
+                           (or (not (cadr signal))
+                               (eq? (cadr signal) #f)))
+                      'normal)
+                     (else signal)))))))
        (cond
          ((array-value? sequence)
           (let* ((elems (array-value-elems sequence))
-                 (values (let loop ((i 0) (acc '()))
-                           (if (>= i (vector-length elems))
-                               (reverse acc)
-                               (loop (+ i 1) (cons (vector-ref elems i) acc))))))
-            (iterate values (array-element-type (array-value-type sequence)))))
+                 (elem-type (array-element-type (array-value-type sequence)))
+                 (offsets (array-canonical-offsets sequence))
+                 (ordered (if reverse?
+                              (reverse offsets)
+                              offsets)))
+            (let loop ((rest ordered))
+              (if (null? rest)
+                  'normal
+                  (let* ((index (car rest))
+                         (frame (make-frame))
+                         (location
+                          (make-location elem-type #t
+                                         (lambda ()
+                                           (vector-ref elems index))
+                                         (lambda (v)
+                                           (vector-set! elems index v)))))
+                    (define-object! var location (list frame))
+                    (let ((signal (execute-statements body
+                                                      (cons frame env))))
+                      (cond
+                        ((eq? signal 'normal) (loop (cdr rest)))
+                        ((and (pair? signal) (eq? (car signal) 'exit)
+                              (or (not (cadr signal))
+                                  (eq? (cadr signal) #f)))
+                         'normal)
+                        (else signal))))))))
          ((string? sequence)
-          (let ((values (map (lambda (c) c) (string->list sequence))))
-            (iterate values (lookup-type 'character env))))
-         (else (ada-internal-error "for .. of requires an array or string")))))
+          (let ((n (string-length sequence))
+                (char-type (lookup-type 'character env)))
+            (run-indexed n char-type
+                         (lambda (i) (string-ref sequence i))
+                         (lambda (i v) (string-set! sequence i v)))))
+         (else
+          (ada-internal-error "for .. of requires an array or string")))))
     ((while)
      (let loop ()
        (let ((condition (eval-expr (cadr stmt) env)))
@@ -10928,6 +11088,7 @@
   (set! *record-specialized-from* '())
   (set! *tag-registry* '())
   (set! *aggregate-base-dims* '())
+  (set! *fortran-array-types* '())
   (set! *aggregate-choice-cache* #f)
   (set! *string-lower-bounds* (make-hash-table eq? hash-by-identity))
   (set! *string-upper-bounds* (make-hash-table eq? hash-by-identity))

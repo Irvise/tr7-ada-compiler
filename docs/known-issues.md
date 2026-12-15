@@ -80,6 +80,9 @@ authoritative feature matrix is `docs/compiler.md`.
 - Array and string aggregates support integer and enumeration indexes,
   choices, ranges, box/default components, inferred bounds for unconstrained
   types and null slices/ranges; some advanced dynamic-bound cases remain.
+  Array component iterators support reverse order, writable component views,
+  and `Convention => Fortran` column-major traversal; generalized container
+  iterators over sparse/container packages remain incomplete.
 - Named multi-dimensional aggregate associations are not implemented;
   positional/nested aggregates and `others` are.
 - The predefined library is still partial. Implemented areas include
@@ -106,7 +109,7 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## ACATS
 
-Nine hundred eighty-two tests pass today (see `tests/acats/passing.txt`). Many tests still
+Nine hundred eighty-seven tests pass today (see `tests/acats/passing.txt`). Many tests still
 fail at unsupported declarations such as advanced generic contracts,
 asynchronous tasking and remaining library packages. The harness is
 honest about this: `make acats` runs only the currently passing list.

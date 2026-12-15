@@ -1034,6 +1034,16 @@
       (cadr tree))
      (walk-scope-mode (caddr tree) scope generic-actual?))
     ((and (symbol? (car tree))
+          (eq? (car tree) 'quantified)
+          (>= (length tree) 7))
+     (let ((var (caddr tree))
+           (domain (list-ref tree 5))
+           (predicate (list-ref tree 6)))
+       (walk-scope-mode domain scope generic-actual?)
+       (walk-scope-mode predicate
+                        (scope-add-values scope (list var))
+                        generic-actual?)))
+    ((and (symbol? (car tree))
           (eq? (car tree) 'name)
           (= (length tree) 2)
           (symbol? (cadr tree)))
@@ -1539,8 +1549,8 @@
             body (scope-add-values scope (list var)))))
         ((for-of)
          (let* ((var (cadr stmt))
-                (sequence (caddr stmt))
-                (body (cadddr stmt)))
+                (sequence (cadddr stmt))
+                (body (car (cddddr stmt))))
            (walk-scope sequence scope)
            (walk-scope-stmts
             body (scope-add-values scope (list var)))))
@@ -2148,10 +2158,10 @@
          (static-check-statements (list-ref stmt 4) labels body-constants
                                   loops return-context))))
     ((for-of)
-     (when (>= (length stmt) 4)
+     (when (>= (length stmt) 5)
        (let* ((var (cadr stmt))
-              (body-constants (cons var (remove-names (list var) constants))))
-         (static-check-statements (list-ref stmt 3) labels body-constants
+              (body-constants (remove-names (list var) constants)))
+         (static-check-statements (list-ref stmt 4) labels body-constants
                                   loops return-context))))
     ((while)
      (static-check-statements (caddr stmt) labels constants
