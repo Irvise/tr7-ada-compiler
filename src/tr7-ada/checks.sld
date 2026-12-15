@@ -287,7 +287,7 @@
 
 (define *predefined-value-names*
   '(
-    * ** & *generic-instance* + - /= < <= =
+    * ** & *generic-instance* + - / /= < <= =
     > >= abs ada address and append append_file argument_error max_digits
     max_mantissa max_int min_int storage_unit word_size mod not rem
     backward blank_when_zero bom_16 bom_16be bom_16le bom_8 boolean both

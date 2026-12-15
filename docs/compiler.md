@@ -254,7 +254,10 @@ documented below and in `docs/known-issues.md`.
   access parameters (with tagged controlling access parameters automatically
   null-excluding), and `System.Max_Digits` and `System.Max_Mantissa` are
   provided and may be referenced unqualified after `use System`. Integer
-  exponentiation with a negative exponent raises `Constraint_Error`.
+  exponentiation with a negative exponent raises `Constraint_Error`;
+  floating-point exponentiation accepts negative bases with integer
+  exponents. Predefined operator symbols including `/` are recognized in
+  string-literal operator calls.
   Positional extension aggregate associations fill extension components
   after inherited ancestor components. Selected allocator, access-type and
   numeric package conformance tests are verified against GNAT.

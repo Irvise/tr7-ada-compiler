@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-176 passed, 0 failed, 0 skipped
+177 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -66,6 +66,7 @@ Covered by the differential suite:
 | `null_excluding_access` | null-excluding access parameters, including controlling access parameters |
 | `extension_aggregate_positional` | positional extension aggregate associations for tagged record extensions |
 | `negative_integer_exponent` | Constraint_Error for negative runtime exponent on integer base and unqualified System constants |
+| `real_power_negative_base` | floating-point exponentiation with negative base and integer exponent |
 | `variant_others_null` | discriminated record variant `when others => null` alternatives |
 | `forward_completion` | subprogram forward declaration completed by a body in the same declarative part |
 | `goto_labels` | Ada 83 labels (`<<label>>` and identifier labels), forward/backward `goto`, loops, and block exit |
