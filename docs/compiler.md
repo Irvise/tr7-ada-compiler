@@ -269,7 +269,12 @@ documented below and in `docs/known-issues.md`.
   bounds determine their own bounds before assignment conversion; assigning a
   different discriminant value through an access record raises
   `Constraint_Error` without modifying the target while unconstrained
-  variables and out parameters can change discriminants.
+  variables and out parameters can change discriminants. Allocator qualified
+  expressions over unconstrained arrays infer and validate aggregate bounds
+  against the index subtype, slide to constrained access designated subtypes,
+  and distinguish constrained access-subtype initialization; null range bounds
+  need not belong to an index subtype unless a non-null choice does. Positional
+  unconstrained array aggregates start at the index subtype lower bound.
   Positional extension aggregate associations fill extension components
   after inherited ancestor components. Selected allocator, access-type and
   numeric package conformance tests are verified against GNAT.

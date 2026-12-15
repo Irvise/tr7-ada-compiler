@@ -1446,7 +1446,18 @@
                     (when (or (< (comparison-value (cadr index))
                                  (comparison-value (cadr dim)))
                               (> (comparison-value (caddr index))
-                                 (comparison-value (caddr dim))))
+                                 (comparison-value (caddr dim)))
+                              (and (dim-null-range? (cadr dim) (caddr dim))
+                                   (dim-null-range? (cadr index)
+                                                    (caddr index))
+                                   (not (and
+                                         (= (comparison-value
+                                             (cadr index))
+                                            (comparison-value (cadr dim)))
+                                         (= (comparison-value
+                                             (caddr index))
+                                            (comparison-value
+                                             (caddr dim)))))))
                       (raise-constraint!
                        "array aggregate index range outside bounds")))
                   (cond
@@ -1876,7 +1887,14 @@
                     (cond
                       ((null? as)
                        (if (> positions 0)
-                           (let ((low (or existing-low 1)))
+                           (let* ((index-type
+                                   (and (symbol? (car dim))
+                                        (lookup-type (car dim) env)))
+                                  (default-low
+                                   (and index-type
+                                        (scalar-type? index-type)
+                                        (scalar-low index-type)))
+                                  (low (or existing-low default-low 1)))
                              (list low (+ low positions -1)))
                            (if lo (list lo hi) #f)))
                       (else
@@ -1937,8 +1955,10 @@
      (eval-string-aggregate assocs type env))
     ((array-type? type)
      (let* ((base-dims (array-type-dims type))
-            (dims (if (any (lambda (d) (or (not (cadr d)) (not (caddr d))))
-                          base-dims)
+            (unconstrained-dims?
+             (any (lambda (d) (or (not (cadr d)) (not (caddr d))))
+                  base-dims))
+            (dims (if unconstrained-dims?
                       (infer-array-dimensions base-dims assocs env)
                       base-dims)))
        (if (any (lambda (d) (or (not (cadr d)) (not (caddr d)))) dims)
@@ -1946,6 +1966,8 @@
             (string-append "unconstrained array aggregate needs a constraint: "
                            (symbol->string (type-name type)) " "
                            (display-to-string (array-type-dims type)))))
+       (when unconstrained-dims?
+         (validate-array-dim-bounds! dims env))
        (let ((saved *component-default-override*))
          (set! *component-default-override*
                (type-default-component-value (type-name type)))
@@ -2421,6 +2443,75 @@
              (else (ada-internal-error "unsupported fixed-point operator")))))
       (require-type type result "fixed-point arithmetic"))))
 
+(define (dim-null-range? low high)
+  (and low high
+       (let ((lv (comparison-value low))
+             (hv (comparison-value high)))
+         (and lv hv (> lv hv)))))
+
+(define (validate-array-dim-bounds! dims env)
+  (for-each
+   (lambda (d)
+     (let* ((low (cadr d))
+            (high (caddr d))
+            (name (car d))
+            (index-type (and (symbol? name) (lookup-type name env))))
+       (when (and index-type low high
+                  (cond
+                    ((scalar-type? index-type)
+                     (and (number-value? low) (number-value? high)))
+                    ((enum-type? index-type)
+                     (and (enum-value? low) (enum-value? high)))
+                    (else #f)))
+         (unless (dim-null-range? low high)
+           (unless (and (bound-in-index-subtype? low index-type)
+                        (bound-in-index-subtype? high index-type))
+             (raise-constraint!
+              "array bound outside index subtype"))))))
+   dims))
+
+(define (constrained-access-subtype? type env)
+  (and (access-type? type)
+       (let ((designated (access-type-designated type)))
+         (or
+          (let ((base (lookup-type (type-name type) env)))
+            (and (access-type? base)
+                 (not (equal? (access-type-designated base) designated))))
+          (let loop ((parent-name (derived-type-parent (type-name type))))
+            (and parent-name
+                 (let ((parent (lookup-type parent-name env)))
+                   (and (access-type? parent)
+                        (or (not (equal? (access-type-designated parent)
+                                         designated))
+                            (loop (derived-type-parent parent-name)))))))))))
+
+(define (coerce-allocator-array-result expected value env exact-bounds?)
+  (let* ((target-dims (array-type-dims expected))
+         (source-dims (array-value-dims value)))
+    (unless (= (length target-dims) (length source-dims))
+      (raise-constraint! "allocator array rank mismatch"))
+    (if (not (any (lambda (d) (or (not (cadr d)) (not (caddr d))))
+                  target-dims))
+        (begin
+          (for-each
+           (lambda (td sd)
+             (if exact-bounds?
+                 (unless (and (= (comparison-value (cadr td))
+                                 (comparison-value (cadr sd)))
+                              (= (comparison-value (caddr td))
+                                 (comparison-value (caddr sd))))
+                   (raise-constraint!
+                    "allocator array bounds mismatch"))
+                 (unless (= (dim-count td) (dim-count sd))
+                   (raise-constraint!
+                    "allocator array length mismatch"))))
+           target-dims source-dims)
+          (make-array-value-dims expected target-dims
+                                 (array-value-elems value)))
+        (begin
+          (validate-array-dim-bounds! source-dims env)
+          value))))
+
 (define (eval-expr expr env) (eval-expr-typed expr env #f))
 
 (define (eval-expr-typed expr env expected)
@@ -2480,11 +2571,7 @@
                          (or (private-type? declared-type)
                              (and (not (record-type? declared-type))
                                   (not (protected-type? declared-type))
-                                  (or (not (array-type? declared-type))
-                                      (any (lambda (d)
-                                             (or (not (cadr d)) (not (caddr d))))
-                                           (array-type-dims
-                                            declared-type))))))
+                                  (not (array-type? declared-type)))))
                     expected-designated
                     declared-type))
                (type
@@ -2494,7 +2581,15 @@
                               (array-type-dims declared-type))
                          init
                          (aggregate-expression? init))
-                    (let ((dims (infer-aggregate-dims (cadr init) env)))
+                    (let* ((base-dims (array-type-dims declared-type))
+                           (dims (infer-array-dimensions
+                                  base-dims (cadr init) env)))
+                      (when (any (lambda (d)
+                                   (or (not (cadr d)) (not (caddr d))))
+                                 dims)
+                        (raise-constraint!
+                         "allocator aggregate needs array bounds"))
+                      (validate-array-dim-bounds! dims env)
                       (make-array-type-dims
                        (type-name declared-type)
                        (array-index-name declared-type)
@@ -2521,9 +2616,20 @@
                                             declared-constraints)))
                       (raise-constraint!
                        "allocator result subtype constraint mismatch")))))
-               (value (if init
-                          (copy-value (eval-expr-typed init env type))
-                          (default-value type)))
+               (raw-value (if init
+                              (copy-value (eval-expr-typed init env type))
+                              (default-value type)))
+               (value
+                (if (and expected-designated
+                         (array-type? expected-designated)
+                         (array-value? raw-value))
+                    (coerce-allocator-array-result
+                     expected-designated raw-value env
+                     (or (not init)
+                         (and expected
+                              (constrained-access-subtype?
+                               expected env))))
+                    raw-value))
                (cell (make-cell type #t value)))
           (when (controlled-contains? type)
             (controlled-tree-operation!
