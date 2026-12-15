@@ -601,7 +601,9 @@ documented below and in `docs/known-issues.md`.
 - Identifiers are case-insensitive and normalised to lower case.
 - Objects are mutable locations. Record components, array elements and string
   elements are assignable locations, including as `in out` arguments.
-  Components and elements of a `constant` are immutable.
+  Components and elements of a `constant` are immutable, except objects
+  designated by a constant access-to-variable value can be modified through
+  `.all`, implicit dereference, or designated component selection.
 - Assignment and parameter passing check the declared type and subtype range,
   including integer, float, character and enumeration subtypes.
 - Parameters of mode `in` are copied for scalars; arrays/records use value

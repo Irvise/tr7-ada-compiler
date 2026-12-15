@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-253 passed, 0 failed, 0 skipped
+255 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -141,6 +141,7 @@ Covered by the differential suite:
 | `generic_attribute_actual` | attribute expressions such as `Integer'Width` as generic actuals |
 | `integer_value_image` | Ada integer literal exponents, based literals, `'Value` validation and integer `'Image` |
 | `character_attributes` | full 256-position Character bounds, character names/HEX forms and Wide_Character Image/Value |
+| `const_access_lvalue` | assignments through constant access-to-variable values and designated record components |
 | `return_exception` | return subtype conversion errors caught by local exception handlers |
 | `select_goto_flow` | select accept/delay alternative trailing statements, `goto` out of select, entry `'Count`, and nested block task activation/completion |
 | `variant_others_null` | discriminated record variant `when others => null` alternatives |
@@ -222,7 +223,7 @@ cases, broader standard file/device semantics and many predefined library
 packages are not implemented. See `docs/compiler.md`.
 
 ACATS is vendored as `third_party/acats`. `make acats` runs the expected-pass
-list in `tests/acats/passing.txt`; the current bootstrap passes 1022 official
+list in `tests/acats/passing.txt`; the current bootstrap passes 1023 official
 tests covering derived types, scalar/wide-character handling, string and
 editing packages, host-backed Text_IO, controlled/tagged/tasking/protected
 objects, generics, aggregates, access types, tasking, and predefined numerics.

@@ -20,10 +20,14 @@
       (duplicate-error name)
       (cons (cons name #t) table)))
 
+(define (constant-entry-name entry)
+  (if (pair? entry) (car entry) entry))
+
 (define (remove-names names constants)
   (let loop ((cs constants) (acc '()))
     (cond ((null? cs) (reverse acc))
-          ((memq (car cs) names) (loop (cdr cs) acc))
+          ((memq (constant-entry-name (car cs)) names)
+           (loop (cdr cs) acc))
           (else (loop (cdr cs) (cons (car cs) acc))))))
 
 (define (declared-names decl)
@@ -48,6 +52,22 @@
 (define *known-object-names* '())
 (define *access-in-parameters* '())
 (define *access-type-names* '())
+
+(define (type-spec-access? spec)
+  (and (pair? spec)
+       (case (car spec)
+         ((access-spec not-null-spec) #t)
+         ((type-ref)
+          (and (symbol? (cadr spec))
+               (memq (cadr spec) *access-type-names*)))
+         (else #f))))
+
+(define (constant-decl-access? decl)
+  (and (eq? (car decl) 'object-decl)
+       (>= (length decl) 4)
+       (caddr decl)
+       (type-spec-access? (cadddr decl))))
+
 
 (define (parameter-list-names params)
   (let loop ((ps params) (acc '()))
@@ -1919,7 +1939,11 @@
                  (names (declared-names decl))
                  (next (remove-names names constants))
                  (next (if (constant-object? decl)
-                           (append names next)
+                           (append
+                            (map (lambda (n)
+                                   (cons n (constant-decl-access? decl)))
+                                 names)
+                            next)
                            next))
                  (profiles (check-subprogram-profile decl profiles)))
             (static-check-decl decl constants)
@@ -1954,7 +1978,7 @@
           ((and (pair? (car ps))
                 (symbol? (caar ps))
                 (eq? (cadr (car ps)) 'in))
-           (loop (cdr ps) (cons (caar ps) acc)))
+           (loop (cdr ps) (cons (cons (caar ps) #f) acc)))
           (else (loop (cdr ps) acc)))))
 
 (define (parameter-access-names params)
@@ -2204,7 +2228,8 @@
     ((for)
      (when (>= (length stmt) 5)
        (let* ((var (cadr stmt))
-              (body-constants (cons var (remove-names (list var) constants))))
+              (body-constants
+               (cons (cons var #f) (remove-names (list var) constants))))
          (static-check-statements (list-ref stmt 4) labels body-constants
                                   loops return-context))))
     ((for-of)
@@ -2225,11 +2250,14 @@
   (define (check expr component?)
     (cond
       ((and (pair? expr) (eq? (car expr) 'name))
-       (let ((name (cadr expr)))
-         (and (memq name constants)
-              (or (not component?)
-                  (not (memq name *access-in-parameters*)))
-              name)))
+       (let* ((name (cadr expr))
+              (entry (assq name constants)))
+         (and entry
+              (if (not component?)
+                  name
+                  (and (not (cdr entry))
+                       (not (memq name *access-in-parameters*))
+                       name)))))
       ((and (pair? expr)
             (eq? (car expr) 'select)
             (eq? (caddr expr) 'all))
