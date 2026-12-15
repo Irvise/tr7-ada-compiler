@@ -263,7 +263,13 @@ documented below and in `docs/known-issues.md`.
   constraints are supported in subtype marks and allocators, record aggregate
   fields skip eager default evaluation when supplied explicitly, and
   constrained array subtype/allocator checks validate bounds against the
-  array index subtype.
+  array index subtype. Array assignments slide source bounds to the target
+  bounds when dimension lengths match and reject source bounds outside the
+  target index subtype; aggregates without `others` and with named/choice
+  bounds determine their own bounds before assignment conversion; assigning a
+  different discriminant value through an access record raises
+  `Constraint_Error` without modifying the target while unconstrained
+  variables and out parameters can change discriminants.
   Positional extension aggregate associations fill extension components
   after inherited ancestor components. Selected allocator, access-type and
   numeric package conformance tests are verified against GNAT.

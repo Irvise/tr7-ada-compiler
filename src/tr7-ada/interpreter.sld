@@ -7512,26 +7512,138 @@
             (execute-statements body env)))
         (execute-statements stmts env))))
 
+(define (eval-assignment-source type expr env)
+  (if (and (array-type? type)
+           (aggregate-expression? expr)
+           (let ((assocs (cadr expr)))
+             (and (any (lambda (assoc)
+                         (memq (car assoc) '(named choices)))
+                       assocs)
+                  (not (any (lambda (assoc)
+                              (eq? (car assoc) 'others))
+                            assocs)))))
+      (let* ((base-dims (array-type-dims type))
+             (probe-dims
+              (map (lambda (d) (list (car d) #f #f)) base-dims))
+             (dims (infer-array-dimensions probe-dims (cadr expr) env)))
+        (if (any (lambda (d) (or (not (cadr d)) (not (caddr d)))) dims)
+            (eval-expr-typed expr env type)
+            (eval-aggregate
+             (cadr expr)
+             (make-array-type-dims
+              (type-name type)
+              (array-index-name type)
+              (cadr (car dims)) (caddr (car dims))
+              (array-element-type type)
+              (array-base-name type)
+              dims)
+             env)))
+      (eval-expr-typed expr env type)))
+
+(define (coerce-array-assignment type value env)
+  (if (and (array-type? type) (array-value? value))
+      (let* ((target-dims (array-type-dims type))
+             (source-dims (array-value-dims value)))
+        (cond
+          ((not (= (length target-dims) (length source-dims)))
+           (raise-constraint! "array assignment rank mismatch"))
+          ((any (lambda (d) (or (not (cadr d)) (not (caddr d))))
+                target-dims)
+           value)
+          ((= (length target-dims) 1)
+           (let* ((target-dim (car target-dims))
+                  (source-dim (car source-dims))
+                  (index-type (and (symbol? (car target-dim))
+                                   (lookup-type (car target-dim) env))))
+             (when (and index-type
+                        (not (and (bound-in-index-subtype?
+                                   (cadr source-dim) index-type)
+                                  (bound-in-index-subtype?
+                                   (caddr source-dim) index-type))))
+               (raise-constraint!
+                "array assignment bound outside index subtype"))
+             (if (not (= (dim-count target-dim)
+                         (dim-count source-dim)))
+                 (raise-constraint! "array assignment length mismatch")
+                 (make-array-value-dims
+                  type target-dims (array-value-elems value)))))
+          (else
+           (let loop ((ts target-dims) (ss source-dims))
+             (cond
+               ((null? ts)
+                (make-array-value-dims
+                 type target-dims (array-value-elems value)))
+               ((let* ((td (car ts))
+                       (it (and (symbol? (car td))
+                                (lookup-type (car td) env))))
+                  (and it
+                       (not (and (bound-in-index-subtype?
+                                  (cadr (car ss)) it)
+                                 (bound-in-index-subtype?
+                                  (caddr (car ss)) it)))))
+                (raise-constraint!
+                 "array assignment bound outside index subtype"))
+               ((not (= (dim-count (car ts)) (dim-count (car ss))))
+                (raise-constraint! "array assignment length mismatch"))
+               (else (loop (cdr ts) (cdr ss))))))))
+      value))
+
+(define (access-designated-assignment-target? expr env)
+  (and (pair? expr)
+       (eq? (car expr) 'select)
+       (eq? (caddr expr) 'all)
+       (let ((base (guard (e (#t #f)) (eval-expr (cadr expr) env))))
+         (and (access-value? base) #t))))
+
+(define (check-record-discriminant-assignment! type value target
+                                               access-target?)
+  (let ((old (location-get target)))
+    (when (and (record-value? old) (record-value? value)
+               (or access-target?
+                   (record-value-constrained? old)))
+      (let* ((discs (record-discriminants type))
+             (old-type (record-value-type old))
+             (discs (if (pair? discs) discs
+                        (record-discriminants old-type))))
+        (for-each
+         (lambda (disc)
+           (let* ((name (car disc))
+                  (old-entry (assq name (record-value-fields old)))
+                  (new-entry (assq name (record-value-fields value))))
+             (when (and old-entry new-entry
+                        (not (value-equal? (location-get (cdr old-entry))
+                                           (location-get (cdr new-entry)))))
+               (raise-constraint!
+                "cannot change discriminant component by assignment"))))
+         discs)))))
+
 (define (execute-statement stmt env)
   (set! *current-stmt* stmt)
   (case (car stmt)
     ((assign)
      (let* ((target (eval-lvalue (cadr stmt) env))
             (type (location-type target))
-            (value (eval-expr-typed (caddr stmt) env type))
+            (value (eval-assignment-source type (caddr stmt) env))
             (value (let ((entry (and (scalar-type? type)
                                      (assq (type-name type) *modular-types*))))
                      (if (and entry (exact-integer-value? value))
                          (modulo value (cdr entry))
-                         value))))
+                         value)))
+            (coerced
+             (copy-value
+              (coerce-record-assignment
+               type
+               (coerce-array-assignment
+                type
+                (require-type type value "assignment")
+                env)))))
+       (check-record-discriminant-assignment!
+        type coerced target
+        (access-designated-assignment-target? (cadr stmt) env))
        (if (controlled-contains? type)
            (controlled-tree-operation! 'finalize type target env))
        (location-set! target
-                      (register-string-bound-for-type!
-                       type
-                       (copy-value
-                        (coerce-record-assignment
-                         type (require-type type value "assignment")))))
+                      (register-string-bound-for-type! type coerced))
        (when (controlled-contains? type)
          (controlled-tree-operation! 'adjust type target env))
        'normal))

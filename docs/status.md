@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-179 passed, 0 failed, 0 skipped
+180 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -69,6 +69,7 @@ Covered by the differential suite:
 | `real_power_negative_base` | floating-point exponentiation with negative base and integer exponent |
 | `allocator_discriminant_defaults` | `new T` default initialization for unconstrained and constrained discriminated records |
 | `named_discriminant_allocator` | named discriminant constraints, allocator subtype checks and index-subtype validation |
+| `array_sliding_discriminant_assign` | array assignment sliding, aggregate choice bounds, and immutable record discriminants |
 | `variant_others_null` | discriminated record variant `when others => null` alternatives |
 | `forward_completion` | subprogram forward declaration completed by a body in the same declarative part |
 | `goto_labels` | Ada 83 labels (`<<label>>` and identifier labels), forward/backward `goto`, loops, and block exit |
