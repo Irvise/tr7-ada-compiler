@@ -669,9 +669,9 @@ documented below and in `docs/known-issues.md`.
 - Exception handlers support named occurrence parameters
   (`when E : others =>`) and `Ada.Exceptions` name/message/information
   queries. Exception propagation across tasking or abort is still partial.
-- Multidimensional array delta aggregates and other newer Ada 2022 expression
-  forms beyond conditional/case expressions, quantified expressions, target
-  names and record/one-dimensional delta aggregates.
+- Other newer Ada 2022 expression forms beyond conditional/case expressions,
+  quantified expressions, target names and delta aggregates. Array delta
+  aggregates follow RM 4.3.4 and are restricted to one-dimensional arrays.
 - Broader Text_IO child packages (including `Complex_IO`), complex arrays,
   matrices/vectors, and other numerics beyond scalar/complex elementary
   functions and random generators, containers and other remaining
