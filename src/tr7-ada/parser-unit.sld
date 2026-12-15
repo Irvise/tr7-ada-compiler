@@ -728,9 +728,16 @@
 
 (define (parse-field-declarations stops)
   (let loop ((acc '()))
-    (if (or (eq? (token-kind (peek-token)) 'eof)
-            (statement-end? stops))
-        acc
+    (cond
+      ((and (peek-keyword? 'null)
+            (not (memq 'null stops)))
+       (advance-token!)
+       (expect-value! ";")
+       (loop acc))
+      ((or (eq? (token-kind (peek-token)) 'eof)
+           (statement-end? stops))
+       acc)
+      (else
         (let ((names (let nloop ((ns (list (expect-ident!))))
                        (if (peek-value? ",")
                            (begin (advance-token!) (nloop (cons (expect-ident!) ns)))
@@ -741,7 +748,7 @@
                 (default (if (accept-value! ":=") (parse-expression) #f)))
             (expect-value! ";")
             (loop (append acc
-                          (map (lambda (n) (list n type default)) names))))))))
+                          (map (lambda (n) (list n type default)) names)))))))))
 
 (define (parse-variant-part)
   (expect-keyword! 'case)
