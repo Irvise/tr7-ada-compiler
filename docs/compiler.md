@@ -223,7 +223,8 @@ documented below and in `docs/known-issues.md`.
 - Enumeration types may contain character literals; subtype ranges over
   character literals and `'Succ`/`'Pred` base-bound Constraint_Error checks
   are supported. Overloaded enumeration literals in typed contexts resolve
-  against the expected enumeration type.
+  against the expected enumeration type while respecting lexical shadowing by
+  local objects.
 - Generic support: formal scalar/enumeration types, formal objects with
   `in`/`out`/`in out` modes, generic package formal subprograms
   (`with function`/`with procedure` with named or positional actuals and

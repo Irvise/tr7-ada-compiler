@@ -2236,15 +2236,32 @@
               (start-task! value))
             result)))
        ((name)
-        (let ((name (cadr expr)))
-          (if (and expected (enum-type? expected))
-              (let loop ((lits (enum-literals expected)) (i 0))
-                (cond
-                  ((null? lits) (eval-name name env))
-                  ((and (symbol? (car lits)) (eq? (car lits) name))
-                   (make-enum-value expected i))
-                  (else (loop (cdr lits) (+ i 1)))))
-              (eval-name name env))))
+        (let* ((name (cadr expr))
+               (location (lookup-object name env))
+               (base-expected
+                (and expected (enum-type? expected)
+                     (enum-base-name expected)))
+               (literal-value
+                (and expected (enum-type? expected)
+                     (let loop ((lits (enum-literals expected)) (i 0))
+                       (cond
+                         ((null? lits) #f)
+                         ((and (symbol? (car lits))
+                               (eq? (car lits) name))
+                          (make-enum-value expected i))
+                         (else (loop (cdr lits) (+ i 1))))))))
+           (cond
+             ((and location
+                   (not (and literal-value
+                             (let ((value (location-get location)))
+                               (and (enum-value? value)
+                                    (not (eq? (enum-base-name
+                                               (enum-value-type value))
+                                              base-expected)))))))
+              (location-get location))
+             (literal-value literal-value)
+             (location (location-get location))
+             (else (eval-name name env)))))
        ((select)
         (eval-select expr env))
        ((apply)

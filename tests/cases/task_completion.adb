@@ -10,5 +10,6 @@ procedure Task_Completion is
    end T;
 begin
    T.E;
+   delay 0.01;
    Put_Line ("main-done");
 end Task_Completion;
