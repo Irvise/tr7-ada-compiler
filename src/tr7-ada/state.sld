@@ -66,6 +66,8 @@
     *separate-units*
     *generic-package-templates*
     *package-instance-origins*
+    *task-waits*
+    *task-pending-calls*
     *invoke-mapping-function*)
   (import (scheme base)
           (srfi 69))
@@ -135,5 +137,7 @@
     (define *separate-units* '())
     (define *generic-package-templates* '())
     (define *package-instance-origins* '())
+    (define *task-waits* '())
+    (define *task-pending-calls* '())
     (define *invoke-mapping-function* #f)
 ))
