@@ -15,13 +15,20 @@
           (scheme write)
           (tr7-ada util)
           (tr7-ada state)
+          (tr7-ada exact-numbers)
           (tr7-ada values)
           (tr7-ada types)
           (tr7-ada env)
           (tr7-ada text-io)
           (tr7-ada strings))
   (begin
-(define (decimal-valid-picture-value? item picture currency)
+(define (decimal-number value)
+  (if (exact-rational? value)
+      (exact-rational->flonum value)
+      value))
+
+(define (decimal-valid-picture-value? item0 picture currency)
+  (let ((item (decimal-number item0)))
   (if (not (picture-value? picture))
       #f
       (let* ((text (editing-uppercase-string (picture-value-string picture)))
@@ -66,11 +73,12 @@
                        (if (< v 10) n (loop (quotient v 10) (+ n 1))))))
         (and (or (not negative) sign?)
              (or (= capacity 0)
-                 (<= digits capacity))))))
+                 (<= digits capacity)))))))
 
 
-(define (decimal-round-split value fraction-digits)
-  (let* ((factor (expt 10 fraction-digits))
+(define (decimal-round-split value0 fraction-digits)
+  (let* ((value (decimal-number value0))
+         (factor (expt 10 fraction-digits))
          (scaled (exact (floor (+ (* (abs value) factor) 0.5))))
          (integer-part (quotient scaled factor))
          (fraction-part (remainder scaled factor))
@@ -105,8 +113,9 @@
                               radix-mark))))
 
 
-(define (decimal-image-string item picture currency fill separator radix-mark)
-  (let* ((chars (list->vector
+(define (decimal-image-string item0 picture currency fill separator radix-mark)
+  (let* ((item (decimal-number item0))
+         (chars (list->vector
                  (string->list
                   (editing-uppercase-string (picture-value-string picture)))))
          (original (list->vector (vector->list chars)))

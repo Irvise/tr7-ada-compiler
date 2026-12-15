@@ -430,7 +430,10 @@ documented below and in `docs/known-issues.md`.
 
 ## Expressions
 
-- Integer, real, string, character, and Boolean literals.
+- Integer, real, string, character, and Boolean literals. Real/universal-real
+  literals, including based real literals, are parsed into exact
+  arbitrary-precision rationals and evaluated with exact rational arithmetic
+  (`+ - * / **`, unary `-`, `abs`, comparisons, and membership ranges).
 - Names, indexing, record selection, and dotted package names.
 - Function calls, type conversions (`Integer (X)`, `Float (X)`, ...) and
   qualified expressions (`T'(X)`, `T'(...)`).
@@ -527,7 +530,12 @@ documented below and in `docs/known-issues.md`.
 - `out`/`in out` parameters alias the caller's location, so array elements can
   be passed directly.
 - Integer literals and arithmetic are limited to TR7's 62-bit fixnum range;
-  larger Ada literals are outside the supported subset.
+  larger Ada integer literals are outside the supported subset. Universal-real
+  literals and expressions (including cascaded named-number expressions and
+  based fractions) use exact arbitrary-precision rational arithmetic;
+  conversion to `Float`/floating types uses TR7 double precision, and
+  nonstatic universal-real expressions are not explicitly rounded to
+  `System.Max_Digits`.
 - Integer `Integer` is 32-bit; arithmetic uses Scheme's exact integers
   internally, and assignment range checks reject values outside the declared
   range. Intermediate overflow is therefore not detected until a value is

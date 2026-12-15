@@ -11,16 +11,24 @@
           (scheme char)
           (tr7-ada util)
           (tr7-ada state)
+          (tr7-ada exact-numbers)
           (tr7-ada values)
           (tr7-ada types)
           (tr7-ada env))
   (begin
+(define (calendar-number value)
+  (cond ((exact-rational? value) (exact-rational->flonum value))
+        ((number-value? value) (inexact value))
+        (else value)))
+
 (define (calendar-encode year month day seconds)
-  (+ (* year 10000.0) (* month 100.0) day
-     (/ seconds 86400.0)))
+  (+ (* (calendar-number year) 10000.0)
+     (* (calendar-number month) 100.0)
+     (calendar-number day)
+     (/ (calendar-number seconds) 86400.0)))
 
 (define (calendar-whole value)
-  (exact (round (floor value))))
+  (exact (round (floor (calendar-number value)))))
 
 (define (install-calendar-package! env)
   (let ((frame (make-frame))
@@ -63,22 +71,26 @@
      'seconds
      (builtin "ada.calendar.seconds"
               (lambda (args)
-                (* (- (car args) (floor (car args))) 86400.0)))
+                (let ((value (calendar-number (car args))))
+                  (* (- value (floor value)) 86400.0))))
      (list frame))
     (define-proc!
      '+
      (builtin "ada.calendar.+"
               (lambda (args)
-                (+ (car args) (/ (cadr args) 86400.0))))
+                (+ (calendar-number (car args))
+                   (/ (calendar-number (cadr args)) 86400.0))))
      (list frame))
     (define-proc!
      '-
      (builtin "ada.calendar.-"
               (lambda (args)
-                (if (and (number? (cadr args))
-                         (> (abs (cadr args)) 100000.0))
-                    (* (- (car args) (cadr args)) 86400.0)
-                    (- (car args) (/ (cadr args) 86400.0)))))
+                (let ((a (calendar-number (car args)))
+                      (b (calendar-number (cadr args))))
+                  (if (and (number? b)
+                           (> (abs b) 100000.0))
+                      (* (- a b) 86400.0)
+                      (- a (/ b 86400.0))))))
      (list frame))
     (register-package-frame! 'ada.calendar frame)
     (mirror-package! 'ada.calendar frame env)))

@@ -22,7 +22,12 @@ authoritative feature matrix is `docs/compiler.md`.
 - Arithmetic overflow is not checked on intermediate results. Bounds are
   checked when a value is assigned/returned through a bounded type.
 - Integer literals/arithmetic are limited to TR7's 62-bit fixnum range;
-  larger Ada literals are outside the supported subset.
+  larger Ada integer literals are outside the supported subset. Universal-real
+  literals and expressions use a separate exact arbitrary-precision rational
+  implementation, including based real literals; conversion to predefined
+  floating types uses TR7 double precision, and nonstatic universal-real
+  expressions remain exact rather than being explicitly rounded to
+  `System.Max_Digits`.
 - `Character` values above 127 are emitted as TR7 UTF-8 characters, while
   GNAT emits Latin-1 bytes for `Character'Image`. ASCII behaviour matches.
 - `'Address`, `'Size`, `'Alignment`, `'Position`, `'First_Bit` and
@@ -99,7 +104,7 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## ACATS
 
-Nine hundred seventy tests pass today (see `tests/acats/passing.txt`). Many tests still
+Nine hundred seventy-three tests pass today (see `tests/acats/passing.txt`). Many tests still
 fail at unsupported declarations such as advanced generic contracts,
 asynchronous tasking and remaining library packages. The harness is
 honest about this: `make acats` runs only the currently passing list.

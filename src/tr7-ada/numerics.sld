@@ -128,10 +128,24 @@
           (scheme inexact)
           (tr7-ada util)
           (tr7-ada state)
+          (tr7-ada exact-numbers)
           (tr7-ada values)
           (tr7-ada types)
           (tr7-ada env))
   (begin
+(define (numeric-real? value)
+  (or (number-value? value) (exact-rational? value)))
+
+(define (to-flonum value)
+  (cond ((exact-rational? value) (exact-rational->flonum value))
+        ((number-value? value) (inexact value))
+        (else (ada-internal-error "numeric conversion requires a number"))))
+
+(define (to-flonum-if-number value)
+  (cond ((exact-rational? value) (exact-rational->flonum value))
+        ((number? value) (inexact value))
+        (else value)))
+
 (define random-default-seed 123456789)
 (define random-modulus 2147483647)
 (define random-seed-limit 2147483646)
@@ -448,13 +462,13 @@
 (define (imaginary-type-complex-type type) (cadddr type))
 
 (define (make-imaginary-value type coefficient)
-  (vector 'imaginary type (inexact coefficient)))
+  (vector 'imaginary type (to-flonum coefficient)))
 (define (imaginary-value? value)
   (and (vector? value) (eq? (vector-ref value 0) 'imaginary)))
 (define (imaginary-value-type value) (vector-ref value 1))
 (define (imaginary-value-coefficient value) (vector-ref value 2))
 (define (imaginary-value-set-coefficient! value coefficient)
-  (vector-set! value 2 (inexact coefficient)))
+  (vector-set! value 2 (to-flonum coefficient)))
 
 (define (complex-value-type value) (record-value-type value))
 (define (complex-type-real-type complex-type)
@@ -466,14 +480,14 @@
   (let ((real-type (complex-type-real-type complex-type)))
     (make-record-value
      complex-type
-     (list (cons 're (make-cell real-type #t (inexact re)))
-           (cons 'im (make-cell real-type #t (inexact im)))))))
+     (list (cons 're (make-cell real-type #t (to-flonum re)))
+           (cons 'im (make-cell real-type #t (to-flonum im)))))))
 
 (define (complex-re value)
   (cond ((complex-value? value)
          (location-get (record-field-location value 're)))
         ((imaginary-value? value) 0.0)
-        ((number-value? value) (inexact value))
+        ((numeric-real? value) (to-flonum value))
         (else (ada-internal-error "Re requires a complex value"))))
 
 (define (complex-im value)
@@ -481,7 +495,7 @@
          (location-get (record-field-location value 'im)))
         ((imaginary-value? value)
          (imaginary-value-coefficient value))
-        ((number-value? value) 0.0)
+        ((numeric-real? value) 0.0)
         (else (ada-internal-error "Im requires a complex value"))))
 
 (define (complex-pair value)
@@ -686,7 +700,7 @@
            (sqrt (+ (* (car z) (car z)) (* (cdr z) (cdr z))))))
         ((imaginary-value? value)
          (abs (imaginary-value-coefficient value)))
-        ((number-value? value) (abs (inexact value)))
+        ((numeric-real? value) (abs (to-flonum value)))
         (else (ada-internal-error "Modulus requires a complex value"))))
 
 (define (complex-conjugate-value value)
@@ -723,11 +737,11 @@
           (let ((z (cp-integer-power (complex-pair left) right)))
             (make-complex-value ctype (car z) (cdr z))))
          (else
-          (let ((lp (if (number-value? left)
-                        (cons (inexact left) 0.0)
+          (let ((lp (if (numeric-real? left)
+                        (cons (to-flonum left) 0.0)
                         (complex-pair left)))
-                (rp (if (number-value? right)
-                        (cons (inexact right) 0.0)
+                (rp (if (numeric-real? right)
+                        (cons (to-flonum right) 0.0)
                         (complex-pair right))))
             (make-complex-value ctype (cp-pow lp rp)))))))
     ((and (imaginary-value? left) (imaginary-value? right))
@@ -751,9 +765,9 @@
               (raise-constraint! "imaginary division by zero")
               (/ (imaginary-value-coefficient left) den))))
        (else (ada-internal-error "unsupported Imaginary operation"))))
-    ((and (imaginary-value? left) (number-value? right))
+    ((and (imaginary-value? left) (numeric-real? right))
      (let ((a (imaginary-value-coefficient left))
-           (b (inexact right))
+           (b (to-flonum right))
            (itype (imaginary-value-type left))
            (ctype (imaginary-type-complex-type
                    (imaginary-value-type left))))
@@ -765,8 +779,8 @@
                   (raise-constraint! "division by zero")
                   (make-imaginary-value itype (/ a b))))
          (else (ada-internal-error "unsupported Imaginary/Real operation")))))
-    ((and (number-value? left) (imaginary-value? right))
-     (let ((a (inexact left))
+    ((and (numeric-real? left) (imaginary-value? right))
+     (let ((a (to-flonum left))
            (b (imaginary-value-coefficient right))
            (itype (imaginary-value-type right))
            (ctype (imaginary-type-complex-type
@@ -799,7 +813,7 @@
     ((+)
      (cond ((complex-value? value) value)
            ((imaginary-value? value) value)
-           ((number-value? value) value)
+           ((numeric-real? value) (to-flonum value))
            (else (ada-internal-error "+ requires a numeric value"))))
     ((-)
      (cond ((complex-value? value)
@@ -809,11 +823,11 @@
            ((imaginary-value? value)
             (make-imaginary-value (imaginary-value-type value)
                                   (- (imaginary-value-coefficient value))))
-           ((number-value? value) (- value))
+           ((numeric-real? value) (- (to-flonum value)))
            (else (ada-internal-error "- requires a numeric value"))))
     ((abs)
      (cond ((or (complex-value? value) (imaginary-value? value)
-                (number-value? value))
+                (numeric-real? value))
             (complex-modulus-of value))
            (else (ada-internal-error "abs requires a numeric value"))))
     (else (ada-internal-error "unsupported complex unary operation"))))
@@ -839,8 +853,8 @@
     (mirror-package! 'numerics frame env)))
 
 (define (math-num value where)
-  (if (number-value? value)
-      (inexact value)
+  (if (numeric-real? value)
+      (to-flonum value)
       (ada-internal-error
        (string-append where " requires a numeric argument"))))
 
@@ -895,8 +909,8 @@
     (if (= x 0.0) 1.0 (exp x))))
 
 (define (math-pow left right)
-  (let ((left (inexact left))
-        (right (inexact right)))
+  (let ((left (to-flonum left))
+        (right (to-flonum right)))
     (cond
       ((< left 0.0)
        (raise-argument-error! "negative left operand of **"))
@@ -978,7 +992,7 @@
         (raise-argument-error! "Arcsin argument outside -1 .. 1"))
     (let ((result (if (= x 0.0) 0.0 (asin x))))
       (if cycle-entry
-          (* result (/ (inexact (cdr cycle-entry)) math-two-pi))
+          (* result (/ (to-flonum (cdr cycle-entry)) math-two-pi))
           result))))
 
 (define (math-arccos-value entries)
@@ -991,7 +1005,7 @@
         (raise-argument-error! "Arccos argument outside -1 .. 1"))
     (let ((result (if (= x 1.0) 0.0 (acos x))))
       (if cycle-entry
-          (* result (/ (inexact (cdr cycle-entry)) math-two-pi))
+          (* result (/ (to-flonum (cdr cycle-entry)) math-two-pi))
           result))))
 
 (define (math-arctan-value entries)
@@ -1005,7 +1019,7 @@
                            "Arctan"))
     (let ((result (if (and (= y 0.0) (> x 0.0)) 0.0 (atan y x))))
       (if cycle-entry
-          (* result (/ (inexact (cdr cycle-entry)) math-two-pi))
+          (* result (/ (to-flonum (cdr cycle-entry)) math-two-pi))
           result))))
 
 (define (math-arccot-value entries)
@@ -1019,7 +1033,7 @@
                            "Arccot"))
     (let ((result (if (and (= y 0.0) (> x 0.0)) 0.0 (atan y x))))
       (if cycle-entry
-          (* result (/ (inexact (cdr cycle-entry)) math-two-pi))
+          (* result (/ (to-flonum (cdr cycle-entry)) math-two-pi))
           result))))
 
 (define (math-sinh-value value)
@@ -1069,7 +1083,7 @@
 
 (define (math-arctanh-value value)
   (let ((x (math-num value "Arctanh"))
-        (ax (abs (inexact value))))
+        (ax (abs (to-flonum value))))
     (cond ((> ax 1.0)
            (raise-argument-error! "Arctanh argument magnitude exceeds one"))
           ((= ax 1.0)
@@ -1079,7 +1093,7 @@
 
 (define (math-arccoth-value value)
   (let ((x (math-num value "Arccoth"))
-        (ax (abs (inexact value))))
+        (ax (abs (to-flonum value))))
     (cond ((< ax 1.0)
            (raise-argument-error! "Arccoth argument magnitude is below one"))
           ((= ax 1.0)
@@ -1108,8 +1122,8 @@
     (mirror-package! 'elementary_functions frame env)))
 
 (define (complex-real-value value where)
-  (if (number-value? value)
-      (inexact value)
+  (if (numeric-real? value)
+      (to-flonum value)
       (ada-internal-error (string-append where " requires a real argument"))))
 
 (define (complex-raw-entry entries name position)

@@ -3,7 +3,8 @@
   (export tokenize token-kind token-value token-line token-column
           token=? token-is-keyword? token-is-value?
           ada-keywords ada-keyword?)
-  (import (scheme base) (scheme char) (tr7-ada util))
+  (import (scheme base) (scheme char) (tr7-ada util)
+          (tr7-ada exact-numbers))
   (begin
 ;; ---------------------------------------------------------------------------
 ;;; Lexer
@@ -98,7 +99,6 @@
 
     (define (read-number)
       (let ((start pos))
-        ;; Integer part
         (read-digits)
         (let ((int-part (slice start pos)))
           (cond
@@ -116,10 +116,9 @@
                                 (char=? (current) #\_)))
                        (begin (bump!) (loop))
                        #f))
-                 (let ((int-digits (remove-underscores
-                                    (slice dig-start pos)))
-                       (has-fraction #f)
-                       (frac-digits ""))
+                 (when (= dig-start pos)
+                   (ada-error "invalid digits in based literal" line column))
+                 (let ((has-fraction #f))
                    (when (and (not (at-end?)) (char=? (current) #\.))
                      (set! has-fraction #t)
                      (bump!)
@@ -131,49 +130,37 @@
                                       (char=? (current) #\_)))
                              (begin (bump!) (loop))
                              #f))
-                       (set! frac-digits
-                             (remove-underscores (slice fs pos)))))
+                       (when (= fs pos)
+                         (ada-error "invalid fractional digits in based literal"
+                                    line column))))
                    (unless (and (not (at-end?)) (char=? (current) #\#))
                      (ada-error "missing '#' in based literal" line column))
                    (bump!)
-                   (let ((int-value (string->number int-digits base))
-                         (frac-value 0)
-                         (raw 0))
-                     (unless int-value
-                       (ada-error "invalid digits in based literal" line column))
-                     (when (and has-fraction
-                                (> (string-length frac-digits) 0))
-                       (let ((fv (string->number frac-digits base)))
-                         (unless fv
-                           (ada-error "invalid fractional digits" line column))
-                         (set! frac-value fv)))
-                     (let ((value (+ int-value
-                                     (if has-fraction
-                                         (/ frac-value
-                                            (expt base (string-length frac-digits)))
-                                         0))))
-                       (let ((exp 0))
-                         (when (and (not (at-end?))
-                                    (char=? (char-downcase (current)) #\e))
-                           (bump!)
-                           (let ((sign 1))
-                             (when (and (not (at-end?))
-                                        (memv (current) '(#\+ #\-)))
-                               (when (char=? (current) #\-) (set! sign -1))
-                               (bump!))
-                             (let ((es pos))
-                               (read-digits)
-                               (let ((ev (string->number
-                                          (remove-underscores
-                                           (slice es pos)))))
-                                 (unless ev
-                                   (ada-error "invalid exponent" line column))
-                                 (set! exp (* sign ev))))))
-                         (let ((result (* value (expt base exp))))
-                           (if (or has-fraction (< exp 0))
-                               (make-token 'real (inexact result) line column)
-                               (make-token 'int result line column)))))))))
-            )
+                   (let ((negative-exp? #f))
+                     (when (and (not (at-end?))
+                                (char=? (char-downcase (current)) #\e))
+                       (bump!)
+                       (when (and (not (at-end?))
+                                  (memv (current) '(#\+ #\-)))
+                         (when (char=? (current) #\-)
+                           (set! negative-exp? #t))
+                         (bump!))
+                       (let ((es pos))
+                         (read-digits)
+                         (when (= es pos)
+                           (ada-error "invalid exponent" line column))))
+                     (let* ((raw (slice start pos))
+                            (value
+                             (guard (e (#t (ada-error "invalid based literal"
+                                                      line column)))
+                               (parse-exact-real raw))))
+                       (if (or has-fraction negative-exp?)
+                           (make-token 'real value line column)
+                           (let ((n (exact-rational->fixnum value)))
+                             (if n
+                                 (make-token 'int n line column)
+                                 (ada-error "integer literal out of range"
+                                            line column))))))))))
             ;; Ordinary decimal literal.
             (else
              (let ((is-real #f))
@@ -187,12 +174,33 @@
                  (set! is-real #t)
                  (bump!)
                  (when (and (not (at-end?)) (memv (current) '(#\+ #\-))) (bump!))
-                 (read-digits))
+                 (let ((es pos))
+                   (read-digits)
+                   (when (= es pos)
+                     (ada-error "invalid exponent" line column))))
                (let* ((raw (slice start pos))
-                      (clean (remove-underscores raw))
-                      (num (string->number clean)))
-                 (unless num (ada-error "invalid numeric literal" line column))
-                 (make-token (if is-real 'real 'int) num line column))))))))
+                      (clean (remove-underscores raw)))
+                 (if is-real
+                     (let ((value
+                            (guard (e (#t (ada-error "invalid numeric literal"
+                                                     line column)))
+                              (parse-exact-real raw))))
+                       (make-token 'real value line column))
+                     (let ((num
+                            (if (> (string-length clean) 18)
+                                (let ((r (guard
+                                          (e (#t (ada-error
+                                                  "invalid numeric literal"
+                                                  line column)))
+                                          (parse-exact-real clean))))
+                                  (or (exact-rational->fixnum r)
+                                      (ada-error
+                                       "integer literal out of range"
+                                       line column)))
+                                (string->number clean))))
+                       (unless num
+                         (ada-error "invalid numeric literal" line column))
+                       (make-token 'int num line column))))))))))
 
     (define (read-string-literal)
       ;; Opening quote has not been consumed yet.
