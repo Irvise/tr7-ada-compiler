@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-127 passed, 0 failed, 0 skipped
+128 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -69,6 +69,7 @@ Covered by the differential suite:
 | `task_accept_scope` | accept parameter child scope and shadowing of task-local objects |
 | `tasking_error` | catchable Tasking_Error on entry call to terminated task |
 | `task_family_range` | entry family index bounds check raising Constraint_Error |
+| `nested_rendezvous` | nested task entry call from inside an accept body with task context restoration |
 | `controlled_finalize` | Ada.Finalization, controlled package objects and finalization |
 | `controlled_assignment` | controlled Initialize/Adjust/Finalize on declaration and assignment |
 | `controlled_scope` | per-scope controlled finalization at block exit |

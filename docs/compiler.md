@@ -194,9 +194,10 @@ documented below and in `docs/known-issues.md`.
   `terminate`/delay branches, resumable cooperative task execution via
   continuations, accept parameters in a child scope that shadows without
   clobbering task-local objects, entry-family index Constraint_Error checks,
-  catchable Tasking_Error on calls to terminated tasks, and draining runnable
-  task continuations at program/master completion before controlled
-  finalization. Entry calls are still simulated synchronously.
+  catchable Tasking_Error on calls to terminated tasks, nested task entry
+  calls from within accept bodies with saved/restored task context, and
+  draining runnable task continuations at program/master completion before
+  controlled finalization. Entry calls are still simulated synchronously.
 - Derived subprograms are inherited with substituted profiles, including
   their original default expressions.
 - Subprogram parameters with `in`, `out`, `in out`, and defaults; calls may
