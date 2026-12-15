@@ -34,7 +34,8 @@
 
 (define (dotted-operator-suffix name)
   (let ((text (symbol->string name)))
-    (let loop ((ops '("=" "/=" "<" "<=" ">" ">=" "+" "-" "*" "/" "**" "&")))
+    (let loop ((ops '("=" "/=" "<" "<=" ">" ">=" "+" "-" "*" "/" "**" "&"
+                      "and" "or" "xor" "not" "abs" "mod" "rem")))
       (cond ((null? ops) #f)
             ((string-suffix? (string-append "." (car ops)) text)
              (string->symbol (car ops)))

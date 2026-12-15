@@ -482,11 +482,17 @@
            (list 'object-decl names #t #f init)))
         (else
          (let ((ty (parse-type-spec)))
-           (let ((init (if (accept-value! ":=")
-                           (parse-expression)
-                           #f)))
-             (expect-value! ";")
-             (list 'object-decl names is-constant ty init))))))))
+           (cond
+             ((accept-keyword! 'renames)
+              (let ((target (parse-name)))
+                (expect-value! ";")
+                (list 'object-decl names #f ty (list 'renames target))))
+             (else
+              (let ((init (if (accept-value! ":=")
+                              (parse-expression)
+                              #f)))
+                (expect-value! ";")
+                (list 'object-decl names is-constant ty init))))))))))
 
 (define (parse-discriminant-list)
   (expect-value! "(")
@@ -939,7 +945,7 @@
        (list 'raise-stmt exception message)))
     ((peek-keyword? 'goto)
      (advance-token!)
-     (let ((label (expect-ident!)))
+     (let ((label (parse-selected-name)))
        (expect-value! ";")
        (list 'goto label)))
     ((and (eq? (token-kind (peek-token)) 'op)

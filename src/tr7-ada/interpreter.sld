@@ -2468,29 +2468,47 @@
              (nullary-function-call (lookup-proc full env) env))
             ((lookup-type full env) (lookup-type full env))
             (else
-             (let ((base (eval-expr (cadr expr) env)))
-               (cond
-                 ((protected-value? base)
-                  (protected-select base (caddr expr) env))
-                 ((access-value? base)
-                  (let ((target (dereference-access base)))
-                    (cond
-                      ((eq? (caddr expr) 'all) target)
-                      ((protected-value? target)
-                       (protected-select target (caddr expr) env))
-                      ((record-value? target)
-                       (location-get
-                        (record-field-location target (caddr expr))))
-                      (else
-                       (ada-internal-error
-                        "access target has no such component")))))
-                 ((record-value? base)
-                  (location-get
-                   (record-field-location base (caddr expr))))
-                 (else
-                  (ada-internal-error
-                   (string-append "cannot select component "
-                                  (symbol->string (caddr expr))))))))))
+             (let ((base (guard (e (#t 'failed))
+                           (eval-expr (cadr expr) env))))
+               (if (or (eq? base 'failed)
+                       (procedure-value? base)
+                       (builtin? base)
+                       (overload-set? base)
+                       (task-value? base)
+                       (task-type? base))
+                   (let* ((suffix (symbol-last-suffix full))
+                          (location (and suffix (lookup-object suffix env)))
+                          (proc (and suffix (not location)
+                                     (lookup-proc suffix env))))
+                     (cond
+                       (location (location-get location))
+                       (proc (nullary-function-call proc env))
+                       (else
+                        (ada-internal-error
+                         (string-append "cannot resolve expanded name "
+                                        (symbol->string full))))))
+                   (cond
+                     ((protected-value? base)
+                      (protected-select base (caddr expr) env))
+                     ((access-value? base)
+                      (let ((target (dereference-access base)))
+                        (cond
+                          ((eq? (caddr expr) 'all) target)
+                          ((protected-value? target)
+                           (protected-select target (caddr expr) env))
+                          ((record-value? target)
+                           (location-get
+                            (record-field-location target (caddr expr))))
+                          (else
+                           (ada-internal-error
+                            "access target has no such component")))))
+                     ((record-value? base)
+                      (location-get
+                       (record-field-location base (caddr expr))))
+                     (else
+                      (ada-internal-error
+                       (string-append "cannot select component "
+                                      (symbol->string (caddr expr)))))))))))
         (let ((base (eval-expr (cadr expr) env)))
           (cond
             ((protected-value? base)
@@ -4865,16 +4883,28 @@
     ((and (pair? expr) (eq? (car expr) 'select))
      (let ((full (dotted-name expr)))
        (or (and full (lookup-object full env))
-           (let ((base-location (location-of-object (cadr expr) env)))
-             (and base-location
-                  (record-value? (location-get base-location))
-                  (let* ((field (record-field-location
-                                 (location-get base-location) (caddr expr)))
-                         (mutable (location-mutable? base-location)))
-                    (make-location
-                     (location-type field) mutable
-                     (lambda () (location-get field))
-                     (lambda (v) (location-set! field v)))))))))
+           (let ((suffix (and full (symbol-last-suffix full))))
+             (and suffix
+                  (let ((base-location
+                         (guard (e (#t #f))
+                           (location-of-object (cadr expr) env))))
+                    (if base-location
+                        (and (record-value? (location-get base-location))
+                             (let* ((field (record-field-location
+                                            (location-get base-location)
+                                            (caddr expr)))
+                                    (mutable (location-mutable? base-location)))
+                               (make-location
+                                (location-type field) mutable
+                                (lambda () (location-get field))
+                                (lambda (v) (location-set! field v)))))
+                        (let ((direct (lookup-object suffix env)))
+                          (or direct
+                              (guard (e (#t #f))
+                                (let ((base (eval-expr (cadr expr) env)))
+                                  (and (record-value? base)
+                                       (record-field-location
+                                        base (caddr expr))))))))))))))
     (else #f)))
 
 (define (array-index-offset array indices where)
@@ -5771,6 +5801,11 @@
             (type-spec (cadddr decl))
             (type (if type-spec (resolve-type-spec type-spec env) #f))
             (init (car (cddddr decl))))
+       (if (and (pair? init) (eq? (car init) 'renames))
+           (let ((target (eval-lvalue (cadr init) env)))
+             (for-each (lambda (name)
+                         (define-object! name target env))
+                       names))
        (for-each
         (lambda (name)
           (let* ((raw-value
@@ -5812,7 +5847,7 @@
                 (controlled-tree-operation!
                  (if init 'adjust 'initialize)
                  object-type location env)))))
-        names)))
+        names))))
     ((exception-decl)
      (for-each
       (lambda (name)
@@ -6086,12 +6121,18 @@
                          (or (scalar-type? base) (enum-type? base)))
                 (record-derived-type-parent! (type-name descriptor)
                                              (type-name base)))
-              (if (or (scalar-type? base) (enum-type? base))
-                  (derive-primitive-subprograms!
-                   base
-                   (if range-constrained base descriptor)
-                   (if range-constrained base descriptor)
-                   env))))))
+              (when (and (not (private-type? base))
+                         (not (record-type? base)))
+                (derive-primitive-subprograms!
+                 base
+                 (if range-constrained base descriptor)
+                 (if range-constrained base descriptor)
+                 env))))))
+       (when (and (eq? (car def) 'derived-def)
+                  (scalar-type? descriptor)
+                  (eq? (scalar-base descriptor) 'boolean))
+         (define-object! 'false (make-cell descriptor #f #f) env)
+         (define-object! 'true (make-cell descriptor #f #t) env))
        (if (enum-type? descriptor)
            (let loop ((literals (enum-literals descriptor)) (i 0))
              (when (pair? literals)
@@ -6345,15 +6386,16 @@
      (let* ((formals (cadr decl))
             (unit (caddr decl)))
        (exec-declarations formals env)
-       (exec-declaration unit env)
        (cond
          ((eq? (car unit) 'package-spec)
           (register-generic-package-template! (cadr unit) formals unit))
-         ((memq (car unit)
-                '(subprogram subprogram-forward subprogram-rename))
-          (set! *generic-subprogram-formals*
-                (cons (cons (cadr unit) formals)
-                      *generic-subprogram-formals*))))))
+         (else
+          (exec-declaration unit env)
+          (if (memq (car unit)
+                    '(subprogram subprogram-forward subprogram-rename))
+              (set! *generic-subprogram-formals*
+                    (cons (cons (cadr unit) formals)
+                          *generic-subprogram-formals*)))))))
     ((package-instantiation)
      (let* ((name (cadr decl))
             (target (caddr decl))
@@ -6567,15 +6609,14 @@
             (decls (caddr decl))
             (stmts (cadddr decl))
             (contexts (car (cddddr decl)))
-            (template (find-generic-package-template name))
-            (frame (or (find-package-frame name)
-                       (ada-internal-error "package body without spec")))
-            (penv (package-scope-env frame name env)))
+            (template (find-generic-package-template name)))
        (if template
            (begin
              (vector-set! template 4 decls)
              (vector-set! template 5 stmts))
-           (begin
+           (let* ((frame (or (find-package-frame name)
+                             (ada-internal-error "package body without spec")))
+                  (penv (package-scope-env frame name env)))
              (apply-use-clauses! contexts frame env)
              (exec-declarations decls penv)
              (mirror-package! name frame env)
@@ -6615,11 +6656,17 @@
   (and (pair? stmt) (eq? (car stmt) 'labeled)
        (cadr stmt)))
 
+(define (label-name-matches? actual requested)
+  (or (eq? actual requested)
+      (let ((suffix (symbol-last-suffix requested)))
+        (and suffix (eq? actual suffix)))))
+
 (define (find-label-index label stmts)
   (let loop ((rest stmts) (index 0))
-    (cond ((null? rest) #f)
-          ((eq? (statement-label (car rest)) label) index)
-          (else (loop (cdr rest) (+ index 1))))))
+    (cond
+      ((null? rest) #f)
+      ((label-name-matches? (statement-label (car rest)) label) index)
+      (else (loop (cdr rest) (+ index 1))))))
 
 (define (execute-statements stmts env)
   (define (run-from rest)

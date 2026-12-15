@@ -217,7 +217,15 @@ documented below and in `docs/known-issues.md`.
   their original default expressions.
 - Subprogram parameters with `in`, `out`, `in out`, optional `aliased`
   qualifiers, and defaults; calls may omit trailing defaulted parameters.
-  Renaming declarations (`function F ... renames G;`) are supported.
+  Renaming declarations are supported for subprograms and objects, including
+  renames of scalar variables and array elements.
+- Expanded names may denote entities inside packages, generic packages,
+  subprograms, tasks, accept bodies, named blocks and loops, including
+  expanded operator names such as `P."AND"` and derived Boolean literals.
+- Derived primitive subprograms are inherited for scalar, enumeration,
+  array and record types, including nested-package and derived-array
+  expanded names. Selecting an absent variant record component raises a
+  catchable `Constraint_Error`.
 - Operator-symbol subprogram names (`function "+" ...`), unary and binary
   operator calls, and operator renaming.
 - Enumeration types may contain character literals; subtype ranges over

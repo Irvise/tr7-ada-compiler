@@ -440,8 +440,8 @@
   (let ((entry (assq field (record-value-fields record))))
     (if entry
         (cdr entry)
-        (ada-internal-error (string-append "no record component "
-                                          (symbol->string field))))))
+        (raise-constraint! (string-append "no record component "
+                                         (symbol->string field))))))
 
 ;; ---------------------------------------------------------------------------
 ;;; Type checking

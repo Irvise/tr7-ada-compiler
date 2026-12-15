@@ -611,6 +611,15 @@
              (cadr entry)
              (loop (cdr frames))))))))
 
+(define (scope-lookup-package-local scope name)
+  (let loop ((frames scope))
+    (and (pair? frames)
+         (let ((entry (and (symbol? name)
+                           (assq name (caddr (car frames))))))
+           (if entry
+               (cadr entry)
+               (loop (cdr frames)))))))
+
 (define (scope-lookup-body-package scope name)
   (let loop ((frames scope))
     (cond
@@ -625,15 +634,31 @@
              (loop (cdr frames))))))))
 
 (define (type-def-enum-literals def)
-  (if (and (pair? def) (eq? (car def) 'enum-def) (pair? (cdr def)))
-      (let loop ((xs (let ((lits (cadr def)))
-                       (if (list? lits) lits (list lits))))
-                  (acc '()))
-        (cond
-          ((null? xs) (reverse acc))
-          ((symbol? (car xs)) (loop (cdr xs) (cons (car xs) acc)))
-          (else (loop (cdr xs) acc))))
-      '()))
+  (if (not (and (pair? def) (pair? (cdr def))))
+      '()
+      (cond
+        ((eq? (car def) 'enum-def)
+         (let loop ((xs (let ((lits (cadr def)))
+                          (if (list? lits) lits (list lits))))
+                     (acc '()))
+           (cond
+             ((null? xs) (reverse acc))
+             ((symbol? (car xs)) (loop (cdr xs) (cons (car xs) acc)))
+             (else (loop (cdr xs) acc)))))
+        ((eq? (car def) 'derived-def)
+         (let ((base (cadr def)))
+           (let loop ((spec base))
+             (cond
+               ((and (pair? spec) (eq? (car spec) 'range-type))
+                (loop (cadr spec)))
+               ((and (pair? spec) (eq? (car spec) 'type-ref))
+                (let ((name (cadr spec)))
+                  (cond
+                    ((eq? name 'boolean) '(false true))
+                    (else '()))))
+               ((eq? spec 'boolean) '(false true))
+               (else '())))))
+        (else '()))))
 
 (define (decl-direct-value-names decl)
   (if (not (pair? decl))
@@ -977,7 +1002,11 @@
           (symbol? (cadr (cadr tree))))
      (let* ((base-name (cadr (cadr tree)))
             (member (caddr tree))
-            (exports (scope-lookup-package scope base-name)))
+            (exports
+             (if (scope-lookup-package-local scope base-name)
+                 (scope-package-exports-transitive scope base-name)
+                 (and (not (scope-visible-name? scope base-name))
+                      (scope-package-exports-transitive scope base-name)))))
        (walk-scope-mode (cadr tree) scope generic-actual?)
        (when (and exports (symbol? member))
          (let ((full (string->symbol
@@ -1397,7 +1426,9 @@
                                  "'")))))
            (walk-scope target scope)
            (walk-scope value scope)))
-        ((labeled) (walk-scope-stmt (caddr stmt) scope))
+        ((labeled)
+         (walk-scope-stmt (caddr stmt)
+                          (scope-add-values scope (list (cadr stmt)))))
         ((goto) #t)
         ((exit)
          (when (caddr stmt) (walk-scope (caddr stmt) scope)))
@@ -1438,9 +1469,16 @@
         ((accept-stmt)
          (let* ((params (if (>= (length stmt) 4) (list-ref stmt 3) '()))
                 (body (if (>= (length stmt) 5) (list-ref stmt 4) '()))
+                (accept-name (if (and (>= (length stmt) 2)
+                                      (symbol? (cadr stmt)))
+                                 (list (cadr stmt))
+                                 '()))
                 (inner (scope-add-value-types
-                        (scope-add-values scope
-                                          (parameter-list-names params))
+                        (scope-add-values
+                         (scope-add-values scope
+                                           (append accept-name
+                                                   (parameter-list-names params)))
+                         accept-name)
                         (parameter-value-types params))))
            (walk-param-decls params scope)
            (walk-scope-stmts body inner)))
@@ -2042,7 +2080,9 @@
            (static-check-statement target labels constants
                                    loops return-context))))
     ((goto)
-     (if (not (memq (cadr stmt) labels))
+     (if (not (or (memq (cadr stmt) labels)
+                  (let ((suffix (dotted-symbol-suffix (cadr stmt))))
+                    (and suffix (memq suffix labels)))))
          (check-error
           (string-append "goto target '"
                          (symbol->string (cadr stmt))
