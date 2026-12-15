@@ -102,7 +102,8 @@ documented below and in `docs/known-issues.md`.
   block/subprogram/package scopes, package `use` visibility, private spec
   parts hidden from clients while package bodies/child units retain private
   visibility, package renames and inherited primitive visibility from derived
-  parent packages, duplicate or overlapping case choices, duplicate
+  parent packages, static category checking of obvious literal/named
+  initializers and assignments against predefined scalar/string types, duplicate or overlapping case choices, duplicate
   exception choices, misplaced/multiple `others` choices in case alternatives and
   exception handlers, `use`/`use type` clauses naming
   undeclared packages, and bare type references that name no declared/

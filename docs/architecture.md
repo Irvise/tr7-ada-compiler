@@ -50,7 +50,7 @@ The pipeline lives in standard Scheme libraries under `src/tr7-ada/`:
 - `formatting.sld` -- bounded-string formatting and `Decimal_Output`
   picture rendering/package installation
 - `runtime-values.sld` -- type compatibility/coercion, copying, value
-  equality/ordering and tagged-type coverage helpers
+  equality/ordering, controlled/tagged-type coverage helpers
 - `tasking.sld` -- task/protected-object metadata and AST-wait helpers
 - `names.sld` -- dotted-name, generic instantiation AST and type-substitution
   helpers

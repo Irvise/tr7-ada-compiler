@@ -446,7 +446,7 @@
 (define *protected-exports* '())
 
 (define (make-scope values types)
-  (list (list values types '())))
+  (list (list values types '() '())))
 
 (define (scope-add-values scope names)
   (if (null? names)
@@ -454,7 +454,8 @@
       (let ((frame (car scope)))
         (cons (list (append names (car frame))
                     (cadr frame)
-                    (caddr frame))
+                    (caddr frame)
+                    (cadddr frame))
               (cdr scope)))))
 
 (define (scope-add-types scope names)
@@ -463,7 +464,8 @@
       (let ((frame (car scope)))
         (cons (list (car frame)
                     (append names (cadr frame))
-                    (caddr frame))
+                    (caddr frame)
+                    (cadddr frame))
               (cdr scope)))))
 
 (define (scope-add-package scope name exports . full-arg)
@@ -477,7 +479,7 @@
                   (cons (list name exports full)
                         (filter-package name packages))
                   (cons (list name exports full) packages))))
-        (cons (list (car frame) (cadr frame) packages)
+        (cons (list (car frame) (cadr frame) packages (cadddr frame))
               (cdr scope)))))
 
 (define (filter-package name packages)
@@ -505,6 +507,95 @@
 
 (define (scope-add-exports scope exports)
   (scope-add-types (scope-add-values scope (car exports)) (cdr exports)))
+
+(define (scope-add-value-types scope bindings)
+  (if (null? bindings)
+      scope
+      (let ((frame (car scope)))
+        (cons (list (car frame) (cadr frame) (caddr frame)
+                    (append bindings (cadddr frame)))
+              (cdr scope)))))
+
+(define (scope-lookup-value-type scope name)
+  (let loop ((frames scope))
+    (and (pair? frames)
+         (or (let ((entry (assq name (cadddr (car frames)))))
+               (and entry (cdr entry)))
+             (loop (cdr frames))))))
+
+(define (decl-direct-value-types decl)
+  (if (and (pair? decl)
+           (eq? (car decl) 'object-decl)
+           (>= (length decl) 4)
+           (list? (cadr decl)))
+      (let ((names (cadr decl))
+            (type-spec (list-ref decl 3)))
+        (map (lambda (n) (cons n type-spec)) names))
+      '()))
+
+(define (collect-decl-list-value-types decls)
+  (let loop ((ds decls) (acc '()))
+    (cond
+      ((null? ds) acc)
+      ((and (pair? (car ds)) (eq? (caar ds) 'private-part))
+       (loop (cdr ds)
+             (append (collect-decl-list-value-types (cadr (car ds)))
+                     acc)))
+      (else
+       (loop (cdr ds)
+             (append (decl-direct-value-types (car ds)) acc))))))
+
+(define (parameter-value-types params)
+  (let loop ((ps params) (acc '()))
+    (cond
+      ((null? ps) acc)
+      ((and (pair? (car ps)) (>= (length (car ps)) 3)
+            (symbol? (caar ps)))
+       (loop (cdr ps) (cons (cons (caar ps) (caddr (car ps))) acc)))
+      (else (loop (cdr ps) acc)))))
+
+(define (predefined-type-category name)
+  (cond
+    ((memq name '(integer natural positive short_integer long_integer
+                  long_long_integer float short_float long_float
+                  long_long_float duration))
+     'numeric)
+    ((eq? name 'boolean) 'boolean)
+    ((memq name '(character wide_character wide_wide_character)) 'character)
+    ((memq name '(string wide_string wide_wide_string)) 'string)
+    (else #f)))
+
+(define (type-spec-category spec)
+  (if (and (pair? spec)
+           (eq? (car spec) 'type-ref)
+           (symbol? (cadr spec))
+           (not (dotted-symbol? (cadr spec))))
+      (predefined-type-category (cadr spec))
+      #f))
+
+(define (expression-category expr scope)
+  (if (not (pair? expr))
+      #f
+      (case (car expr)
+        ((int real) 'numeric)
+        ((char) 'character)
+        ((string) 'string)
+        ((name)
+         (let ((name (cadr expr)))
+           (cond
+             ((memq name '(true false)) 'boolean)
+             (else
+              (let ((type-spec (scope-lookup-value-type scope name)))
+                (and type-spec (type-spec-category type-spec)))))))
+        (else #f))))
+
+(define (check-expression-category type-spec expr scope label)
+  (let ((declared (type-spec-category type-spec))
+        (actual (expression-category expr scope)))
+    (when (and declared actual (not (eq? declared actual)))
+      (check-error
+       (string-append "incompatible expression type for "
+                      label)))))
 
 (define (scope-lookup-package scope name)
   (let loop ((frames scope))
@@ -1128,6 +1219,8 @@
 (define (walk-scope-decls decls scope)
   (let* ((names (collect-decl-list-names decls))
          (scope (scope-add-exports scope names))
+         (scope (scope-add-value-types
+                 scope (collect-decl-list-value-types decls)))
          (scope (scope-add-decl-packages scope decls))
          (scope (scope-apply-decl-uses scope decls))
          (scope (scope-add-derived-parent-packages scope decls)))
@@ -1150,6 +1243,8 @@
            (when ret (walk-scope ret scope))
            (let* ((inner (scope-add-values
                           scope (parameter-list-names params)))
+                  (inner (scope-add-value-types
+                          inner (parameter-value-types params)))
                   (inner (if (>= (length decl) 2)
                              (scope-add-values inner (list (cadr decl)))
                              inner))
@@ -1176,7 +1271,20 @@
                 (local (collect-record-component-names def '()))
                 (inner (scope-add-values scope local)))
            (walk-scope (cdr decl) inner)))
-        ((object-decl generic-object-decl exception-decl)
+        ((object-decl)
+         (let ((type-spec (if (>= (length decl) 4) (list-ref decl 3) #f))
+               (init (if (>= (length decl) 5) (list-ref decl 4) #f)))
+           (when (and type-spec init)
+             (check-expression-category
+              type-spec init scope
+              (string-append "object '"
+                             (if (and (pair? (cadr decl))
+                                      (symbol? (car (cadr decl))))
+                                 (symbol->string (car (cadr decl)))
+                                 "?")
+                             "'")))
+           (walk-scope (cddr decl) scope)))
+        ((generic-object-decl exception-decl)
          (walk-scope (cddr decl) scope))
         ((use-clause use-type-clause) #t)
         ((package-spec)
@@ -1259,6 +1367,8 @@
            (when cond-expr (walk-scope cond-expr scope))
            (let* ((inner (scope-add-values
                           scope (parameter-list-names params)))
+                  (inner (scope-add-value-types
+                          inner (parameter-value-types params)))
                   (inner (walk-scope-decls decls inner)))
              (walk-scope-stmts body inner))))
         ((package-instantiation subprogram-instantiation)
@@ -1274,8 +1384,18 @@
       #t
       (case (car stmt)
         ((assign)
-         (walk-scope (cadr stmt) scope)
-         (walk-scope (caddr stmt) scope))
+         (let ((target (cadr stmt))
+               (value (caddr stmt)))
+           (when (and (pair? target) (eq? (car target) 'name))
+             (let ((type-spec (scope-lookup-value-type scope (cadr target))))
+               (when type-spec
+                 (check-expression-category
+                  type-spec value scope
+                  (string-append "assignment to '"
+                                 (symbol->string (cadr target))
+                                 "'")))))
+           (walk-scope target scope)
+           (walk-scope value scope)))
         ((labeled) (walk-scope-stmt (caddr stmt) scope))
         ((goto) #t)
         ((exit)
@@ -1316,11 +1436,13 @@
            (walk-scope-stmts (caddr stmt) inner)))
         ((accept-stmt)
          (let* ((params (if (>= (length stmt) 4) (list-ref stmt 3) '()))
-                (body (if (>= (length stmt) 5) (list-ref stmt 4) '())))
+                (body (if (>= (length stmt) 5) (list-ref stmt 4) '()))
+                (inner (scope-add-value-types
+                        (scope-add-values scope
+                                          (parameter-list-names params))
+                        (parameter-value-types params))))
            (walk-param-decls params scope)
-           (walk-scope-stmts
-            body (scope-add-values scope
-                                   (parameter-list-names params)))))
+           (walk-scope-stmts body inner)))
         ((exception-handlers)
          (for-each
           (lambda (handler)
@@ -1343,7 +1465,9 @@
                 (init (cadddr stmt))
                 (body (car (cddddr stmt))))
            (walk-scope type scope)
-           (let ((inner (scope-add-values scope (list name))))
+           (let ((inner (scope-add-value-types
+                         (scope-add-values scope (list name))
+                         (list (cons name type)))))
              (when init (walk-scope init inner))
              (walk-scope-stmts body inner))))
         ((delay-stmt) (walk-scope (cadr stmt) scope))

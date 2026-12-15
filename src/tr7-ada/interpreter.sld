@@ -804,20 +804,6 @@
     #f))
 
 
-(define (controlled-type? type)
-  (and (record-type? type)
-       (or (record-descendant-of? type 'controlled)
-           (record-descendant-of? type 'limited_controlled))))
-
-(define (controlled-contains? type)
-  (cond
-    ((controlled-type? type) #t)
-    ((record-type? type)
-     (any (lambda (field) (controlled-contains? (cadr field)))
-          (record-fields type)))
-    ((array-type? type) (controlled-contains? (array-element-type type)))
-    (else #f)))
-
 (define (type-default-value name)
   (let ((entry (assq name *type-default-values*)))
     (and entry (cdr entry))))

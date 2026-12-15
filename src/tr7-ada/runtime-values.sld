@@ -13,6 +13,8 @@
     value-equal?
     compare-values
     interfaces-of
+    controlled-type?
+    controlled-contains?
     register-type-interfaces!
     record-is-covered?
     record-descendant-of?)
@@ -379,4 +381,19 @@
                ((eq? op >=) (string>=? a b))
                (else #f)))
         (else (ada-internal-error "incomparable values in relational operator"))))
+
+(define (controlled-type? type)
+  (and (record-type? type)
+       (or (record-descendant-of? type 'controlled)
+           (record-descendant-of? type 'limited_controlled))))
+
+(define (controlled-contains? type)
+  (cond
+    ((controlled-type? type) #t)
+    ((record-type? type)
+     (any (lambda (field) (controlled-contains? (cadr field)))
+          (record-fields type)))
+    ((array-type? type) (controlled-contains? (array-element-type type)))
+    (else #f)))
+
 ))
