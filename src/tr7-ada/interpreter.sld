@@ -8921,29 +8921,33 @@
                   ((string? base)
                    (if (not (= (length values) 1))
                        #f
-                       (let ((index (car values)))
-                         (let ((inner (string-lvalue base index mutable env)))
-                           (if base-location
-                               (make-location
-                                (location-type inner) mutable
-                                (lambda ()
-                                  (let ((current (location-get base-location)))
-                                    (if (string? current)
-                                        (location-get
-                                         (string-lvalue current index
-                                                        mutable env))
-                                        (location-get inner))))
-                                (lambda (v)
-                                  (let* ((current (location-get base-location))
-                                         (copy (copy-string-with-bounds current))
-                                         (loc (string-lvalue copy index
-                                                             mutable env)))
-                                    (location-set! loc v)
-                                    (location-set! base-location copy)))
-                                (list 'string-index
-                                      (location-identity base-location)
-                                      index))
-                               inner)))))
+                       (let* ((index (car values))
+                              (base-type (and base-location
+                                              (location-type base-location)))
+                              (inner (string-lvalue base index mutable env
+                                                    base-type)))
+                         (if base-location
+                             (make-location
+                              (location-type inner) mutable
+                              (lambda ()
+                                (let ((current (location-get base-location)))
+                                  (if (string? current)
+                                      (location-get
+                                       (string-lvalue current index
+                                                      mutable env base-type))
+                                      (location-get inner))))
+                              (lambda (v)
+                                (let* ((current (location-get base-location))
+                                       (copy (copy-string-with-bounds current))
+                                       (loc (string-lvalue copy index
+                                                           mutable env
+                                                           base-type)))
+                                  (location-set! loc v)
+                                  (location-set! base-location copy)))
+                              (list 'string-index
+                                    (location-identity base-location)
+                                    index))
+                             inner))))
                   (else #f)))))))))
     (else #f)))
 
@@ -9015,8 +9019,22 @@
            (lambda () (vector-ref elems offset))
            (lambda (v) (vector-set! elems offset v)))))))
 
-(define (string-lvalue base index mutable env)
-  (let* ((char-type (lookup-type 'character env))
+(define (string-lvalue base index mutable env . type-arg)
+  (let* ((string-type (and (pair? type-arg) (car type-arg)))
+         (string-name (and (pair? string-type)
+                           (string-type? string-type)
+                           (type-name string-type)))
+         (char-type
+          (cond
+            ((memq string-name
+                   '(wide_string wide_character_sequence
+                     wide_fixed wide_bounded))
+             (lookup-type 'wide_character env))
+            ((memq string-name
+                   '(wide_wide_string wide_wide_character_sequence
+                     wide_wide_fixed wide_wide_bounded))
+             (lookup-type 'wide_wide_character env))
+            (else (lookup-type 'character env))))
          (lb (string-lower-bound base))
          (last (+ lb (string-length base) -1)))
     (if (and (pair? index) (eq? (car index) 'range))
@@ -9027,7 +9045,8 @@
                    (or (< slice-low lb) (> slice-high last)))
               (raise-constraint! "string slice out of range"))
           (make-location
-           (make-string-type 'string slice-low (+ slice-low count -1))
+           (make-string-type (or string-name 'string)
+                             slice-low (+ slice-low count -1))
            mutable
            (lambda ()
              (let ((result
