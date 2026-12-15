@@ -29,9 +29,10 @@ authoritative feature matrix is `docs/compiler.md`.
   `'Last_Bit` are approximations, not a real target layout.
 - Fixed-point conversion/assignment, typed arithmetic in
   assignment/initialisation/parameter/return contexts, and comparisons
-  between matching fixed expressions quantize to `Small` and enforce
-  `Delta`/decimal `Digits` bounds. Context-free fixed expressions use their
-  floating universal-real value, and complete static resolution of mixed
+  between matching fixed expressions quantize to `Small` (inherited from the
+  base type for subtype delta constraints) and enforce `Delta`/decimal
+  `Digits` bounds. Context-free fixed expressions use their floating
+  universal-real value, and complete static resolution of mixed
   fixed/universal-real contexts remains approximate.
 
 ## Language / runtime
@@ -98,7 +99,7 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## ACATS
 
-Five hundred seventy-one tests pass today (see `tests/acats/passing.txt`). Many tests still
+Five hundred seventy-three tests pass today (see `tests/acats/passing.txt`). Many tests still
 fail at unsupported declarations such as advanced generic contracts,
 asynchronous tasking and remaining library packages. The harness is
 honest about this: `make acats` runs only the currently passing list.

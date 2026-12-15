@@ -3420,11 +3420,13 @@
                                      (pair? tested-type)
                                      (or (scalar-type? tested-type)
                                          (enum-type? tested-type)))
-                                (list 'range
-                                      (eval-expr-typed (cadr choice)
-                                                       env tested-type)
-                                      (eval-expr-typed (caddr choice)
-                                                       env tested-type)))
+                                (let ((choice-type
+                                       (case-choice-expected-type tested-type)))
+                                  (list 'range
+                                        (eval-expr-typed (cadr choice)
+                                                         env choice-type)
+                                        (eval-expr-typed (caddr choice)
+                                                         env choice-type))))
                                (else (eval-expr choice env)))))
                        (if (membership-item-match?
                             value item tested-type tested-names env)

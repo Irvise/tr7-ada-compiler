@@ -340,7 +340,10 @@ documented below and in `docs/known-issues.md`.
   nullary function results uses result dimension, array index type and
   component/expected type, including nested indexing context. Record aggregates support mixed
   positional/named associations, field choices `A | C => ...` with the
-  expression evaluated once per covered component, and `others` defaults. Positional extension aggregate associations fill extension components
+  expression evaluated once per covered component, and `others` defaults.
+  Record assignment validates nested constrained record components against
+  their discriminant constraints, including discriminant-dependent component
+  subtypes. Positional extension aggregate associations fill extension components
   after inherited ancestor components. Selected allocator, access-type and
   numeric package conformance tests are verified against GNAT.
 - Derived primitive subprograms are inherited for scalar, enumeration,

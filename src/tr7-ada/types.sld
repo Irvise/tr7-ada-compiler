@@ -282,7 +282,9 @@
   (if (>= (length t) 11) (list-ref t 10) (scalar-delta t)))
 
 (define (scalar-small-delta type)
-  (let ((delta (and (scalar-type? type) (scalar-delta type))))
+  (let ((delta (and (scalar-type? type)
+                    (or (scalar-base-delta type)
+                        (scalar-delta type)))))
     (cond
       ((not delta) #f)
       ((scalar-digits type) (inexact delta))
