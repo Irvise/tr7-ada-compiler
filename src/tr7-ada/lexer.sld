@@ -163,7 +163,8 @@
                                             line column))))))))))
             ;; Ordinary decimal literal.
             (else
-             (let ((is-real #f))
+             (let ((is-real #f)
+                   (negative-exponent #f))
                (when (and (not (at-end?)) (char=? (current) #\.)
                           (digit-char? (char-at 1)))
                  (set! is-real #t)
@@ -171,36 +172,28 @@
                  (read-digits))
                (when (and (not (at-end?))
                           (memv (char-downcase (current)) '(#\e)))
-                 (set! is-real #t)
                  (bump!)
-                 (when (and (not (at-end?)) (memv (current) '(#\+ #\-))) (bump!))
+                 (when (and (not (at-end?)) (memv (current) '(#\+ #\-)))
+                   (when (char=? (current) #\-)
+                     (set! negative-exponent #t))
+                   (bump!))
+                 (when negative-exponent (set! is-real #t))
                  (let ((es pos))
                    (read-digits)
                    (when (= es pos)
                      (ada-error "invalid exponent" line column))))
                (let* ((raw (slice start pos))
-                      (clean (remove-underscores raw)))
+                      (value
+                       (guard (e (#t (ada-error "invalid numeric literal"
+                                                line column)))
+                         (parse-exact-real raw))))
                  (if is-real
-                     (let ((value
-                            (guard (e (#t (ada-error "invalid numeric literal"
-                                                     line column)))
-                              (parse-exact-real raw))))
-                       (make-token 'real value line column))
-                     (let ((num
-                            (if (> (string-length clean) 18)
-                                (let ((r (guard
-                                          (e (#t (ada-error
-                                                  "invalid numeric literal"
-                                                  line column)))
-                                          (parse-exact-real clean))))
-                                  (or (exact-rational->fixnum r)
-                                      (ada-error
-                                       "integer literal out of range"
-                                       line column)))
-                                (string->number clean))))
-                       (unless num
-                         (ada-error "invalid numeric literal" line column))
-                       (make-token 'int num line column))))))))))
+                     (make-token 'real value line column)
+                     (let ((num (exact-rational->fixnum value)))
+                       (if num
+                           (make-token 'int num line column)
+                           (ada-error "integer literal out of range"
+                                      line column)))))))))))
 
     (define (read-string-literal)
       ;; Opening quote has not been consumed yet.

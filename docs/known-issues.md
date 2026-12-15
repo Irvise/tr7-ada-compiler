@@ -22,7 +22,9 @@ authoritative feature matrix is `docs/compiler.md`.
 - Arithmetic overflow is not checked on intermediate results. Bounds are
   checked when a value is assigned/returned through a bounded type.
 - Integer literals/arithmetic are limited to TR7's 62-bit fixnum range;
-  larger Ada integer literals are outside the supported subset. Universal-real
+  larger Ada integer literals are outside the supported subset. Integer
+  `'Value` accepts Ada decimal/based literals, underscores and exponents and
+  rejects malformed literals with `Constraint_Error`. Universal-real
   literals and expressions use a separate exact arbitrary-precision rational
   implementation, including based real literals; conversion to predefined
   floating types uses TR7 double precision, and nonstatic universal-real
@@ -138,7 +140,7 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## ACATS
 
-One thousand eighteen tests pass today (see `tests/acats/passing.txt`). Many tests still
+One thousand twenty-one tests pass today (see `tests/acats/passing.txt`). Many tests still
 fail at unsupported declarations such as advanced generic contracts,
 asynchronous tasking and remaining library packages. The harness is
 honest about this: `make acats` runs only the currently passing list.
