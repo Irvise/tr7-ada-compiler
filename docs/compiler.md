@@ -233,7 +233,11 @@ documented below and in `docs/known-issues.md`.
 - Generic object formals may carry default expressions, including array and
   string aggregates. Array aggregates over unconstrained array types with
   constrained index subtypes use the index subtype's lower bound, and string
-  literals are accepted as rows of multidimensional character arrays.
+  literals are accepted as rows of multidimensional character arrays,
+  including unconstrained function result types. Unary `not` is parsed at
+  factor precedence and overloaded relational/additive/multiplicative
+  operators may return Boolean false without falling back to predefined
+  arithmetic.
 - Derived primitive subprograms are inherited for scalar, enumeration,
   array and record types, including nested-package and derived-array
   expanded names. Selecting an absent variant record component raises a

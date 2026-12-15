@@ -1777,14 +1777,22 @@
                            (cond
                              ((null? as) #f)
                              ((and (pair? (car as))
-                                   (let ((v (aggregate-assoc-value-expr (car as))))
+                                   (let ((v (aggregate-assoc-value-expr
+                                             (car as))))
                                      (and (pair? v)
-                                          (eq? (car v) 'aggregate))))
-                              (cadr (aggregate-assoc-value-expr (car as))))
+                                          (memq (car v)
+                                                '(aggregate string)))))
+                              (aggregate-assoc-value-expr (car as)))
                              (else (find (cdr as)))))))
-                    (if nested
-                        (infer-array-dimensions rest nested env)
-                        rest)))))
+                    (cond
+                      ((not nested) rest)
+                      ((eq? (car nested) 'string)
+                       (let* ((d (car rest))
+                              (low (or (cadr d) 1))
+                              (high (+ low (string-length (cadr nested)) -1)))
+                         (list (list (car d) low high))))
+                      (else
+                       (infer-array-dimensions rest (cadr nested) env)))))))
         (cons (list (car dim) low high)
               rest-dims))))
 
@@ -4620,10 +4628,27 @@
      (infer-expression-type (car (caddr expr)) env))
     ((and (pair? expr) (eq? (car expr) 'binary))
      (infer-expression-type (caddr expr) env))
+    ((and (pair? expr) (eq? (car expr) 'select))
+     (let* ((full (dotted-name expr))
+            (location (and full (lookup-object full env))))
+       (or (and location (location-type location))
+           (let ((type (infer-expression-type (cadr expr) env))
+                 (member (caddr expr)))
+             (cond
+               ((record-type? type)
+                (let ((field (assq member (record-fields type))))
+                  (and field (cadr field))))
+               ((access-type? type)
+                (let ((designated (access-type-designated type)))
+                  (and (record-type? designated)
+                       (let ((field (assq member (record-fields designated))))
+                         (and field (cadr field))))))
+               (else #f))))))
     (else #f)))
 
 (define (user-binary-operator op left-expr right-expr env)
-  (if (or (not (memq op '(+ - * / ** abs)))
+  (if (or (not (memq op '(+ - * / ** abs mod rem & and or xor
+                         = /= < <= > >=)))
           (not *user-operator-defined?*))
       #f
       (let* ((proc (lookup-proc op env))
@@ -4636,14 +4661,15 @@
                      (let loop ((ps candidates) (acc '()))
                        (cond
                          ((null? ps) (reverse acc))
-                         ((let ((p1 (caddr (car (procedure-params (car ps)))))
-                                (p2 (caddr (cadr (procedure-params (car ps))))))
-                            (and (or (not left-type)
-                                     (type-name-compatible?
-                                      (type-name p1) (type-name left-type)))
-                                 (or (not right-type)
-                                     (type-name-compatible?
-                                      (type-name p2) (type-name right-type)))))
+                         ((and (procedure-value? (car ps))
+                               (let ((p1 (caddr (car (procedure-params (car ps)))))
+                                     (p2 (caddr (cadr (procedure-params (car ps))))))
+                                 (and (or (not left-type)
+                                          (type-name-compatible?
+                                           (type-name p1) (type-name left-type)))
+                                      (or (not right-type)
+                                          (type-name-compatible?
+                                           (type-name p2) (type-name right-type))))))
                           (loop (cdr ps) (cons (car ps) acc)))
                          (else (loop (cdr ps) acc)))))
                     (complete
@@ -4656,10 +4682,12 @@
                    (let ((chosen (if (null? complete)
                                      (car matching)
                                      (choose-complete-procedure complete))))
-                     (eval-procedure-call
-                      chosen
-                      (list (list 'pos left-expr) (list 'pos right-expr))
-                      env))))))))
+                     (list 'operator-result
+                           (eval-procedure-call
+                            chosen
+                            (list (list 'pos left-expr)
+                                  (list 'pos right-expr))
+                            env)))))))))
 
 (define (eval-binary-default op left-expr right-expr env)
   (case op
@@ -4676,7 +4704,7 @@
     (else
      (let ((user (user-binary-operator op left-expr right-expr env)))
        (if user
-           user
+           (cadr user)
      (let* ((operands (binary-operands left-expr right-expr env))
             (left0 (car operands))
             (right0 (cadr operands))

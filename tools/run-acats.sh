@@ -124,6 +124,7 @@ run_acats_test() {
   cp "$ROOT"/tests/acats/support/report.adb "$out/" 2>/dev/null || true
   case "$test" in
     c392d*) cp "$ROOT"/tests/acats/support/f392d00.a "$out/" 2>/dev/null || true ;;
+    c433a*) cp "$ACATS_DIR"/support/f433a00.a "$out/" 2>/dev/null || true ;;
     cxf3a*) cp "$ROOT"/tests/acats/support/fxf3a00.a "$out/" 2>/dev/null || true ;;
     c350a*) cp "$ACATS_DIR"/support/f350a00.a "$out/" 2>/dev/null || true ;;
     c350b*) cp "$ACATS_DIR"/support/f350b00.a "$out/" 2>/dev/null || true ;;
