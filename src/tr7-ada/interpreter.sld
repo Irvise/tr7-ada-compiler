@@ -602,6 +602,10 @@
                       (make-cell integer-type #f 4294967296) (list frame))
       (define-object! 'max_nonbinary_modulus
                       (make-cell integer-type #f 4294967295) (list frame))
+      (define-object! 'max_digits
+                      (make-cell integer-type #f 18) (list frame))
+      (define-object! 'max_mantissa
+                      (make-cell integer-type #f 127) (list frame))
       (register-package-frame! 'system frame)
       (mirror-package! 'system frame env))
     (let ((builtins (make-builtins)))
@@ -2016,13 +2020,18 @@
       ((storage_size)
        0)
       ((access)
-       (let* ((raw (eval-attribute-base base-expr env))
-              (value (or (sole-procedure-value raw) raw)))
-         (if (not (or (procedure-value? value) (builtin? value)))
-             (ada-internal-error "'Access requires a subprogram"))
-         (make-access-value
-          (make-access-type (fresh-anonymous-type-name) #f)
-          (make-cell #f #t value))))
+       (let ((object-location
+              (guard (e (#t #f))
+                (location-of-object base-expr env))))
+         (if object-location
+             (make-access-value #f object-location)
+             (let* ((raw (eval-attribute-base base-expr env))
+                    (value (or (sole-procedure-value raw) raw)))
+               (if (not (or (procedure-value? value) (builtin? value)))
+                   (ada-internal-error "'Access requires a subprogram"))
+               (make-access-value
+                (make-access-type (fresh-anonymous-type-name) #f)
+                (make-cell #f #t value))))))
       ((address)
        0)
       ((position)
@@ -3566,13 +3575,18 @@
       ((storage_size)
        0)
       ((access)
-       (let* ((raw (eval-attribute-base base-expr env))
-              (value (or (sole-procedure-value raw) raw)))
-         (if (not (or (procedure-value? value) (builtin? value)))
-             (ada-internal-error "'Access requires a subprogram"))
-         (make-access-value
-          (make-access-type (fresh-anonymous-type-name) #f)
-          (make-cell #f #t value))))
+       (let ((object-location
+              (guard (e (#t #f))
+                (location-of-object base-expr env))))
+         (if object-location
+             (make-access-value #f object-location)
+             (let* ((raw (eval-attribute-base base-expr env))
+                    (value (or (sole-procedure-value raw) raw)))
+               (if (not (or (procedure-value? value) (builtin? value)))
+                   (ada-internal-error "'Access requires a subprogram"))
+               (make-access-value
+                (make-access-type (fresh-anonymous-type-name) #f)
+                (make-cell #f #t value))))))
       ((address)
        0)
       ((position)
@@ -4641,13 +4655,18 @@
       ((storage_size)
        0)
       ((access)
-       (let* ((raw (eval-attribute-base base-expr env))
-              (value (or (sole-procedure-value raw) raw)))
-         (if (not (or (procedure-value? value) (builtin? value)))
-             (ada-internal-error "'Access requires a subprogram"))
-         (make-access-value
-          (make-access-type (fresh-anonymous-type-name) #f)
-          (make-cell #f #t value))))
+       (let ((object-location
+              (guard (e (#t #f))
+                (location-of-object base-expr env))))
+         (if object-location
+             (make-access-value #f object-location)
+             (let* ((raw (eval-attribute-base base-expr env))
+                    (value (or (sole-procedure-value raw) raw)))
+               (if (not (or (procedure-value? value) (builtin? value)))
+                   (ada-internal-error "'Access requires a subprogram"))
+               (make-access-value
+                (make-access-type (fresh-anonymous-type-name) #f)
+                (make-cell #f #t value))))))
       ((address)
        0)
       ((position)
