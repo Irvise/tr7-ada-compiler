@@ -365,8 +365,10 @@ documented below and in `docs/known-issues.md`.
   accessed through `.all`, indexing, or record selection on an `IN` access
   parameter remain assignable. Array-slice actual parameters write through to
   their enclosing array for `IN OUT` and `OUT` formals. String-named operator
-  call results support postfix component selection such as `.all`.
-  Positional extension aggregate associations fill extension components
+  call results support postfix component selection such as `.all`. String and
+  character literals participate in overload type inference, and array
+  aggregate components enforce constrained scalar/enumeration component
+  subtypes (including within default expressions). Positional extension aggregate associations fill extension components
   after inherited ancestor components. Selected allocator, access-type and
   numeric package conformance tests are verified against GNAT.
 - Derived primitive subprograms are inherited for scalar, enumeration,
