@@ -292,7 +292,10 @@ documented below and in `docs/known-issues.md`.
   generic subprogram actuals; modular types support bitwise and boolean-style
   logical operators, wrapping arithmetic, and full-range loops. Derived
   primitive subprogram profiles recognize access and class-wide parameter
-  types structurally.
+  types structurally. Box array aggregate components are default-initialized
+  individually (including controlled initialization) rather than sharing one
+  default value; overloaded calls may omit trailing or named-defaulted
+  parameters, and defaulted formal parameters are bound per call.
   Positional extension aggregate associations fill extension components
   after inherited ancestor components. Selected allocator, access-type and
   numeric package conformance tests are verified against GNAT.

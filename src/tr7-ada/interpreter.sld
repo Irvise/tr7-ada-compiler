@@ -1478,6 +1478,19 @@
         (loop (+ i 1))))
     result))
 
+(define (default-component-value type env)
+  (let ((value (if *component-default-override*
+                   (copy-value *component-default-override*)
+                   (default-value type))))
+    (if (controlled-contains? type)
+        (let ((location
+               (make-location
+                type #t (lambda () value)
+                (lambda (new-value) (set! value new-value)))))
+          (controlled-tree-operation! 'initialize type location env)
+          (location-get location))
+        value)))
+
 (define (eval-array-component expr env elem-type)
   (let ((value (eval-expr-typed expr env elem-type)))
     (if (and (string-type? elem-type) (string? value))
@@ -1527,9 +1540,7 @@
          (sub-total (if (null? rest) 1 (dims-length rest)))
          (total (* count sub-total)))
     (if (null? rest)
-        (let ((elems (make-vector count
-                                  (or *component-default-override*
-                                      (default-value elem-type))))
+        (let ((elems (make-vector count #f))
               (used (make-vector count #f))
               (next 0))
           (for-each
@@ -1539,8 +1550,7 @@
                 (let ((value (eval-array-component (cadr assoc) env elem-type)))
                   (when (>= next count)
                     (raise-constraint! "too many array aggregate components"))
-                  (unless (box-expression? value)
-                    (vector-set! elems next value))
+                  (vector-set! elems next value)
                   (vector-set! used next #t)
                   (set! next (+ next 1))))
                ((named)
@@ -1555,8 +1565,7 @@
                            "array aggregate index out of range"))
                       (let ((value (eval-array-component
                                     (caddr assoc) env elem-type)))
-                        (unless (box-expression? value)
-                          (vector-set! elems offset value)))
+                        (vector-set! elems offset value))
                       (vector-set! used offset #t)))
                   (when (and (pair? index) (eq? (car index) 'range)
                              (cadr dim) (caddr dim))
@@ -1589,8 +1598,7 @@
                                 (component
                                  (eval-array-component
                                   (caddr assoc) env elem-type)))
-                           (unless (box-expression? component)
-                             (vector-set! elems offset component))
+                           (vector-set! elems offset component)
                            (vector-set! used offset #t))
                          (loop (+ i 1)))))
                     ((and (pair? index) (eq? (car index) 'range))
@@ -1625,8 +1633,7 @@
                            "array aggregate index out of range"))
                       (let ((value (eval-array-component
                                     (caddr assoc) env elem-type)))
-                        (unless (box-expression? value)
-                          (vector-set! elems offset value)))
+                        (vector-set! elems offset value))
                       (vector-set! used offset #t)))
                   (for-each
                    (lambda (choice)
@@ -1645,8 +1652,7 @@
                     (unless (vector-ref used i)
                       (let ((value (eval-array-component
                                     (cadr assoc) env elem-type)))
-                        (unless (box-expression? value)
-                          (vector-set! elems i value)))
+                        (vector-set! elems i value))
                       (vector-set! used i #t))
                     (loop (+ i 1)))))
                (else (ada-internal-error "invalid array aggregate"))))
@@ -1655,7 +1661,12 @@
             (when (< i count)
               (if (not (vector-ref used i))
                   (raise-constraint!
-                            "missing array aggregate component"))
+                            "missing array aggregate component")
+                  (let ((value (vector-ref elems i)))
+                    (when (box-expression? value)
+                      (vector-set! elems i
+                                   (default-component-value
+                                    elem-type env)))))
               (loop (+ i 1))))
           elems)
         (let ((slots (make-vector count #f))
@@ -4847,10 +4858,41 @@
            (else (ada-internal-error (string-append "invalid argument association " (display-to-string assoc))))))
        args))
 
+(define (procedure-call-arity-matches? proc args)
+  (let* ((params (procedure-params proc))
+         (n (length params))
+         (slots (make-vector n #f))
+         (positional 0)
+         (ok #t))
+    (for-each
+     (lambda (assoc)
+       (when ok
+         (case (car assoc)
+           ((named)
+            (let loop ((ps params) (i 0))
+              (cond ((null? ps) (set! ok #f))
+                    ((eq? (caar ps) (cadr assoc))
+                     (vector-set! slots i #t))
+                    (else (loop (cdr ps) (+ i 1))))))
+           ((pos)
+            (if (>= positional n)
+                (set! ok #f)
+                (begin
+                  (vector-set! slots positional #t)
+                  (set! positional (+ positional 1)))))
+           (else (set! ok #f)))))
+     args)
+    (and ok
+         (let loop ((ps params) (i 0))
+           (or (null? ps)
+               (and (or (vector-ref slots i)
+                        (cadddr (car ps)))
+                    (loop (cdr ps) (+ i 1))))))))
+
 (define (matching-overloads proc args)
   (let loop ((ps (overload-set-procs proc)) (acc '()))
     (cond ((null? ps) (reverse acc))
-          ((= (length (procedure-params (car ps))) (length args))
+          ((procedure-call-arity-matches? (car ps) args)
            (loop (cdr ps) (cons (car ps) acc)))
           (else (loop (cdr ps) acc)))))
 
