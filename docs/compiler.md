@@ -230,6 +230,10 @@ documented below and in `docs/known-issues.md`.
   indexing or slicing null access values and parameterless functions returning
   null access values. Assignment through access-parameter components is
   permitted in static checks.
+- Generic object formals may carry default expressions, including array and
+  string aggregates. Array aggregates over unconstrained array types with
+  constrained index subtypes use the index subtype's lower bound, and string
+  literals are accepted as rows of multidimensional character arrays.
 - Derived primitive subprograms are inherited for scalar, enumeration,
   array and record types, including nested-package and derived-array
   expanded names. Selecting an absent variant record component raises a

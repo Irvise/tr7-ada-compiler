@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-167 passed, 0 failed, 0 skipped
+168 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -57,6 +57,7 @@ Covered by the differential suite:
 | `operator_result_indexing` | indexing function results and string-literal operator results |
 | `null_access_attributes` | Constraint_Error for callable/terminated/first/length on null access values |
 | `null_access_indexing` | Constraint_Error when indexing, slicing or calling null access results |
+| `generic_defaults_bounds` | generic object defaults, index-subtype array bounds and string-literal matrix rows |
 | `variant_others_null` | discriminated record variant `when others => null` alternatives |
 | `forward_completion` | subprogram forward declaration completed by a body in the same declarative part |
 | `goto_labels` | Ada 83 labels (`<<label>>` and identifier labels), forward/backward `goto`, loops, and block exit |

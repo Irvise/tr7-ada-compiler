@@ -196,8 +196,11 @@
          (if (accept-keyword! 'out) (set! mode 'in-out)))
         ((accept-keyword! 'out) (set! mode 'out)))
       (let ((type (parse-type-spec)))
-        (expect-value! ";")
-        (list 'generic-object-decl names mode type)))))
+        (let ((default (if (accept-value! ":=")
+                           (parse-expression)
+                           #f)))
+          (expect-value! ";")
+          (list 'generic-object-decl names mode type default))))))
 
 (define (parse-protected-operation-list)
   (let loop ((ops '()))

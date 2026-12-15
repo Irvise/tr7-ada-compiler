@@ -864,7 +864,16 @@
 (define (resolve-index-definition index env)
   (cond
     ((eq? (car index) 'index-box)
-     (list (or (cadr index) 'integer) #f #f))
+     (let* ((name (or (cadr index) 'integer))
+            (it (lookup-type name env)))
+       (cond
+         ((and it (scalar-type? it)
+               (or (not (equal? (scalar-low it) (scalar-base-low it)))
+                   (not (equal? (scalar-high it) (scalar-base-high it)))))
+          (list name (scalar-low it) #f))
+         ((and it (enum-type? it) (>= (length it) 5))
+          (list name (make-enum-value it (enum-low it)) #f))
+         (else (list name #f #f)))))
     ((eq? (car index) 'index-attribute-range)
      (let ((value (eval-expr (cadr index) env)))
        (if (and (pair? value) (eq? (car value) 'range))
@@ -1402,28 +1411,48 @@
                   (raise-constraint! "array aggregate row index out of range"))
               (set! nested? #t)
               (vector-set! slots (- position low) row)))
+          (define (string-row-value expr)
+            (let* ((text (cadr expr))
+                   (n (string-length text))
+                   (result (make-vector n #\space)))
+              (if (not (= n sub-total))
+                  (raise-constraint!
+                   "wrong number of array aggregate components"))
+              (let loop ((i 0))
+                (when (< i n)
+                  (vector-set! result i (string-ref text i))
+                  (loop (+ i 1))))
+              result))
+          (define (row-value value-expr)
+            (cond
+              ((aggregate-expression? value-expr)
+               (eval-array-dim (cadr value-expr) rest elem-type env))
+              ((and (pair? value-expr) (eq? (car value-expr) 'string)
+                    (scalar-type? elem-type)
+                    (eq? (scalar-base elem-type) 'character))
+               (string-row-value value-expr))
+              (else #f)))
           (for-each
            (lambda (assoc)
              (case (car assoc)
                ((pos)
-                (let ((value-expr (cadr assoc)))
-                  (if (aggregate-expression? value-expr)
+                (let ((value-expr (cadr assoc))
+                      (row (row-value (cadr assoc))))
+                  (if row
                       (begin
                         (set-row! (+ (discrete-position (cadr dim)) next)
-                                  (eval-array-dim (cadr value-expr)
-                                                  rest elem-type env))
+                                  row)
                         (set! next (+ next 1)))
                       (set! flat
                             (cons (eval-expr-typed value-expr env elem-type)
                                   flat)))))
                ((others)
-                (let ((value-expr (cadr assoc)))
-                  (if (aggregate-expression? value-expr)
+                (let ((value-expr (cadr assoc))
+                      (row (row-value (cadr assoc))))
+                  (if row
                       (begin
                         (set! nested? #t)
-                        (set! others-row
-                              (eval-array-dim (cadr value-expr)
-                                              rest elem-type env)))
+                        (set! others-row row))
                       (set! others-row
                             (repeat-vector
                              (vector (eval-expr-typed value-expr env elem-type))
@@ -1434,11 +1463,10 @@
                        (index (if (symbol? index-expr)
                                   (eval-expr (list 'name index-expr) env)
                                   (eval-expr index-expr env))))
-                  (if (not (aggregate-expression? value-expr))
-                      (raise-constraint!
-                       "multi-dimensional named aggregate needs a row aggregate"))
-                  (let ((row (eval-array-dim (cadr value-expr)
-                                             rest elem-type env)))
+                  (let ((row (row-value value-expr)))
+                    (if (not row)
+                        (raise-constraint!
+                         "multi-dimensional named aggregate needs a row aggregate"))
                     (cond
                       ((and (pair? index) (eq? (car index) 'range))
                        (let loop ((i (discrete-position (cadr index))))
@@ -1448,11 +1476,10 @@
                       (else (set-row! index row))))))
                ((choices)
                 (let ((value-expr (caddr assoc)))
-                  (if (not (aggregate-expression? value-expr))
-                      (raise-constraint!
-                       "multi-dimensional choice aggregate needs a row aggregate"))
-                  (let ((row (eval-array-dim (cadr value-expr)
-                                             rest elem-type env)))
+                  (let ((row (row-value value-expr)))
+                    (if (not row)
+                        (raise-constraint!
+                         "multi-dimensional choice aggregate needs a row aggregate"))
                     (for-each
                      (lambda (choice)
                        (let ((choice-value (eval-expr choice env)))
@@ -4497,7 +4524,10 @@
           (and nested-array?
                (let loop ((rest assocs))
                  (cond ((null? rest) #f)
-                       ((aggregate-expression? (assoc-value-expr (car rest)))
+                       ((let ((expr (assoc-value-expr (car rest))))
+                          (or (aggregate-expression? expr)
+                              (and (pair? expr)
+                                   (eq? (car expr) 'string))))
                         (assoc-value-expr (car rest)))
                        (else (loop (cdr rest)))))))
          (index-expr
@@ -4517,8 +4547,12 @@
         (cons (if range
                   (list 'index (car range) (cadr range))
                   (list 'index 1 count))
-              (infer-aggregate-dims (cadr first-nested) env
-                                    (and rank (> rank 1) (- rank 1)))))))
+              (if (and (pair? first-nested)
+                       (eq? (car first-nested) 'string))
+                  (list (list 'index 1
+                              (string-length (cadr first-nested))))
+                  (infer-aggregate-dims (cadr first-nested) env
+                                        (and rank (> rank 1) (- rank 1))))))))
 
 (define (aggregate-type-for assocs value env)
   (let ((base (value-type-descriptor value)))
@@ -5311,8 +5345,8 @@
   (let* ((expanded (expand-generic-formals formals))
          (n (length expanded))
          (slots (make-vector n #f)))
-    (if (not (= n (length actual-specs)))
-        (ada-internal-error "generic actual count mismatch"))
+    (if (> (length actual-specs) n)
+        (ada-internal-error "too many generic actuals"))
     (let loop ((as actual-specs) (pos 0))
       (when (pair? as)
         (let ((spec (car as)))
@@ -5340,9 +5374,14 @@
                    (loop (cdr as) (+ p 1)))))))))
     (let check ((i 0))
       (if (< i n)
-          (if (vector-ref slots i)
-              (check (+ i 1))
-              (ada-internal-error "generic actual count mismatch"))))
+          (let* ((formal (list-ref expanded i))
+                 (spec (vector-ref slots i))
+                 (default (and (eq? (car formal) 'object)
+                               (>= (length formal) 5)
+                               (list-ref formal 4))))
+            (if (or spec default)
+                (check (+ i 1))
+                (ada-internal-error "generic actual count mismatch")))))
     (let* ((clone-env (extend-env (procedure-env target)))
            (subst '()))
       (let loop ((i 0))
@@ -5362,8 +5401,14 @@
                (let* ((oname (cadr formal))
                       (mode (caddr formal))
                       (type-spec (cadddr formal))
+                      (default (and (>= (length formal) 5)
+                                    (list-ref formal 4)))
                       (type (resolve-type-spec type-spec clone-env))
-                      (actual-expr (generic-actual-expression spec)))
+                      (missing? (not spec))
+                      (actual-expr
+                       (if missing?
+                           default
+                           (generic-actual-expression spec))))
                  (if (memq mode '(out in-out))
                      (define-object! oname (eval-lvalue actual-expr env)
                                      clone-env)
@@ -5371,10 +5416,12 @@
                             (copy-value
                              (require-type
                               type
-                              (eval-expr-typed actual-expr env type)
+                              (eval-expr-typed
+                               actual-expr (if missing? clone-env env) type)
                               (symbol->string oname)))))
                        (when (record-value? value)
                          (record-value-set-constrained! value #t))
+                       (register-string-bound-for-type! type value)
                        (define-object! oname
                                        (make-cell type #f value)
                                        clone-env)))))
@@ -6674,6 +6721,7 @@
                                          (symbol->string name)))))
                      (when (record-value? value)
                        (record-value-set-constrained! value #t))
+                     (register-string-bound-for-type! type value)
                      (define-object! name
                                      (make-cell type
                                                 (if (eq? mode 'in) #f #t)
