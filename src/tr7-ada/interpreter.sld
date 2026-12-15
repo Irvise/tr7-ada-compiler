@@ -5849,8 +5849,26 @@
                                    (if pkg-name
                                        (symbol->string pkg-name)
                                        "<invalid>")))
-                   (mirror-package! (cadr formal) pkg-frame
-                                    (list formal-frame)))))
+                   (begin
+                     (let* ((formal-target (caddr formal))
+                            (origin-entry
+                             (and pkg-name
+                                  (assq pkg-name *package-instance-origins*)))
+                            (origin (if origin-entry
+                                        (cdr origin-entry)
+                                        #f)))
+                       (when (and (symbol? formal-target)
+                                  (not (equal?
+                                        (or origin pkg-name)
+                                        formal-target)))
+                         (ada-internal-error
+                          (string-append
+                           "generic formal package actual '"
+                           (symbol->string pkg-name)
+                           "' is not an instance of '"
+                           (symbol->string formal-target) "'"))))
+                     (mirror-package! (cadr formal) pkg-frame
+                                      (list formal-frame))))))
             (else
              (let* ((name (cadr formal))
                     (mode (caddr formal))
@@ -5881,6 +5899,8 @@
            (when (not (eq? signal 'normal))
              (ada-internal-error
               "invalid control signal in generic package body"))))
+       (set! *package-instance-origins*
+             (cons (cons name target) *package-instance-origins*))
        (mirror-package! name frame env))))))
     ((separate-body-stub)
      (let ((unit (or (find-separate-unit (cadr decl))
@@ -6448,6 +6468,7 @@
   (set! *type-default-component-values* '())
   (set! *modular-types* '())
   (set! *generic-package-templates* '())
+  (set! *package-instance-origins* '())
   (set! *task-bodies* '())
   (set! *activated-tasks* '())
   (set! *controlled-objects* '())

@@ -65,6 +65,7 @@
     *package-aliases*
     *separate-units*
     *generic-package-templates*
+    *package-instance-origins*
     *invoke-mapping-function*)
   (import (scheme base)
           (srfi 69))
@@ -133,5 +134,6 @@
     (define *package-aliases* '())
     (define *separate-units* '())
     (define *generic-package-templates* '())
+    (define *package-instance-origins* '())
     (define *invoke-mapping-function* #f)
 ))

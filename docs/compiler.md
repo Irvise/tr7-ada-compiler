@@ -212,7 +212,8 @@ documented below and in `docs/known-issues.md`.
   `in`/`out`/`in out` modes, generic package formal subprograms
   (`with function`/`with procedure` with named or positional actuals),
   basic generic formal packages (`with package P is new G (<>);` with
-  qualified access to the actual package), generic subprograms
+  qualified access to the actual package and runtime checking that the actual
+  is an instance of the named generic), generic subprograms
   (`function "+" is new G (T);`) and generic packages
   (`package P is new G (T);`). Formal `in` objects are immutable at run time.
 - Overloads are resolved by argument count and by checking actual argument
