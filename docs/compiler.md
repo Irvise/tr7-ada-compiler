@@ -49,6 +49,9 @@ documented below and in `docs/known-issues.md`.
   - nested and `others` aggregates, row-major indexing, per-dimension
     attributes (`'First (N)`, `'Last (N)`, `'Length (N)`, `'Range (N)`);
   - anonymous `array (...)` types in object declarations.
+- Subtype static predicates (`with Static_Predicate => ...`) with inherited
+  predicates through range subtypes; predicate-aware membership tests and
+  forward/reverse `for` loop iteration; `T'Base` base-type specifications.
 - `Ada.System`-style package constants (`Min_Int`, `Max_Int`, `Storage_Unit`,
   modular maxima) and width/length attributes over derived/constrained/null
   ranges and string subtypes. Scalar `'Min`/`'Max` attributes are supported,

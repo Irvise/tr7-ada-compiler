@@ -298,7 +298,7 @@
                          (symbol->string name) "'"))))
      (for-each check-type-references (cdr tree)))
     ((and (symbol? (car tree))
-          (eq? (car tree) 'class-wide-ref))
+          (memq (car tree) '(class-wide-ref base-type-ref)))
      (let ((name (cadr tree)))
        (when (and (symbol? name)
                   (not (dotted-symbol? name))
@@ -1084,7 +1084,7 @@
                              "' in package '"
                              (symbol->string base-name) "'")))))))
     ((and (symbol? (car tree))
-          (memq (car tree) '(type-ref class-wide-ref)))
+          (memq (car tree) '(type-ref class-wide-ref base-type-ref)))
      (let ((name (if (>= (length tree) 2) (cadr tree) #f)))
        (cond
          ((and (symbol? name) (dotted-symbol? name)
@@ -1238,7 +1238,7 @@
                        '(derived-def record-extension-def)))
             (let ((base (cadr def)))
               (if (and (pair? base)
-                       (memq (car base) '(type-ref class-wide-ref))
+                       (memq (car base) '(type-ref class-wide-ref base-type-ref))
                        (symbol? (cadr base)))
                   (dotted-package-prefix (cadr base))
                   #f))
@@ -1292,7 +1292,7 @@
        (pair? (cadr x))
        (memq (car (cadr x))
              '(type-ref subtype-ref range-type constrained-array
-               array-spec scalar-ref class-wide-ref access-def
+               array-spec scalar-ref class-wide-ref base-type-ref access-def
                derived-def record-extension-def))))
 
 (define (collect-record-component-names tree acc)

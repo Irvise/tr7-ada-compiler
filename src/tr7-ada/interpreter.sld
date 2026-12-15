@@ -42,6 +42,8 @@
 (define *aggregate-base-dims* '())
 (define *fortran-array-types* '())
 (define *array-subtype-descriptors* '())
+(define *static-predicates* '())
+(define *type-base-descriptors* '())
 (define *aggregate-choice-cache* #f)
 (define *object-address-counter* 0)
 (define *object-addresses* (make-hash-table eq? hash-by-identity))
@@ -1157,6 +1159,11 @@
              (set! *type-default-values*
                    (cons (cons (type-name result) base-default)
                          *type-default-values*))))
+         (record-subtype-base! result base)
+         (let ((preds (static-predicates-for base)))
+           (when (pair? preds)
+             (set! *static-predicates*
+                   (cons (cons result preds) *static-predicates*))))
          result)))
     ((enum-type? base)
      (let* ((literal-index
@@ -1180,9 +1187,16 @@
            (begin
              (if (or (< li (enum-low base)) (> hi (enum-high base)))
                  (raise-constraint! "subtype range is outside the base type"))
-             (make-enum-subtype
-              (symbol-append (type-name base) "-range")
-              (enum-literals base) li hi (enum-base-name base)))
+             (let ((result
+                    (make-enum-subtype
+                     (symbol-append (type-name base) "-range")
+                     (enum-literals base) li hi (enum-base-name base))))
+               (record-subtype-base! result base)
+               (let ((preds (static-predicates-for base)))
+                 (when (pair? preds)
+                   (set! *static-predicates*
+                         (cons (cons result preds) *static-predicates*))))
+               result))
            (ada-internal-error
             "enumeration range bounds must be enumeration values"))))
     (else
@@ -1258,6 +1272,72 @@
          (when (or constraint value)
            (define-object! name (make-cell dtype #t value) scope))))
      (task-type-discriminants task-type))))
+
+(define (type-assoc-eq key alist)
+  (let loop ((rest alist))
+    (cond ((null? rest) #f)
+          ((eq? (caar rest) key) (car rest))
+          (else (loop (cdr rest))))))
+
+(define (subtype-ultimate-base type)
+  (let loop ((t type) (depth 0))
+    (if (> depth 64)
+        t
+        (let ((entry (type-assoc-eq t *type-base-descriptors*)))
+          (if entry
+              (loop (cdr entry) (+ depth 1))
+              t)))))
+
+(define (record-subtype-base! desc base)
+  (unless (eq? desc base)
+    (set! *type-base-descriptors*
+          (cons (cons desc (subtype-ultimate-base base))
+                *type-base-descriptors*))))
+
+(define (static-predicates-for type)
+  (let ((entry (type-assoc-eq type *static-predicates*)))
+    (and entry (cdr entry))))
+
+(define (make-static-predicate expr env name type)
+  (vector 'static-predicate expr env name type))
+
+(define (evaluate-static-predicate pred value)
+  (let* ((expr (vector-ref pred 1))
+         (env (vector-ref pred 2))
+         (name (vector-ref pred 3))
+         (type (vector-ref pred 4))
+         (frame (make-frame))
+         (cell (make-cell type #f value)))
+    (define-object! name cell (list frame))
+    (let ((result (eval-expr expr (cons frame env))))
+      (if (boolean-value? result) result #t))))
+
+(define (value-satisfies-static-predicates? type value)
+  (let ((preds (static-predicates-for type)))
+    (if (not (pair? preds))
+        #t
+        (let loop ((ps preds))
+          (cond ((null? ps) #t)
+                ((evaluate-static-predicate (car ps) value) (loop (cdr ps)))
+                (else #f))))))
+
+(define (install-static-predicates! desc base aspects env name)
+  (when (and desc (not (eq? desc base)))
+    (record-subtype-base! desc base))
+  (when desc
+    (let* ((inherited (or (static-predicates-for base) '()))
+           (own-aspect (assq 'static_predicate aspects))
+           (preds (append inherited
+                          (if own-aspect
+                              (list (make-static-predicate
+                                     (cdr own-aspect) env name desc))
+                              '()))))
+      (when (pair? preds)
+        (let ((existing (type-assoc-eq desc *static-predicates*)))
+          (if existing
+              (set-cdr! existing preds)
+              (set! *static-predicates*
+                    (cons (cons desc preds) *static-predicates*))))))))
 
 (define (resolve-type-spec spec env)
   (case (car spec)
@@ -1426,6 +1506,13 @@
                                (cadr (car dims))
                                (caddr (car dims))
                                elem name dims))))
+    ((base-type-ref)
+     (let ((base (lookup-type (cadr spec) env)))
+       (if (not base)
+           (ada-internal-error
+            (string-append "undeclared base type "
+                           (symbol->string (cadr spec))))
+           (subtype-ultimate-base base))))
     ((class-wide-ref)
      (let ((base (lookup-type (cadr spec) env)))
        (if (not base)
@@ -3166,17 +3253,19 @@
                        (loop (cdr td) (cdr vd))))
                  (else (loop (cdr td) (cdr vd))))))))
 
-(define (membership-belongs? item value)
+(define (membership-belongs? item value env)
   (cond
     ((array-type? item)
      (and (array-value? value)
           (array-membership-bounds-match? item value)
-          (type-accepts? item value)))
+          (type-accepts? item value)
+          (value-satisfies-static-predicates? item value)))
     ((or (scalar-type? item) (enum-type? item)
          (string-type? item) (record-type? item) (access-type? item)
          (task-type? item) (protected-type? item)
          (class-wide-type? item))
-     (type-accepts? item value))
+     (and (type-accepts? item value)
+          (value-satisfies-static-predicates? item value)))
     (else (value-equal? value item))))
 
 (define (membership-type-descriptor? item)
@@ -3275,7 +3364,7 @@
        (and (>= (discrete-compare value low) 0)
             (<= (discrete-compare value high) 0))))
     ((membership-type-descriptor? item)
-     (membership-belongs? item value))
+     (membership-belongs? item value env))
     (else
      (membership-choice-equal? value item tested-type tested-names env))))
 
@@ -6614,6 +6703,139 @@
     (cond ((or (not x) (not y))
            (ada-internal-error "values are not discrete"))
           (else (numeric-compare x y)))))
+
+(define (scalar-domain-values type)
+  (let ((low (scalar-low type))
+        (high (scalar-high type)))
+    (cond
+      ((and (exact-integer-value? low) (exact-integer-value? high))
+       (let ((count (+ (- high low) 1)))
+         (cond ((<= count 0) '())
+               ((> count 4096) #f)
+               (else
+                (let loop ((v low) (acc '()))
+                  (if (> v high)
+                      (reverse acc)
+                      (loop (+ v 1) (cons v acc))))))))
+      ((and (char? low) (char? high))
+       (let ((lo (char->integer low)) (hi (char->integer high)))
+         (if (> (- hi lo) 4096)
+             #f
+             (let loop ((i lo) (acc '()))
+               (if (> i hi)
+                   (reverse acc)
+                   (loop (+ i 1)
+                         (cons (integer->char i) acc)))))))
+      ((and (boolean? low) (boolean? high))
+       (if low (if high '(#t) #f)
+           (if high '(#f #t) '(#f))))
+      (else #f))))
+
+(define (enum-domain-values type)
+  (let loop ((i (enum-low type)) (acc '()))
+    (if (> i (enum-high type))
+        (reverse acc)
+        (loop (+ i 1) (cons (make-enum-value type i) acc)))))
+
+(define (static-predicate-candidates pred)
+  (let* ((expr (vector-ref pred 1))
+         (env (vector-ref pred 2))
+         (name (vector-ref pred 3)))
+    (define (eval-safe e)
+      (guard (x (#t 'eval-fail)) (eval-expr e env)))
+    (define (target-name? e)
+      (and (pair? e) (eq? (car e) 'name) (eq? (cadr e) name)))
+    (define (discrete-value? v)
+      (or (number-value? v) (char? v) (boolean-value? v)
+          (enum-value? v)))
+    (define (expand-range low high)
+      (if (not (and (discrete-value? low) (discrete-value? high)))
+          '()
+          (if (> (discrete-compare low high) 0)
+              '()
+              (let ((span (- (discrete-position high)
+                             (discrete-position low))))
+                (if (or (not (number? span)) (> span 4096))
+                    '()
+                    (let loop ((v low) (n 0) (acc '()))
+                      (if (> n span)
+                          (reverse acc)
+                          (loop (discrete-next v) (+ n 1)
+                                (cons v acc)))))))))
+    (define (choice-values choice)
+      (cond
+        ((and (pair? choice) (eq? (car choice) 'range))
+         (expand-range (eval-safe (cadr choice))
+                       (eval-safe (caddr choice))))
+        ((and (pair? choice) (eq? (car choice) 'name)
+              (symbol? (cadr choice))
+              (eq? (cadr choice) name))
+         '())
+        (else
+         (let ((v (eval-safe choice)))
+           (cond
+             ((discrete-value? v) (list v))
+             ((and (pair? v) (enum-type? v))
+              (if (<= (- (enum-high v) (enum-low v)) 4096)
+                  (enum-domain-values v)
+                  '()))
+             ((and (pair? v) (scalar-type? v))
+              (let ((vals (scalar-domain-values v)))
+                (if vals vals '())))
+             (else '()))))))
+    (cond
+      ((and (pair? expr) (eq? (car expr) 'binary)
+            (eq? (cadr expr) '=)
+            (or (target-name? (caddr expr))
+                (target-name? (cadddr expr))))
+       (let* ((other (if (target-name? (caddr expr))
+                         (cadddr expr)
+                         (caddr expr)))
+              (v (eval-safe other)))
+         (if (discrete-value? v) (list v) '())))
+      ((and (pair? expr) (eq? (car expr) 'membership)
+            (target-name? (cadr expr)))
+       (let loop ((cs (cadddr expr)) (acc '()))
+         (if (null? cs)
+             acc
+             (loop (cdr cs)
+                   (append acc (choice-values (car cs)))))))
+      (else '()))))
+
+(define (discrete-sort-dedupe values)
+  (define (insert v sorted)
+    (cond ((null? sorted) (list v))
+          ((value-equal? v (car sorted)) sorted)
+          ((< (discrete-compare v (car sorted)) 0)
+           (cons v sorted))
+          (else (cons (car sorted) (insert v (cdr sorted))))))
+  (let loop ((xs values) (acc '()))
+    (if (null? xs)
+        acc
+        (loop (cdr xs) (insert (car xs) acc)))))
+
+(define (static-predicate-loop-values type)
+  (let ((preds (static-predicates-for type)))
+    (if (not (pair? preds))
+        #f
+        (let* ((domain (cond ((enum-type? type) (enum-domain-values type))
+                             ((scalar-type? type) (scalar-domain-values type))
+                             (else #f)))
+               (candidates
+                (if domain
+                    domain
+                    (apply append
+                           (map static-predicate-candidates preds))))
+               (filtered
+                (let loop ((vs candidates) (acc '()))
+                  (if (null? vs)
+                      (reverse acc)
+                      (let ((v (car vs)))
+                        (if (and (type-accepts? type v)
+                                 (value-satisfies-static-predicates? type v))
+                            (loop (cdr vs) (cons v acc))
+                            (loop (cdr vs) acc)))))))
+          (discrete-sort-dedupe filtered)))))
 
 (define (range->bounds range)
   (cond
@@ -10163,7 +10385,11 @@
              (set! *type-default-component-values*
                    (cons (cons name
                                (eval-expr (cdr component-aspect) env))
-                         *type-default-component-values*)))))))
+                         *type-default-component-values*))))
+         (let ((predicate-aspect (assq 'static_predicate aspects)))
+           (when predicate-aspect
+             (install-static-predicates! descriptor descriptor
+                                          aspects env name))))))
     ((subtype-decl)
      (let* ((name (cadr decl))
             (base (resolve-type-spec (caddr decl) env))
@@ -10171,6 +10397,7 @@
             (high-expr (car (cddddr decl)))
             (digits-expr (cadr (cddddr decl)))
             (delta-expr (caddr (cddddr decl)))
+            (aspects (if (>= (length decl) 8) (list-ref decl 7) '()))
             (low (if low-expr (eval-expr low-expr env)
                      (if (scalar-type? base) (scalar-low base) #f)))
             (high (if high-expr (eval-expr high-expr env)
@@ -10251,6 +10478,9 @@
                                          (access-type-designated base))
                        env))
          (else (define-type! name base env)))
+       (let ((desc (guard (e (#t #f)) (lookup-type name env))))
+         (when desc
+           (install-static-predicates! desc base aspects env name)))
        (let ((base-default (type-default-value (type-name base))))
          (when (and base-default (not (type-default-value name)))
            (set! *type-default-values*
@@ -11153,7 +11383,10 @@
             (reverse? (caddr stmt))
             (range-spec (cadddr stmt))
             (body (car (cddddr stmt)))
-            (range (eval-expr range-spec env)))
+            (range (eval-expr range-spec env))
+            (range-type (if (or (scalar-type? range) (enum-type? range))
+                            range
+                            #f)))
        (call-with-values
         (lambda () (range->bounds range))
         (lambda (raw-low raw-high)
@@ -11168,7 +11401,11 @@
                                  (else (lookup-type 'integer env))))
                  (frame (make-frame))
                  (cell (make-cell var-type #t low))
-                 (valid (<= (discrete-compare raw-low raw-high) 0)))
+                 (valid (<= (discrete-compare raw-low raw-high) 0))
+                 (static-values
+                  (if range-type
+                      (static-predicate-loop-values range-type)
+                      #f)))
             (define-object! var
                             (make-location var-type #f
                                            (lambda () (location-get cell))
@@ -11177,26 +11414,52 @@
             (if (not valid)
                 'normal
                 (let ((loop-env (cons frame env)))
+                  (define (past-end? value)
+                    (if reverse?
+                        (<= (discrete-compare value high) 0)
+                        (>= (discrete-compare value high) 0)))
+                  (define (next-value value)
+                    (if reverse?
+                        (discrete-prev value)
+                        (discrete-next value)))
                   (define (run-one value)
                     (location-set! cell value)
                     (execute-statements body loop-env))
-                  (let loop ((value low))
-                    (let ((signal (run-one value)))
-                      (cond
-                        ((eq? signal 'normal)
-                         (let ((done (if reverse?
-                                         (<= (discrete-compare value high) 0)
-                                         (>= (discrete-compare value high) 0))))
-                           (if done
-                               'normal
-                               (loop (if reverse?
-                                         (discrete-prev value)
-                                         (discrete-next value))))))
-                        ((and (pair? signal) (eq? (car signal) 'exit)
-                              (or (not (cadr signal))
-                                  (eq? (cadr signal) #f)))
-                         'normal)
-                        (else signal)))))))))))
+                  (define (run-candidates values)
+                    (if (null? values)
+                        'normal
+                        (let ((signal (run-one (car values))))
+                          (cond
+                            ((eq? signal 'normal)
+                             (run-candidates (cdr values)))
+                            ((and (pair? signal) (eq? (car signal) 'exit)
+                                  (or (not (cadr signal))
+                                      (eq? (cadr signal) #f)))
+                             'normal)
+                            (else signal)))))
+                  (if static-values
+                      (run-candidates
+                       (if reverse?
+                           (reverse static-values)
+                           static-values))
+                      (let loop ((value low))
+                        (if (and range-type
+                                 (not (value-satisfies-static-predicates?
+                                       range-type value)))
+                            (if (past-end? value)
+                                'normal
+                                (loop (next-value value)))
+                            (let ((signal (run-one value)))
+                              (cond
+                                ((eq? signal 'normal)
+                                 (if (past-end? value)
+                                     'normal
+                                     (loop (next-value value))))
+                                ((and (pair? signal) (eq? (car signal) 'exit)
+                                      (or (not (cadr signal))
+                                          (eq? (cadr signal) #f)))
+                                 'normal)
+                                (else signal)))))))))))))
     ((for-of)
      (let* ((var (cadr stmt))
             (reverse? (caddr stmt))
@@ -11602,6 +11865,8 @@
   (set! *aggregate-base-dims* '())
   (set! *fortran-array-types* '())
   (set! *array-subtype-descriptors* '())
+  (set! *static-predicates* '())
+  (set! *type-base-descriptors* '())
   (set! *aggregate-choice-cache* #f)
   (set! *string-lower-bounds* (make-hash-table eq? hash-by-identity))
   (set! *string-upper-bounds* (make-hash-table eq? hash-by-identity))
