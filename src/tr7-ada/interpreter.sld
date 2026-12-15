@@ -45,6 +45,7 @@
 (define *static-predicates* '())
 (define *type-base-descriptors* '())
 (define *implicit-dereference-discriminants* '())
+(define *access-type-levels* '())
 (define *aggregate-choice-cache* #f)
 (define *object-address-counter* 0)
 (define *object-addresses* (make-hash-table eq? hash-by-identity))
@@ -1296,6 +1297,27 @@
     (cond ((null? rest) #f)
           ((eq? (caar rest) key) (car rest))
           (else (loop (cdr rest))))))
+
+(define (register-access-type-level! type)
+  (when (and type (access-type? type))
+    (let ((entry (type-assoc-eq type *access-type-levels*)))
+      (if entry
+          (set-cdr! entry (current-accessibility-level))
+          (set! *access-type-levels*
+                (cons (cons type (current-accessibility-level))
+                      *access-type-levels*))))))
+
+(define (access-type-accessibility-level type)
+  (let ((entry (type-assoc-eq type *access-type-levels*)))
+    (if entry
+        (cdr entry)
+        (let ((name (and type (type-name type))))
+          (and name
+               (let loop ((rest *access-type-levels*))
+                 (cond ((null? rest) #f)
+                       ((eq? (type-name (caar rest)) name)
+                        (cdar rest))
+                       (else (loop (cdr rest))))))))))
 
 (define (subtype-ultimate-base type)
   (let loop ((t type) (depth 0))
@@ -2781,7 +2803,7 @@
               (guard (e (#t #f))
                 (location-of-object base-expr env))))
          (if object-location
-             (make-access-value #f object-location)
+             (make-access-value #f object-location (location-accessibility object-location))
              (let* ((raw (eval-attribute-base base-expr env)))
                (if (and (pair? raw)
                         (eq? (car raw) 'protected-operation-access))
@@ -3657,7 +3679,17 @@
           (when (controlled-contains? type)
             (controlled-tree-operation!
              (if init 'adjust 'initialize) type cell env))
-          (let ((result (make-access-value access-type cell)))
+          (let* ((expected-level
+                  (and expected (access-type? expected)
+                       (access-type-accessibility-level expected)))
+                 (allocation-level
+                  (cond
+                    (expected-level expected-level)
+                    ((and expected (access-type? expected))
+                     (+ (current-accessibility-level) 1))
+                    (else (current-accessibility-level))))
+                 (result (make-access-value
+                          access-type cell allocation-level)))
             (when (task-type? type)
               (start-task! value))
             result)))
@@ -5900,7 +5932,7 @@
               (guard (e (#t #f))
                 (location-of-object base-expr env))))
          (if object-location
-             (make-access-value #f object-location)
+             (make-access-value #f object-location (location-accessibility object-location))
              (let* ((raw (eval-attribute-base base-expr env)))
                (if (and (pair? raw)
                         (eq? (car raw) 'protected-operation-access))
@@ -6170,13 +6202,19 @@
         ((access-type? type)
          (if (not (access-value? value))
              (ada-internal-error "cannot convert to access type")
-             (if (null-access? value)
-                 (make-access-value type #f)
-                 (if (not (access-conversion-ok?
-                           (access-type-designated type) value env))
-                     (raise-constraint!
-                      "access conversion constraint mismatch")
-                     (make-access-value type (access-value-cell value))))))
+             (let ((operand-level (access-value-level value))
+                   (target-level (access-type-accessibility-level type)))
+               (when (and operand-level target-level
+                          (> operand-level target-level))
+                 (raise-program-error! "accessibility check failed"))
+               (if (null-access? value)
+                   (make-access-value type #f)
+                   (if (not (access-conversion-ok?
+                             (access-type-designated type) value env))
+                       (raise-constraint!
+                        "access conversion constraint mismatch")
+                       (make-access-value type (access-value-cell value)
+                                          operand-level))))))
         ((array-type? type)
          (if (not (array-value? value))
              (ada-internal-error "cannot convert to array type")
@@ -7355,7 +7393,7 @@
               (guard (e (#t #f))
                 (location-of-object base-expr env))))
          (if object-location
-             (make-access-value #f object-location)
+             (make-access-value #f object-location (location-accessibility object-location))
              (let* ((raw (eval-attribute-base base-expr env)))
                (if (and (pair? raw)
                         (eq? (car raw) 'protected-operation-access))
@@ -9930,10 +9968,19 @@
       (trace-line "CALL" (procedure-name proc) (length saved-stack)))
     (set! *call-stack* (cons (procedure-name proc) saved-stack))
     (let ((copy-outs (bind-arguments! proc arg-asts caller-env frame)))
-    (let ((call-env (cons frame (procedure-env proc))))
-      (exec-declarations (procedure-decls proc) call-env)
-      (set! *return-type* (procedure-return proc))
-      (let ((signal (execute-body (procedure-body proc) call-env)))
+    (let ((call-env (cons frame (procedure-env proc)))
+          (saved-accessibility (current-accessibility-level)))
+      (set-accessibility-level! (+ saved-accessibility 1))
+      (let ((signal
+             (guard (e (#t
+                        (set-accessibility-level! saved-accessibility)
+                        (set! *return-type* saved-return-type)
+                        (set! *call-stack* saved-stack)
+                        (raise e)))
+               (exec-declarations (procedure-decls proc) call-env)
+               (set! *return-type* (procedure-return proc))
+               (execute-body (procedure-body proc) call-env))))
+        (set-accessibility-level! saved-accessibility)
         (set! *return-type* saved-return-type)
         (set! *call-stack* saved-stack)
         (when *trace?*
@@ -10594,6 +10641,8 @@
                                             (make-enum-value descriptor i))
                                  env))
                (loop (cdr literals) (+ i 1)))))
+       (when (access-type? descriptor)
+         (register-access-type-level! descriptor))
        (let ((aspects (if (>= (length decl) 4) (cadddr decl) '())))
          (let ((convention (assq 'convention aspects)))
            (when (and (array-type? descriptor)
@@ -10722,7 +10771,9 @@
          (else (define-type! name base env)))
        (let ((desc (guard (e (#t #f)) (lookup-type name env))))
          (when desc
-           (install-static-predicates! desc base aspects env name)))
+           (install-static-predicates! desc base aspects env name)
+           (when (access-type? desc)
+             (register-access-type-level! desc))))
        (let ((base-default (type-default-value (type-name base))))
          (when (and base-default (not (type-default-value name)))
            (set! *type-default-values*
@@ -11843,11 +11894,18 @@
        (if (and (pair? target) (eq? (car target) 'block))
            (let ((frame (make-frame))
                  (decls (cadr target))
-                 (body (caddr target)))
+                 (body (caddr target))
+                 (saved-level (current-accessibility-level)))
+             (set-accessibility-level! (+ saved-level 1))
              (let ((block-env (cons frame env)))
-               (exec-declarations decls block-env)
-               (mirror-package! label frame block-env)
-               (let ((signal (execute-body body block-env)))
+               (let ((signal
+                      (guard (e (#t
+                                 (set-accessibility-level! saved-level)
+                                 (raise e)))
+                        (exec-declarations decls block-env)
+                        (mirror-package! label frame block-env)
+                        (execute-body body block-env))))
+                 (set-accessibility-level! saved-level)
                  (finalize-controlled-in-frame! frame)
                  signal)))
            (let ((signal (execute-statement target env)))
@@ -11878,11 +11936,18 @@
     ((block)
      (let ((frame (make-frame))
            (decls (cadr stmt))
-           (body (caddr stmt)))
+           (body (caddr stmt))
+           (saved-level (current-accessibility-level)))
+       (set-accessibility-level! (+ saved-level 1))
        (let ((block-env (cons frame env)))
-         (exec-declarations decls block-env)
-         (activate-tasks-in-frame! frame)
-         (let ((signal (execute-body body block-env)))
+         (let ((signal
+                (guard (e (#t
+                           (set-accessibility-level! saved-level)
+                           (raise e)))
+                  (exec-declarations decls block-env)
+                  (activate-tasks-in-frame! frame)
+                  (execute-body body block-env))))
+           (set-accessibility-level! saved-level)
            (drain-runnable-tasks!)
            (finalize-controlled-in-frame! frame)
            signal))))
@@ -12110,6 +12175,7 @@
   (set! *static-predicates* '())
   (set! *type-base-descriptors* '())
   (set! *implicit-dereference-discriminants* '())
+  (set! *access-type-levels* '())
   (set! *aggregate-choice-cache* #f)
   (set! *string-lower-bounds* (make-hash-table eq? hash-by-identity))
   (set! *string-upper-bounds* (make-hash-table eq? hash-by-identity))
@@ -12200,6 +12266,7 @@
           (ada-internal-error "the main subprogram cannot have parameters"))
       (set! *main-program-name* (cadr (program-main main)))
       (apply-use-clauses! (cadr main) main-frame env)
+      (set-accessibility-level! 1)
       (exec-declarations decls main-env)
       (activate-tasks-in-frame! main-frame)
       (set! *return-type* #f)
@@ -12211,7 +12278,8 @@
                      "invalid control signal at program level"))))
       (drain-runnable-tasks!)
       (finalize-controlled-in-frame! main-frame)
-      (finalize-controlled-objects!))))
+      (finalize-controlled-objects!)
+      (set-accessibility-level! 0))))
 
 (define (check-units units)
   (static-check-units units)

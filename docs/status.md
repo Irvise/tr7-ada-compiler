@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-241 passed, 0 failed, 0 skipped
+242 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -129,6 +129,7 @@ Covered by the differential suite:
 | `float_fixed_attributes` | `'Machine`, `'Truncation`, `'Succ`/`'Pred`, `'Small`, and `'Machine_Rounds` for floating and fixed subtypes |
 | `implicit_dereference` | `Implicit_Dereference` discriminants, generalized-reference assignment, component renaming/view access, and null-reference Constraint_Error |
 | `conditional_expression_overload` | conditional and case expression overload resolution with ambiguous enumeration literals |
+| `accessibility_conversion` | runtime accessibility checks on general access conversions of access parameters, named access values, `'Access`, and allocators |
 | `return_exception` | return subtype conversion errors caught by local exception handlers |
 | `select_goto_flow` | select accept/delay alternative trailing statements, `goto` out of select, entry `'Count`, and nested block task activation/completion |
 | `variant_others_null` | discriminated record variant `when others => null` alternatives |
@@ -210,7 +211,7 @@ cases, broader standard file/device semantics and many predefined library
 packages are not implemented. See `docs/compiler.md`.
 
 ACATS is vendored as `third_party/acats`. `make acats` runs the expected-pass
-list in `tests/acats/passing.txt`; the current bootstrap passes 1003 official
+list in `tests/acats/passing.txt`; the current bootstrap passes 1005 official
 tests covering derived types, scalar/wide-character handling, string and
 editing packages, host-backed Text_IO, controlled/tagged/tasking/protected
 objects, generics, aggregates, access types, tasking, and predefined numerics.

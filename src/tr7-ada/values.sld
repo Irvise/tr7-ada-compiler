@@ -8,6 +8,9 @@
     location-get
     location-set!
     location-identity
+    location-accessibility
+    current-accessibility-level
+    set-accessibility-level!
     make-cell
     type-tag
     type-name
@@ -125,14 +128,28 @@
   (let loop ((i (- n 1)) (acc '()))
     (if (< i 0) acc (loop (- i 1) (cons i acc)))))
 
-(define (make-location type mutable? getter setter . identity)
-  (if (pair? identity)
-      (vector 'loc type mutable? getter setter (car identity))
-      (vector 'loc type mutable? getter setter)))
+(define *declaration-accessibility-level* 0)
+(define (current-accessibility-level) *declaration-accessibility-level*)
+(define (set-accessibility-level! level)
+  (set! *declaration-accessibility-level* level))
+
+(define (make-location type mutable? getter setter . extra)
+  (let ((identity (and (pair? extra) (car extra)))
+        (accessibility (and (pair? extra)
+                            (pair? (cdr extra))
+                            (cadr extra))))
+    (if (or identity accessibility)
+        (vector 'loc type mutable? getter setter identity accessibility)
+        (vector 'loc type mutable? getter setter))))
 (define (location-identity loc)
-  (if (and (vector? loc) (> (vector-length loc) 5))
+  (if (and (vector? loc) (> (vector-length loc) 5)
+           (vector-ref loc 5))
       (vector-ref loc 5)
       loc))
+(define (location-accessibility loc)
+  (if (and (vector? loc) (> (vector-length loc) 6))
+      (vector-ref loc 6)
+      #f))
 
 (define (location? x) (and (vector? x) (eq? (vector-ref x 0) 'loc)))
 (define (location-type l) (vector-ref l 1))
@@ -147,7 +164,9 @@
   (let ((box (vector value)))
     (make-location type mutable?
                    (lambda () (vector-ref box 0))
-                   (lambda (v) (vector-set! box 0 v)))))
+                   (lambda (v) (vector-set! box 0 v))
+                   #f
+                   (current-accessibility-level))))
 
 (define (type-tag t) (car t))
 (define (type-name t) (cadr t))

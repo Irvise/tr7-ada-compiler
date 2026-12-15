@@ -130,6 +130,7 @@
     access-value?
     access-value-type
     access-value-cell
+    access-value-level
     null-access
     null-access?
     dereference-access
@@ -474,12 +475,16 @@
 (define (array-value-high v) (vector-ref v 3))
 (define (array-value-elems v) (vector-ref v 4))
 
-(define (make-access-value type cell)
-  (vector 'access type cell))
+(define (make-access-value type cell . level)
+  (if (pair? level)
+      (vector 'access type cell (car level))
+      (vector 'access type cell)))
 (define (access-value? v)
   (and (vector? v) (eq? (vector-ref v 0) 'access)))
 (define (access-value-type v) (vector-ref v 1))
 (define (access-value-cell v) (vector-ref v 2))
+(define (access-value-level v)
+  (if (> (vector-length v) 3) (vector-ref v 3) #f))
 (define (null-access) (make-access-value #f #f))
 (define (null-access? v)
   (and (access-value? v) (not (access-value-cell v))))

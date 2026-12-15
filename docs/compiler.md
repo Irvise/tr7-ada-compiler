@@ -71,6 +71,10 @@ documented below and in `docs/known-issues.md`.
 - Access types (`type P is access Integer;`), including constrained access
   subtypes, `null`, allocators (`new T'(...)`), `.all`, implicit
   dereference for record components/array indexing, and access equality.
+  General access conversions and access parameters enforce runtime
+  accessibility levels across nested subprogram/block masters, allocators and
+  `'Access` of aliased objects, raising `Program_Error` on incompatible
+  conversions; full accessibility/visibility coverage remains partial.
 - Discriminated records with defaults and variant parts, including
   `when others => null` alternatives:
   `type T (K : Kind := A; N : Natural := 1) is record ... case K is ...`;

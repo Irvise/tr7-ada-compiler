@@ -83,8 +83,12 @@ authoritative feature matrix is `docs/compiler.md`.
   partial.
 - Record types with `Implicit_Dereference` redirect selected components and
   generalized-reference assignments through their access discriminant, and
-  access equality compares canonical component location identities; broader
-  access-type accessibility/visibility rules remain partial.
+  access equality compares canonical component location identities. General
+  access conversions track runtime accessibility levels for block/subprogram
+  masters, allocators, `'Access` of aliased objects, and access parameters,
+  raising `Program_Error` on incompatible conversions; broader
+  access-type accessibility/visibility rules, including all anonymous/generic
+  and named-access-object edge cases, remain partial.
 - Static predicate expressions are enforced for membership tests and for-loop
   iteration with subtype predicates and inherited range constraints, and
   `T'Base` removes subtype constraints; full static-predicate legality and
@@ -132,7 +136,7 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## ACATS
 
-One thousand three tests pass today (see `tests/acats/passing.txt`). Many tests still
+One thousand five tests pass today (see `tests/acats/passing.txt`). Many tests still
 fail at unsupported declarations such as advanced generic contracts,
 asynchronous tasking and remaining library packages. The harness is
 honest about this: `make acats` runs only the currently passing list.
