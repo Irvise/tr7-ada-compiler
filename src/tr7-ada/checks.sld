@@ -88,7 +88,7 @@
 
 (define *known-package-names* '())
 (define *predefined-package-names*
-  '(ada system standard interfaces
+  '(ada system standard interfaces ascii
     calendar tags exceptions finalization text_io integer_text_io
     float_text_io editing strings maps fixed unbounded latin_1 handling
     characters conversions numerics float_random discrete_random
@@ -289,7 +289,7 @@
 (define *predefined-value-names*
   '(
     * ** & *generic-instance* + - / /= < <= =
-    > >= abs ada address and append append_file argument_error max_digits
+    > >= abs ada ascii address and append append_file argument_error max_digits
     max_mantissa max_int min_int storage_unit word_size mod not rem
     backward blank_when_zero bom_16 bom_16be bom_16le bom_8 boolean both
     bounded_slice bounded_string bounded_wide_string calendar capacity_error center character character_mapping

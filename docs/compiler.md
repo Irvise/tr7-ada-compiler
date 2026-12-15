@@ -314,7 +314,14 @@ documented below and in `docs/known-issues.md`.
   `System.Address` stable object addresses, `Ada.Task_Identification`
   (`Task_Id`, `Null_Task_Id`, task `'Identity`), `Ada.Strings.Wide_Maps` /
   `Wide_Wide_Maps` range types and sets, and wide/wide-wide bounded and
-  unbounded string helper packages are implemented. Positional extension aggregate associations fill extension components
+  unbounded string helper packages are implemented. Conditional expressions
+  support `elsif` chains and else-less Boolean defaults; unary `not` preserves
+  Boolean-array bounds; catenation computes result bounds from left/right
+  operand emptiness, scalar elements, and array-of-array element types;
+  string literal conversion checks component subtype bounds including
+  character-enumeration components and rejects null strings with modular
+  index subtypes; generic formal modular types no longer evaluate a box
+  modulus; package `ASCII` aliases Latin-1 constants. Positional extension aggregate associations fill extension components
   after inherited ancestor components. Selected allocator, access-type and
   numeric package conformance tests are verified against GNAT.
 - Derived primitive subprograms are inherited for scalar, enumeration,

@@ -2931,6 +2931,22 @@
     (else
      (membership-choice-equal? value item tested-type tested-names env))))
 
+(define (check-null-string-index-bounds! expected text env)
+  (when (and (array-type? expected)
+             (string? text)
+             (= (string-length text) 0)
+             (character-array-type? expected))
+    (let* ((dims (array-type-dims expected))
+           (index-name (and (pair? dims) (caar dims)))
+           (index-type (and (symbol? index-name)
+                            (guard (e (#t #f))
+                              (lookup-type index-name env)))))
+      (when (and index-type
+                 (scalar-type? index-type)
+                 (modulus-for-type index-type))
+        (raise-constraint!
+         "null string literal with modular index subtype")))))
+
 (define (eval-expr expr env) (eval-expr-typed expr env #f))
 
 (define (eval-expr-typed expr env expected)
@@ -2949,7 +2965,9 @@
     ((flonum-value? expr) expr)
     ((string? expr)
      (if (and expected (character-array-type? expected))
-         (string->character-array expected expr)
+         (begin
+           (check-null-string-index-bounds! expected expr env)
+           (string->character-array expected expr))
          expr))
     ((char? expr)
      (if (and expected (enum-type? expected))
@@ -2980,7 +2998,14 @@
                    (eq? (scalar-base expected) 'float))
               (require-type expected (inexact x) "literal")
               x)))
-       ((string bool)
+       ((string)
+        (let ((text (cadr expr)))
+          (if (and expected (character-array-type? expected))
+              (begin
+                (check-null-string-index-bounds! expected text env)
+                (string->character-array expected text))
+              text)))
+       ((bool)
         (cadr expr))
        ((null-literal) (null-access))
        ((new)
@@ -5707,6 +5732,12 @@
                    base0)))
     (case attr
       ((identity) base)
+      ((valid)
+       (let ((location (guard (e (#t #f))
+                        (location-of-object base-expr env))))
+         (if location
+             (if (type-accepts? (location-type location) base) #t #f)
+             #t)))
       ((tag)
        (let ((type (cond ((record-value? base) (record-value-tag base))
                          ((task-value? base) (task-value-type base))
@@ -6531,46 +6562,69 @@
               (string->character-array expected value)
               value)))
        (else
-        (let ((value (eval-expr expr env)))
+        (let ((value (eval-expr-typed expr env expected)))
           (if (and (string? value) (character-array-type? expected))
               (string->character-array expected value)
               value)))))
     (else (eval-expr expr env))))
+
+(define (concat-array-expected expected left right env)
+  (let* ((elem-type (array-element-type expected))
+         (array-operand? (lambda (value)
+                           (and (array-value? value)
+                                (not (type-accepts? elem-type value)))))
+         (left-array? (array-operand? left))
+         (right-array? (array-operand? right))
+         (lelems (if left-array?
+                     (array-value-elems left)
+                     (vector left)))
+         (relems (if right-array?
+                     (array-value-elems right)
+                     (vector right)))
+         (lcount (vector-length lelems))
+         (rcount (vector-length relems))
+         (total (+ lcount rcount))
+         (dims0 (array-type-dims expected))
+         (expected-bounded
+          (and (pair? dims0) (dim-bounded? (car dims0))))
+         (preferred-low (expected-array-index-low expected env))
+         (low (cond
+                (expected-bounded preferred-low)
+                (left-array?
+                 (if (> lcount 0)
+                     (array-value-low left)
+                     (if right-array?
+                         (array-value-low right)
+                         preferred-low)))
+                (else preferred-low)))
+         (index-type (let ((d (car dims0)))
+                       (and (symbol? (car d))
+                            (lookup-type (car d) env))))
+         (high (if (and (= total 0) left-array? right-array?)
+                   (array-value-high right)
+                   (advance-dimension-bound index-type low (- total 1))))
+         (dims (list (list (array-index-name expected) low high #t)))
+         (result-type
+          (make-array-type-dims
+           (type-name expected) (array-index-name expected)
+           low high elem-type (array-base-name expected) dims))
+         (result (make-vector total)))
+    (let loop ((i 0))
+      (when (< i lcount)
+        (vector-set! result i (vector-ref lelems i))
+        (loop (+ i 1))))
+    (let loop ((i 0))
+      (when (< i rcount)
+        (vector-set! result (+ lcount i) (vector-ref relems i))
+        (loop (+ i 1))))
+    (make-array-value-dims result-type dims result)))
 
 (define (eval-concat-expected expected left-expr right-expr env)
   (let ((left (concat-operand-value left-expr expected env))
         (right (concat-operand-value right-expr expected env)))
     (if (string-type? expected)
         (concat-values left right)
-        (let* ((larr (array-value? left))
-               (rarr (array-value? right))
-               (lelems (if larr (array-value-elems left) #f))
-               (relems (if rarr (array-value-elems right) #f))
-               (lcount (if larr (vector-length lelems) 1))
-               (rcount (if rarr (vector-length relems) 1))
-               (total (+ lcount rcount))
-               (low (expected-array-index-low expected env))
-               (index-type (let ((d (car (array-type-dims expected))))
-                             (and (symbol? (car d))
-                                  (lookup-type (car d) env))))
-               (high (advance-dimension-bound index-type low (- total 1)))
-               (dims (list (list (array-index-name expected) low high)))
-               (result-type
-                (make-array-type-dims
-                 (type-name expected) (array-index-name expected)
-                 low high (array-element-type expected)
-                 (array-base-name expected) dims))
-               (result (make-vector total)))
-          (let loop ((i 0))
-            (when (< i lcount)
-              (vector-set! result i (if larr (vector-ref lelems i) left))
-              (loop (+ i 1))))
-          (let loop ((i 0))
-            (when (< i rcount)
-              (vector-set! result (+ lcount i)
-                           (if rarr (vector-ref relems i) right))
-              (loop (+ i 1))))
-          (make-array-value-dims result-type dims result)))))
+        (concat-array-expected expected left right env))))
 
 ;; ---------------------------------------------------------------------------
 ;;; Predefined and user-defined equality for composite types
@@ -7048,8 +7102,10 @@
 (define (array-elements-vector value)
   (array-value-elems value))
 
-(define (concat-arrays a b)
-  (let* ((a-array (array-value? a))
+(define (concat-arrays a b . preferred-low-arg)
+  (let* ((preferred-low (and (pair? preferred-low-arg)
+                             (car preferred-low-arg)))
+         (a-array (array-value? a))
          (b-array (array-value? b))
          (a-elems (if a-array (array-value-elems a) #f))
          (b-elems (if b-array (array-value-elems b) #f))
@@ -7062,12 +7118,25 @@
          (elem-type (cond (a-array (array-element-type (array-value-type a)))
                           (b-array (array-element-type (array-value-type b)))
                           (else (value-type-descriptor a))))
+         (index-name (if type (array-index-name type) 'integer))
+         (base-name (if type (array-base-name type) 'anonymous))
+         (type-low (let ((dims (and type (array-type-dims type))))
+                     (and (pair? dims) (cadr (car dims)))))
+         (index-low (or preferred-low type-low 1))
+         (left-nonnull (and a-array (> a-count 0)))
+         (right-nonnull (and b-array (> b-count 0)))
+         (low (cond
+                ((not a-array) index-low)
+                (left-nonnull (array-value-low a))
+                (b-array (array-value-low b))
+                (else index-low)))
+         (high (if (and (= total 0) a-array b-array)
+                   (array-value-high b)
+                   (if (and (number? low)) (+ low (- total 1)) total)))
          (result-type
           (make-array-type-base
            (if type (type-name type) (fresh-anonymous-type-name))
-           (if type (array-index-name type) 'integer)
-           1 total elem-type
-           (if type (array-base-name type) 'anonymous)))
+           index-name low high elem-type base-name))
          (result (make-vector total)))
     (let loop ((i 0))
       (when (< i a-count)
@@ -7079,7 +7148,7 @@
         (vector-set! result (+ a-count i)
                      (if b-array (vector-ref b-elems i) b))
         (loop (+ i 1))))
-    (make-array-value result-type 1 total result)))
+    (make-array-value result-type low high result)))
 
 (define (replicate-value count value)
   (let ((text (cond ((bounded-value? value) (bounded-text value))
@@ -7125,7 +7194,8 @@
     (register-string-upper-bound! result high)
     result))
 
-(define (concat-values a b)
+(define (concat-values a b . low-arg)
+  (let ((preferred-low (and (pair? low-arg) (car low-arg))))
   (cond
     ((or (bounded-value? a) (bounded-value? b))
      (let* ((max (cond ((bounded-value? a) (bounded-max a))
@@ -7156,12 +7226,15 @@
          (string-concat-preserving-bounds a b))
         ((and (char? a) (char? b))
          (string-concat-preserving-bounds (string a) (string b)))
-        ((and (array-value? a) (array-value? b)) (concat-arrays a b))
-        ((and (array-value? a) (not (array-value? b))) (concat-arrays a b))
-        ((and (not (array-value? a)) (array-value? b)) (concat-arrays a b))
+        ((and (array-value? a) (array-value? b))
+         (concat-arrays a b preferred-low))
+        ((and (array-value? a) (not (array-value? b)))
+         (concat-arrays a b preferred-low))
+        ((and (not (array-value? a)) (array-value? b))
+         (concat-arrays a b preferred-low))
         ((and (not (array-value? a)) (not (array-value? b)))
-         (concat-arrays a b))
-        (else (ada-internal-error "& requires strings, characters or arrays"))))
+         (concat-arrays a b preferred-low))
+        (else (ada-internal-error "& requires strings, characters or arrays")))))
 
 ;; ---------------------------------------------------------------------------
 ;;; Lvalues
@@ -8106,13 +8179,14 @@
   value)
 
 (define (eval-object-init init type env name)
-  (require-type type
-                (coerce-record-assignment
-                 type
-                 (if init
-                     (copy-value (eval-expr-typed init env type))
-                     (default-value type)))
-                (symbol->string name)))
+  (let ((value (if init
+                   (copy-value (eval-expr-typed init env type))
+                   (default-value type))))
+    (require-type type
+                  (coerce-record-assignment
+                   type
+                   (coerce-array-assignment type value env))
+                  (symbol->string name))))
 
 (define (value-declared-type value)
   (cond ((exact-integer-value? value) (make-scalar-type 'integer 'integer min-integer max-integer))
@@ -8372,8 +8446,15 @@
                           (make-scalar-type name 'character low high)
                           (ada-internal-error "range bounds must be scalars")))))
                ((mod-def)
-                (let ((modulus (eval-expr (cadr def) env)))
-                  (set! *modular-types* (cons (cons name modulus) *modular-types*))
+                (let* ((mod-expr (cadr def))
+                       (formal-mod?
+                        (and (pair? mod-expr) (eq? (car mod-expr) 'box)))
+                       (modulus (if formal-mod?
+                                    65536
+                                    (eval-expr mod-expr env))))
+                  (when (not formal-mod?)
+                    (set! *modular-types*
+                          (cons (cons name modulus) *modular-types*)))
                   (make-scalar-type name 'integer 0 (- modulus 1))))
                ((access-def)
                 (make-access-type name (resolve-type-spec (cadr def) env)))

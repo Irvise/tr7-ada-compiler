@@ -233,13 +233,29 @@
               (list 'case-expr value
                     (reverse (cons (list choices body) alternatives)))))))))
 
+(define (parse-if-elsif-tail)
+  (cond
+    ((accept-keyword! 'elsif)
+     (let ((condition (parse-expression)))
+       (expect-keyword! 'then)
+       (let ((then-value (parse-expression)))
+         (list 'if-expr condition then-value
+               (parse-if-elsif-tail)))))
+    ((accept-keyword! 'else)
+     (parse-expression))
+    (else (list 'name 'true))))
+
 (define (parse-if-expression)
   (let ((condition (parse-expression)))
     (expect-keyword! 'then)
     (let ((then-value (parse-expression)))
-      (expect-keyword! 'else)
-      (let ((else-value (parse-expression)))
-        (list 'if-expr condition then-value else-value)))))
+      (if (peek-keyword? 'elsif)
+          (list 'if-expr condition then-value
+                (parse-if-elsif-tail))
+          (begin
+            (expect-keyword! 'else)
+            (let ((else-value (parse-expression)))
+              (list 'if-expr condition then-value else-value)))))))
 
 (define (parse-parenthesized)
   (expect-value! "(")

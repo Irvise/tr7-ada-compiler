@@ -718,11 +718,13 @@
     (register-package-frame! 'ada.characters characters-frame)
     (register-package-frame! 'ada.characters.latin_1 latin-frame)
     (register-package-frame! 'latin_1 latin-frame)
+    (register-package-frame! 'ascii latin-frame)
     (mirror-package! 'ada.characters.handling frame env)
     (mirror-package! 'handling frame env)
     (mirror-package! 'ada.characters characters-frame env)
     (mirror-package! 'ada.characters.latin_1 latin-frame env)
-    (mirror-package! 'latin_1 latin-frame env)))
+    (mirror-package! 'latin_1 latin-frame env)
+    (mirror-package! 'ascii latin-frame env)))
 
 (define (install-wide-wide-package! env)
   (define-type! 'wide_wide_character
