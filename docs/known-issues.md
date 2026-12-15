@@ -77,6 +77,10 @@ authoritative feature matrix is `docs/compiler.md`.
 - Floating `'Succ`/`'Pred` use IEEE-style adjacent representable steps based on
   the TR7 double exponent; ordinary fixed `'Small`/`'Delta` and conversion
   rounding retain the documented predefined-target approximations.
+- Conditional and case expressions in overloaded call arguments are resolved
+  against all branch literals when an enumeration literal is ambiguous across
+  candidate types; broader dependent-expression overload/legality rules remain
+  partial.
 - Record types with `Implicit_Dereference` redirect selected components and
   generalized-reference assignments through their access discriminant, and
   access equality compares canonical component location identities; broader
@@ -128,7 +132,7 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## ACATS
 
-One thousand two tests pass today (see `tests/acats/passing.txt`). Many tests still
+One thousand three tests pass today (see `tests/acats/passing.txt`). Many tests still
 fail at unsupported declarations such as advanced generic contracts,
 asynchronous tasking and remaining library packages. The harness is
 honest about this: `make acats` runs only the currently passing list.

@@ -6270,17 +6270,89 @@
   (guard (e (#t (list 'unknown)))
     (eval-expr expr env)))
 
+(define (conditional-expression? expr)
+  (and (pair? expr) (memq (car expr) '(if-expr case-expr))))
+
+(define (overload-types-compatible? actual expected)
+  (and (pair? actual) (pair? expected)
+       (or (eq? (type-name actual) (type-name expected))
+           (and (scalar-type? actual) (scalar-type? expected)
+                (eq? (scalar-base actual) (scalar-base expected)))
+           (and (enum-type? actual) (enum-type? expected)
+                (eq? (enum-base-name actual) (enum-base-name expected))))))
+
+(define (enum-literal-in-type? name type)
+  (and (enum-type? type)
+       (let loop ((lits (enum-literals type)))
+         (cond ((null? lits) #f)
+               ((and (symbol? (car lits)) (eq? (car lits) name)) #t)
+               (else (loop (cdr lits)))))))
+
+(define (expression-compatible-with-type? expr type env)
+  (cond
+    ((not (pair? expr))
+     (and type (type-accepts? type expr)))
+    ((eq? (car expr) 'name)
+     (let ((name (cadr expr))
+           (loc (lookup-object (cadr expr) env)))
+       (cond
+         ((enum-type? type)
+          (or (enum-literal-in-type? name type)
+              (and loc (overload-types-compatible?
+                        (location-type loc) type))))
+         (loc
+          (overload-types-compatible? (location-type loc) type))
+         (else
+          (let ((inferred (guard (e (#t #f))
+                            (infer-expression-type expr env))))
+            (and inferred
+                 (overload-types-compatible? inferred type)))))))
+    ((eq? (car expr) 'if-expr)
+     (and (expression-compatible-with-type? (caddr expr) type env)
+          (expression-compatible-with-type? (cadddr expr) type env)))
+    ((eq? (car expr) 'case-expr)
+     (let ((alts (caddr expr)))
+       (and (pair? alts)
+            (let loop ((rest alts))
+              (cond ((null? rest) #t)
+                    ((expression-compatible-with-type?
+                      (cadr (car rest)) type env)
+                     (loop (cdr rest)))
+                    (else #f))))))
+    ((eq? (car expr) 'qualified)
+     (let ((inferred (guard (e (#t #f))
+                       (infer-expression-type expr env))))
+       (and inferred (overload-types-compatible? inferred type))))
+    (else
+     (let ((inferred (guard (e (#t #f))
+                       (infer-expression-type expr env))))
+       (or (and inferred
+                (overload-types-compatible? inferred type))
+           (and (scalar-type? type)
+                (eq? (scalar-base type) 'integer)
+                (eq? (car expr) 'int)))))))
+
+(define (conditional-expression-compatible-with-type? expr type env)
+  (and (conditional-expression? expr)
+       (expression-compatible-with-type? expr type env)))
+
 (define (overload-type-match? proc arg-asts env)
   (let loop ((ps (procedure-params proc)) (as arg-asts))
     (cond ((null? as) #t)
           ((null? ps) #f)
           ((not (eq? (caar as) 'pos)) #t)
           (else
-           (let ((value (maybe-eval-for-overload (car (cdar as)) env)))
-             (if (and (pair? value) (eq? (car value) 'unknown))
-                 (loop (cdr ps) (cdr as))
-                 (and (type-accepts? (caddr (car ps)) value)
-                      (loop (cdr ps) (cdr as)))))))))
+           (let ((arg-expr (car (cdar as)))
+                 (param-type (caddr (car ps))))
+             (if (conditional-expression? arg-expr)
+                 (and (conditional-expression-compatible-with-type?
+                       arg-expr param-type env)
+                      (loop (cdr ps) (cdr as)))
+                 (let ((value (maybe-eval-for-overload arg-expr env)))
+                   (if (and (pair? value) (eq? (car value) 'unknown))
+                       (loop (cdr ps) (cdr as))
+                       (and (type-accepts? param-type value)
+                            (loop (cdr ps) (cdr as)))))))))))
 
 (define (tagged-distance type base-name)
   (let loop ((name (type-name type)) (distance 0))
@@ -6360,20 +6432,27 @@
          (let ((param (if (< pos (length params))
                           (list-ref params pos)
                           #f))
-               (expr (car (cdar as)))
-               (value (maybe-eval-for-overload (car (cdar as)) env)))
-           (loop (cdr as) (+ pos 1)
-                 (if (or (not param)
-                         (and (pair? value)
-                              (eq? (car value) 'unknown)))
-                     (if param
-                         (+ score
-                            (overload-static-type-bonus param expr env))
-                         score)
+               (expr (car (cdar as))))
+           (if (and param (conditional-expression? expr))
+               (loop (cdr as) (+ pos 1)
                      (+ score
-                        (overload-static-type-bonus param expr env)
-                        (overload-argument-score
-                         (caddr param) value))))))
+                        (if (conditional-expression-compatible-with-type?
+                             expr (caddr param) env)
+                            300
+                            0)))
+               (let ((value (maybe-eval-for-overload expr env)))
+                 (loop (cdr as) (+ pos 1)
+                       (if (or (not param)
+                               (and (pair? value)
+                                    (eq? (car value) 'unknown)))
+                           (if param
+                               (+ score
+                                  (overload-static-type-bonus param expr env))
+                               score)
+                           (+ score
+                              (overload-static-type-bonus param expr env)
+                              (overload-argument-score
+                               (caddr param) value))))))))
         (else (loop (cdr as) pos score))))))
 
 (define (select-overload proc args env)

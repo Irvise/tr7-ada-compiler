@@ -464,6 +464,8 @@ documented below and in `docs/known-issues.md`.
 - Function calls, type conversions (`Integer (X)`, `Float (X)`, ...) and
   qualified expressions (`T'(X)`, `T'(...)`).
 - Arithmetic `+ - * / **`, `mod`, `rem`, unary `-`, `abs`.
+- Conditional and case expressions used as overloaded call arguments resolve
+  ambiguous enumeration-literal branches against the candidate parameter type.
 - Overloaded membership tests resolve values and choices to a consistent
   enumeration type; qualified expressions, select `.all` and access-string
   calls participate in lvalue/name and expected-type overload resolution.
