@@ -8645,7 +8645,7 @@
         (cond
           ((eq? signal 'normal)
            (if (procedure-return proc)
-               (ada-internal-error
+               (raise-program-error!
                 (string-append "function "
                                (symbol->string (procedure-name proc))
                                " returned without a value"))
@@ -8653,7 +8653,7 @@
           ((and (pair? signal) (eq? (car signal) 'return))
            (if (procedure-return proc)
                (if (eq? (cadr signal) 'no-value)
-                   (ada-internal-error
+                   (raise-program-error!
                     (string-append "function "
                                    (symbol->string (procedure-name proc))
                                    " returned without a value"))

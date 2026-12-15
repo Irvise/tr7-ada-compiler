@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-201 passed, 0 failed, 0 skipped
+202 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -89,6 +89,7 @@ Covered by the differential suite:
 | `fixed_small_delta` | fixed-point subtype `'Small` inheritance from the base type, membership ranges and assignment precision |
 | `allocator_overloads` | context-directed overloaded allocators, procedure arguments, and lvalue field selection on overloaded function results |
 | `discriminant_null_bounds` | discriminant-dependent constrained array components with null index ranges outside the index subtype |
+| `function_fallthrough` | catchable `Program_Error` at the point of call when a function reaches its end without a return statement |
 | `return_exception` | return subtype conversion errors caught by local exception handlers |
 | `select_goto_flow` | select accept/delay alternative trailing statements, `goto` out of select, entry `'Count`, and nested block task activation/completion |
 | `variant_others_null` | discriminated record variant `when others => null` alternatives |
