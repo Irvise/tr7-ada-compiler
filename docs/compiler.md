@@ -259,7 +259,11 @@ documented below and in `docs/known-issues.md`.
   exponents. Predefined operator symbols including `/` are recognized in
   string-literal operator calls. Allocators without an initializer initialize
   unconstrained discriminated records using discriminant defaults, and
-  access-to-string subtypes may carry index constraints.
+  access-to-string subtypes may carry index constraints. Named discriminant
+  constraints are supported in subtype marks and allocators, record aggregate
+  fields skip eager default evaluation when supplied explicitly, and
+  constrained array subtype/allocator checks validate bounds against the
+  array index subtype.
   Positional extension aggregate associations fill extension components
   after inherited ancestor components. Selected allocator, access-type and
   numeric package conformance tests are verified against GNAT.

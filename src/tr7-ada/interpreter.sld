@@ -234,9 +234,9 @@
               (let ((spec (caddr field)))
                 (if (and (vector? spec)
                          (eq? (vector-ref spec 0) 'field-default))
-                    (field-default-value spec)
-                    (eval-expr-typed spec env type)))
-              (default-value type))))
+                    spec
+                    (make-field-default spec env type)))
+              (make-field-default #f env type))))
     (list (car field) type default)))
 
 (define (concrete-record-fields type env)
@@ -921,16 +921,29 @@
 
 (define (specialize-record-type-with-constraints base constraints env)
   (let* ((discs (record-discriminants base))
-         (values (map (lambda (c) (eval-expr c env)) constraints))
          (decl-env (let ((entry (assq base *record-type-envs*)))
                      (and entry (cdr entry))))
          (env2 (extend-env
                 (if decl-env
                     (append env decl-env)
-                    env))))
-    (if (> (length values) (length discs))
+                    env)))
+         (named-constraints
+          (let loop ((cs constraints) (acc '()))
+            (cond ((null? cs) (reverse acc))
+                  ((and (pair? (car cs))
+                        (eq? (caar cs) 'named-constraint))
+                   (loop (cdr cs) (cons (car cs) acc)))
+                  (else (loop (cdr cs) acc)))))
+         (positional-constraints
+          (let loop ((cs constraints) (acc '()))
+            (cond ((null? cs) (reverse acc))
+                  ((and (pair? (car cs))
+                        (eq? (caar cs) 'named-constraint))
+                   (loop (cdr cs) acc))
+                  (else (loop (cdr cs) (cons (car cs) acc)))))))
+    (if (> (length positional-constraints) (length discs))
         (ada-internal-error "too many discriminant constraints"))
-    (let loop ((ds discs) (vs values) (bindings '()))
+    (let loop ((ds discs) (pos-index 0) (bindings '()))
       (if (null? ds)
           (let ((result
                  (make-specialized-record-type
@@ -955,13 +968,29 @@
           (let* ((d (car ds))
                  (name (car d))
                  (type (resolve-type-spec (cadr d) env2))
-                 (value (if (pair? vs)
-                            (car vs)
-                            (if (caddr d)
-                                (eval-expr-typed (caddr d) env2 type)
-                                (default-value type)))))
+                 (named (let find ((cs named-constraints))
+                          (cond ((null? cs) #f)
+                                ((eq? (cadr (car cs)) name) (car cs))
+                                (else (find (cdr cs))))))
+                 (positional
+                  (and (< pos-index (length positional-constraints))
+                       (list-ref positional-constraints pos-index)))
+                 (constraint-expr
+                  (if named
+                      (caddr named)
+                      positional))
+                 (value
+                  (if constraint-expr
+                      (eval-expr-typed constraint-expr env2 type)
+                      (if (caddr d)
+                          (eval-expr-typed (caddr d) env2 type)
+                          (raise-constraint!
+                           "discriminated record needs discriminant values")))))
             (define-object! name (make-cell type #f value) env2)
-            (loop (cdr ds) (if (pair? vs) (cdr vs) '())
+            (loop (cdr ds)
+                  (if (and positional (not named))
+                      (+ pos-index 1)
+                      pos-index)
                   (cons (list name type value) bindings)))))))
 
 (define (constrain-range-type base low high)
@@ -1156,6 +1185,17 @@
                                          (else
                                           (ada-internal-error
                                            "invalid array index constraint")))))))
+                            (let ((index-type
+                                   (and (symbol? (car base-dim))
+                                        (lookup-type (car base-dim) env))))
+                              (when (and index-type
+                                         (not (and
+                                               (bound-in-index-subtype?
+                                                (car bounds) index-type)
+                                               (bound-in-index-subtype?
+                                                (cadr bounds) index-type))))
+                                (raise-constraint!
+                                 "array index constraint outside index subtype")))
                             (list (car base-dim) (car bounds) (cadr bounds))))
                         constraints (array-type-dims designated))))
               (if (access-type? base)
@@ -1920,16 +1960,56 @@
                          env)
      (let* ((fields (record-fields type))
             (n (length fields))
-            (cells (map (lambda (field)
-                          (cons (car field)
-                                (make-cell
-                                 (cadr field) #t
+            (provided (make-vector n #f))
+            (has-others?
+             (let loop ((as assocs))
+               (cond ((null? as) #f)
+                     ((eq? (car (car as)) 'others) #t)
+                     (else (loop (cdr as)))))))
+       (let ((positional 0))
+         (for-each
+          (lambda (assoc)
+            (case (car assoc)
+              ((pos)
+               (when (< positional n)
+                 (vector-set! provided positional #t))
+               (set! positional (+ positional 1)))
+              ((named)
+               (let ((name (cadr assoc)))
+                 (let loop ((fs fields) (i 0))
+                   (cond ((null? fs) #t)
+                         ((eq? (car (car fs)) name)
+                          (vector-set! provided i #t))
+                         (else (loop (cdr fs) (+ i 1)))))))
+              ((others)
+               (let loop ((i 0))
+                 (when (< i n)
+                   (vector-set! provided i #t)
+                   (loop (+ i 1)))))
+              (else #t)))
+          assocs))
+       (when has-others?
+         (let loop ((i 0))
+           (when (< i n)
+             (vector-set! provided i #t)
+             (loop (+ i 1)))))
+       (let* ((cells
+               (let loop ((fs fields) (i 0) (acc '()))
+                 (if (null? fs)
+                     (reverse acc)
+                     (let* ((field (car fs))
+                            (value
+                             (if (vector-ref provided i)
+                                 #f
                                  (if (>= (length field) 3)
                                      (field-default-value field)
                                      (default-value (cadr field))))))
-                        fields))
-            (used (make-vector n #f))
-            (next 0))
+                       (loop (cdr fs) (+ i 1)
+                             (cons (cons (car field)
+                                         (make-cell (cadr field) #t value))
+                                   acc))))))
+              (used (make-vector n #f))
+              (next 0))
        (for-each
         (lambda (assoc)
           (case (car assoc)
@@ -2093,8 +2173,13 @@
                  (ada-internal-error "too many record aggregate components"))
              (let* ((field (list-ref fields next))
                     (value (eval-expr-typed (cadr assoc) env (cadr field))))
-               (unless (box-expression? value)
-                 (location-set! (cdr (list-ref cells next)) value))
+               (if (box-expression? value)
+                   (location-set!
+                    (cdr (list-ref cells next))
+                    (if (>= (length field) 3)
+                        (field-default-value field)
+                        (default-value (cadr field))))
+                   (location-set! (cdr (list-ref cells next)) value))
                (vector-set! used next #t)
                (set! next (+ next 1))))
             ((named)
@@ -2113,8 +2198,13 @@
                       (cell (list-ref cells index))
                       (value (eval-expr-typed (caddr assoc) env
                                               (cadr field))))
-                 (unless (box-expression? value)
-                   (location-set! (cdr cell) value))
+                 (if (box-expression? value)
+                     (location-set!
+                      (cdr cell)
+                      (if (>= (length field) 3)
+                          (field-default-value field)
+                          (default-value (cadr field))))
+                     (location-set! (cdr cell) value))
                  (vector-set! used index #t))))
             ((others)
              (let loop ((i 0))
@@ -2122,11 +2212,17 @@
                  (if (vector-ref used i)
                      (loop (+ i 1))
                      (begin
-                       (let ((value (eval-expr-typed
-                                     (cadr assoc) env
-                                     (cadr (list-ref fields i)))))
-                         (unless (box-expression? value)
-                           (location-set! (cdr (list-ref cells i)) value)))
+                       (let* ((field (list-ref fields i))
+                              (value (eval-expr-typed
+                                      (cadr assoc) env (cadr field))))
+                         (if (box-expression? value)
+                             (location-set!
+                              (cdr (list-ref cells i))
+                              (if (>= (length field) 3)
+                                  (field-default-value field)
+                                  (default-value (cadr field))))
+                             (location-set!
+                              (cdr (list-ref cells i)) value)))
                        (loop (+ i 1)))))))
             (else (ada-internal-error "invalid record aggregate"))))
         assocs)
@@ -2139,7 +2235,7 @@
                              '(scalar enum string)))
               (require-type field-type value "record component"))))
         fields cells)
-       (make-record-value type cells))))
+       (make-record-value type cells)))))
     (else (ada-internal-error "aggregate requires an array or record type"))))
 
 ;; ---------------------------------------------------------------------------
@@ -2411,6 +2507,20 @@
                 (if (and expected (access-type? expected))
                     expected
                     (make-access-type (fresh-anonymous-type-name) type)))
+               (_constraint-check
+                (when (and expected-designated
+                           (record-type? expected-designated)
+                           (pair? (record-constraints expected-designated)))
+                  (let ((expected-constraints
+                         (record-constraints expected-designated))
+                        (declared-constraints
+                         (and (record-type? declared-type)
+                              (record-constraints declared-type))))
+                    (when (and (pair? declared-constraints)
+                               (not (equal? expected-constraints
+                                            declared-constraints)))
+                      (raise-constraint!
+                       "allocator result subtype constraint mismatch")))))
                (value (if init
                           (copy-value (eval-expr-typed init env type))
                           (default-value type)))

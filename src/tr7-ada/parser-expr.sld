@@ -398,7 +398,16 @@
 (define (parse-index-constraints)
   (expect-value! "(")
   (let loop ((acc '()))
-    (let ((constraint (parse-range-expression)))
+    (let* ((first (parse-range-expression))
+           (constraint
+            (if (peek-value? "=>")
+                (begin
+                  (advance-token!)
+                  (list 'named-constraint
+                        (or (expr-name-of first)
+                            (parse-error "expected discriminant name"))
+                        (parse-expression)))
+                first)))
       (if (peek-value? ",")
           (begin (advance-token!) (loop (cons constraint acc)))
           (begin
