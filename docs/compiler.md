@@ -363,7 +363,8 @@ documented below and in `docs/known-issues.md`.
   and access type conversion views are assignable lvalues with exact
   designated bounds/discriminant checks before and after calls. Components
   accessed through `.all`, indexing, or record selection on an `IN` access
-  parameter remain assignable. Positional extension aggregate associations fill extension components
+  parameter remain assignable. Array-slice actual parameters write through to
+  their enclosing array for `IN OUT` and `OUT` formals. Positional extension aggregate associations fill extension components
   after inherited ancestor components. Selected allocator, access-type and
   numeric package conformance tests are verified against GNAT.
 - Derived primitive subprograms are inherited for scalar, enumeration,

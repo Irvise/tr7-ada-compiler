@@ -7723,7 +7723,7 @@
                 (cond
                   ((array-value? base)
                    (let ((inner (array-lvalue base values mutable)))
-                     (if nested?
+                     (if base-location
                          (make-location
                           (location-type inner) mutable
                           (lambda ()
@@ -7744,7 +7744,7 @@
                        #f
                        (let ((index (car values)))
                          (let ((inner (string-lvalue base index mutable env)))
-                           (if nested?
+                           (if base-location
                                (make-location
                                 (location-type inner) mutable
                                 (lambda ()
@@ -8059,7 +8059,25 @@
                                    #t)))
                   (index (car values)))
              (cond
-               ((array-value? base) (array-lvalue base values mutable))
+               ((array-value? base)
+                (let ((inner (array-lvalue base values mutable)))
+                  (if (and base-location
+                           (not (access-value? raw-base)))
+                      (make-location
+                       (location-type inner) mutable
+                       (lambda ()
+                         (let ((current (location-get base-location)))
+                           (if (array-value? current)
+                               (location-get
+                                (array-lvalue current values mutable))
+                               (location-get inner))))
+                       (lambda (v)
+                         (let* ((current (location-get base-location))
+                                (copy (copy-value current))
+                                (loc (array-lvalue copy values mutable)))
+                           (location-set! loc v)
+                           (location-set! base-location copy))))
+                      inner)))
                ((string? base) (string-lvalue base index mutable env))
                (else
                 (ada-internal-error
