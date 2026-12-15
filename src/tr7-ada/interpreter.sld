@@ -1436,8 +1436,12 @@
            (ada-internal-error "unconstrained array requires a constraint"))
        (let* ((low (array-low type))
               (high (array-high type))
-              (n (dims-length dims))
-              (elems (make-vector n)))
+              (n (dims-length dims)))
+         (when (> n 5000000)
+           (raise (list 'ada-exception
+                        (predefined-exception 'storage_error)
+                        "array allocation exceeds implementation limit")))
+         (let ((elems (make-vector n)))
          (let ((component-default
                 (type-default-component-value (type-name type))))
            (let loop ((i 0))
@@ -1447,7 +1451,7 @@
                                   component-default
                                   (default-value (array-element-type type))))
                (loop (+ i 1))))
-           (make-array-value-dims type dims elems)))))
+           (make-array-value-dims type dims elems))))))
     ((record)
      (let ((fields
             (if (discriminated-record-type? type)
@@ -2885,11 +2889,52 @@
         (infer-expression-type expr env))
       (equality-value-dynamic-type value)))
 
+(define (case-choice-expected-type type)
+  (if (and (pair? type) (scalar-type? type))
+      (let ((base (scalar-base type)))
+        (if (eq? base 'boolean)
+            (make-scalar-type (type-name type) 'boolean #f #t)
+            (make-scalar-type (type-name type) base #f #f)))
+      type))
+
 (define (case-choice-expression expr type env)
   (if (and (pair? type)
            (or (enum-type? type) (scalar-type? type)))
-      (eval-expr-typed expr env type)
+      (eval-expr-typed expr env (case-choice-expected-type type))
       (eval-expr expr env)))
+
+(define (case-subtype-mark-type expr env)
+  (and (pair? expr)
+       (eq? (car expr) 'name)
+       (symbol? (cadr expr))
+       (let ((name (cadr expr)))
+         (and (not (lookup-object name env))
+              (not (lookup-proc name env))
+              (lookup-type name env)))))
+
+(define (case-range-matches? value low high)
+  (let ((v (comparison-value value))
+        (lo (comparison-value low))
+        (hi (comparison-value high)))
+    (and (number? v) (number? lo) (number? hi)
+         (<= lo v) (<= v hi))))
+
+(define (case-parsed-choice-matches? choice value selector-type env)
+  (case (car choice)
+    ((choice)
+     (let ((expr (cadr choice)))
+       (let ((subtype (case-subtype-mark-type expr env)))
+         (if subtype
+             (type-accepts? subtype value)
+             (let ((item (case-choice-expression expr selector-type env)))
+               (if (and (pair? item) (eq? (car item) 'range))
+                   (case-range-matches? value (cadr item) (caddr item))
+                   (value-equal? value item)))))))
+    ((range-choice)
+     (let ((low (case-choice-expression (cadr choice) selector-type env))
+           (high (case-choice-expression (caddr choice) selector-type env)))
+       (case-range-matches? value low high)))
+    (else #f)))
 
 (define (array-membership-bounds-match? target value)
   (let ((td (array-type-dims target))
@@ -3363,22 +3408,9 @@
                   (if (or (and (pair? choices)
                                (eq? (caar choices) 'others-choice))
                           (any (lambda (choice)
-                                 (case (car choice)
-                                   ((choice)
-                                    (value-equal?
-                                     value
-                                     (case-choice-expression
-                                      (cadr choice) selector-type env)))
-                                   ((range-choice)
-                                    (let ((low (case-choice-expression
-                                                (cadr choice) selector-type env))
-                                          (high (case-choice-expression
-                                                 (caddr choice) selector-type env)))
-                                      (and (>= (comparison-value value)
-                                               (comparison-value low))
-                                           (<= (comparison-value value)
-                                               (comparison-value high)))))
-                                   (else #f)))
+                                 (and (not (eq? (car choice) 'others-choice))
+                                      (case-parsed-choice-matches?
+                                       choice value selector-type env)))
                                choices))
                       (eval-expr-typed body env expected)
                       (loop (cdr alts))))))))
@@ -4503,21 +4535,38 @@
                       alt
                       (loop (cdr as)))))
                (else (loop (cdr as)))))))
-      (if ready
-          (execute-accept-stmt ready env)
-          (let ((else-alt (find-select-alt alts 'else-alt))
-                (terminate? (and (find-select-alt alts 'terminate-alt) #t)))
-            (cond
-              (else-alt
-               (execute-statements (cadr else-alt) env))
-              ((or terminate? call-name (null? alts))
-               (if *current-task*
-                   (begin
-                     (set-task-wait! *current-task* '(select))
-                     (yield-current-task! #t)
-                     (execute-select-stmt stmt env))
-                   'normal))
-              (else 'normal)))))))
+      (cond
+        (ready
+         (let ((signal (execute-accept-stmt ready env)))
+           (if (eq? signal 'normal)
+               (let ((tail (and (>= (length ready) 6)
+                                (list-ref ready 5))))
+                 (if (and (pair? tail) (pair? (car tail)))
+                     (execute-statements tail env)
+                     'normal))
+               signal)))
+        (else
+         (let ((else-alt (find-select-alt alts 'else-alt))
+               (delay-alt (find-select-alt alts 'delay-alt))
+               (terminate? (and (find-select-alt alts 'terminate-alt) #t)))
+           (cond
+             (else-alt
+              (execute-statements (cadr else-alt) env))
+             (delay-alt
+              (let ((tail (if (>= (length delay-alt) 3)
+                              (caddr delay-alt)
+                              '())))
+                (if (and (pair? tail) (pair? (car tail)))
+                    (execute-statements tail env)
+                    'normal)))
+             ((or terminate? call-name (null? alts))
+              (if *current-task*
+                  (begin
+                    (set-task-wait! *current-task* '(select))
+                    (yield-current-task! #t)
+                    (execute-select-stmt stmt env))
+                  'normal))
+             (else 'normal))))))))
 
 (define (task-entry-call-info base-expr args env)
   (guard (e (#t #f))
@@ -5814,6 +5863,21 @@
          (car (overload-set-procs value)))
         (else #f)))
 
+(define (current-task-has-entry? name)
+  (and *current-task*
+       (let* ((type (task-value-type *current-task*))
+              (entries (and (pair? type)
+                            (task-type? type)
+                            (task-type-entries type))))
+         (let loop ((es (if (list? entries) entries '())))
+           (cond
+             ((null? es) #f)
+             ((and (pair? (car es))
+                   (>= (length (car es)) 2)
+                   (eq? (cadr (car es)) name))
+              #t)
+             (else (loop (cdr es))))))))
+
 (define (eval-attribute expr env)
   (let* ((base-expr (cadr expr))
          (attr (caddr expr))
@@ -5924,6 +5988,25 @@
              ((and (scalar-type? base) (scalar-low base))
               (list 'range (scalar-low base) (scalar-high base)))
              (else (ada-internal-error "'Range is not defined for this value")))))
+      ((count)
+       (if (and (pair? base) (eq? (car base) 'task-entry-reference))
+           (let* ((entry-name (cadr base))
+                  (entry (and *current-task*
+                              (assq *current-task* *task-pending-calls*)))
+                  (pending
+                   (let loop ((cs (if entry (cdr entry) '())) (n 0))
+                     (cond
+                       ((null? cs) n)
+                       ((and (pair? (car cs))
+                             (eq? (car (car cs)) entry-name))
+                        (loop (cdr cs) (+ n 1)))
+                       (else (loop (cdr cs) n)))))
+                  (active
+                   (if (and *current-task-entry*
+                            (eq? (car *current-task-entry*) entry-name))
+                       1 0)))
+             (+ pending active))
+           (ada-internal-error "'Count requires an entry name")))
       ((base)
        (cond
          ((enum-type? base)
@@ -6160,6 +6243,8 @@
               (call-closure proc '() env))
              (proc proc)
              (type type)
+             ((current-task-has-entry? name)
+              (list 'task-entry-reference name))
              (else (ada-internal-error
                     (string-append "unknown attribute prefix "
                                    (symbol->string name)))))))
@@ -9723,20 +9808,9 @@
                     (body (cadr alt)))
                (if (or (and (pair? choices) (eq? (caar choices) 'others-choice))
                        (any (lambda (choice)
-                              (case (car choice)
-                                ((choice)
-                                 (value-equal?
-                                  value
-                                  (case-choice-expression
-                                   (cadr choice) selector-type env)))
-                                ((range-choice)
-                                 (let ((low (case-choice-expression
-                                             (cadr choice) selector-type env))
-                                       (high (case-choice-expression
-                                              (caddr choice) selector-type env)))
-                                   (and (>= (comparison-value value) (comparison-value low))
-                                        (<= (comparison-value value) (comparison-value high)))))
-                                (else #f)))
+                              (and (not (eq? (car choice) 'others-choice))
+                                   (case-parsed-choice-matches?
+                                    choice value selector-type env)))
                             choices))
                    (execute-statements body env)
                    (loop (cdr alts))))))))
@@ -9874,11 +9948,20 @@
     ((return)
      (if (eq? (cadr stmt) 'no-value)
          (list 'return 'no-value)
-         (list 'return
-               (eval-expr-typed (cadr stmt) env *return-type*))))
+         (let ((value (eval-expr-typed (cadr stmt) env *return-type*)))
+           (list 'return
+                 (if *return-type*
+                     (require-type *return-type* value "return statement")
+                     value)))))
     ((accept-stmt) (execute-accept-stmt stmt env))
     ((select-stmt) (execute-select-stmt stmt env))
-    ((delay-stmt) (resume-suspended-tasks!) 'normal)
+    ((delay-stmt)
+     (if *current-task*
+         (begin
+           (clear-task-wait! *current-task*)
+           (yield-current-task! #t))
+         (resume-suspended-tasks!))
+     'normal)
     ((abort-stmt)
      (for-each
       (lambda (expr)
@@ -9923,7 +10006,9 @@
            (body (caddr stmt)))
        (let ((block-env (cons frame env)))
          (exec-declarations decls block-env)
+         (activate-tasks-in-frame! frame)
          (let ((signal (execute-body body block-env)))
+           (drain-runnable-tasks!)
            (finalize-controlled-in-frame! frame)
            signal))))
     (else (ada-internal-error "unknown statement"))))

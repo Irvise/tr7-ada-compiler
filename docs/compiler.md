@@ -203,14 +203,18 @@ documented below and in `docs/known-issues.md`.
 - Tasking support: task/task type declarations and bodies, entries and
   entry families, task activation running to the first blocking point,
   `accept` statements, `select` alternatives with `else`/`terminate`/delay
-  branches, resumable cooperative task execution via continuations, accept
+  branches (accept/delay alternatives may carry trailing statements and
+  `goto` out of the select), entry `'Count`, resumable cooperative task
+  execution via continuations, accept
   parameters in a child scope that shadows without
   clobbering task-local objects, entry-family index Constraint_Error checks,
   catchable Tasking_Error on calls to terminated tasks, nested task entry
   calls from within accept bodies with saved/restored task context, pending
   multi-caller entry-call queueing when targets are blocked at different
   accepts or selective waits with later caller resumption, and draining
-  runnable task continuations at program/master completion before controlled
+  runnable task continuations at program/master completion (nested blocks
+  activate their tasks, drain runnable tails, and wait before continuing)
+  before controlled
   finalization. Entry calls are still simulated cooperatively rather than on
   true parallel threads.
 - Derived subprograms are inherited with substituted profiles, including
@@ -326,8 +330,13 @@ documented below and in `docs/known-issues.md`.
   enumeration/character literals (including derived Boolean types), validate
   non-null bounds before loops enter their body, and allow null ranges with
   out-of-subtype bounds; case
-  statements/expressions resolve choices against the selector type, and
-  enum-literal membership ranges infer the tested type. Positional extension aggregate associations fill extension components
+  statements/expressions resolve choices against the selector type and its
+  base type (including out-of-subtype choices for nonstatic subtypes),
+  support subtype-mark and typed-range choices, null choice ranges, and
+  duplicate null subtype choices, and enum-literal membership ranges infer
+  the tested type. Return expressions are converted to the function result
+  subtype inside the function's exception-handling scope so local handlers
+  catch result Constraint_Error. Positional extension aggregate associations fill extension components
   after inherited ancestor components. Selected allocator, access-type and
   numeric package conformance tests are verified against GNAT.
 - Derived primitive subprograms are inherited for scalar, enumeration,

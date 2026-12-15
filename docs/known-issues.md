@@ -37,11 +37,15 @@ authoritative feature matrix is `docs/compiler.md`.
 ## Language / runtime
 
 - Tasking/protected support is cooperative rather than truly concurrent:
-  entries, families, select/else/terminate, delay statements, abort,
-  protected objects, pending multi-caller entry-call queueing with caller
-  resumption, queued calls matched by selective accepts, and draining
-  runnable task tails on master completion exist, but timing, preemption and
-  many entry-queue/select edge cases remain simulated.
+  entries, families, select/else/terminate/delay alternatives with trailing
+  statements, entry `'Count`, delay statements, abort, protected objects,
+  pending multi-caller entry-call queueing with caller resumption, queued
+  calls matched by selective accepts, nested block task activation, and
+  draining runnable task tails on master completion exist, but timing,
+  preemption and many entry-queue/select edge cases remain simulated.
+- Array default allocation rejects more than 5,000,000 components with
+  `Storage_Error` instead of attempting unbounded allocation; the large-array
+  ACATS tests accept this implementation limit.
 - Generic support includes formal scalar/enumeration types, formal objects,
   generic package formal subprograms with basic runtime profile conformance
   checks, basic formal packages with simple actual-instance checks, and
@@ -94,7 +98,7 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## ACATS
 
-Five hundred fifty-two tests pass today (see `tests/acats/passing.txt`). Many tests still
+Five hundred sixty-seven tests pass today (see `tests/acats/passing.txt`). Many tests still
 fail at unsupported declarations such as advanced generic contracts,
 asynchronous tasking and remaining library packages. The harness is
 honest about this: `make acats` runs only the currently passing list.

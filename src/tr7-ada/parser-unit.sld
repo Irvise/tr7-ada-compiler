@@ -381,7 +381,12 @@
   (let loop ((alts '()))
     (let* ((alt
             (cond
-              ((peek-keyword? 'accept) (parse-accept-statement))
+              ((peek-keyword? 'accept)
+               (let ((accept (parse-accept-statement))
+                     (tail (parse-statements '(or else end))))
+                 (if (null? tail)
+                     accept
+                     (append accept (list tail)))))
               ((peek-keyword? 'terminate)
                (advance-token!)
                (expect-value! ";")
@@ -390,7 +395,8 @@
                (advance-token!)
                (let ((expr (parse-expression)))
                  (expect-value! ";")
-                 (list 'delay-alt expr)))
+                 (list 'delay-alt expr
+                       (parse-statements '(or else end)))))
               (else
                (parse-error "expected accept/terminate/delay in select"))))
            (alts (cons alt alts)))
