@@ -257,7 +257,9 @@ documented below and in `docs/known-issues.md`.
   exponentiation with a negative exponent raises `Constraint_Error`;
   floating-point exponentiation accepts negative bases with integer
   exponents. Predefined operator symbols including `/` are recognized in
-  string-literal operator calls.
+  string-literal operator calls. Allocators without an initializer initialize
+  unconstrained discriminated records using discriminant defaults, and
+  access-to-string subtypes may carry index constraints.
   Positional extension aggregate associations fill extension components
   after inherited ancestor components. Selected allocator, access-type and
   numeric package conformance tests are verified against GNAT.

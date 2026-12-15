@@ -1098,6 +1098,24 @@
          ((protected-type? base)
           (specialize-protected-type-with-constraints base constraints env))
          ((and (access-type? base)
+               (string-type? (access-type-designated base)))
+          (if (not (= (length constraints) 1))
+              (ada-internal-error "string subtype needs one index range"))
+          (let* ((constraint (car constraints))
+                 (bounds
+                  (if (and (pair? constraint) (eq? (car constraint) 'range))
+                      (list (eval-expr (cadr constraint) env)
+                            (eval-expr (caddr constraint) env))
+                      (let ((v (eval-expr constraint env)))
+                        (if (and (pair? v) (eq? (car v) 'range))
+                            (list (cadr v) (caddr v))
+                            (ada-internal-error "invalid string range")))))
+                 (designated (access-type-designated base)))
+            (make-access-type
+             (type-name base)
+             (make-string-type (type-name designated)
+                               (car bounds) (cadr bounds)))))
+         ((and (access-type? base)
                (or (record-type? (access-type-designated base))
                    (protected-type? (access-type-designated base))))
           (make-access-type
@@ -1289,23 +1307,47 @@
                (loop (+ i 1))))
            (make-array-value-dims type dims elems)))))
     ((record)
-     (make-record-value
-      type
-      (map (lambda (field)
-             (let ((value
-                    (if (>= (length field) 3)
-                        (field-default-value field)
-                        (default-value (cadr field)))))
-               (cons (car field)
-                     (make-cell
-                      (cadr field) #t
-                      (if (and (pair? (cadr field))
-                               (memq (type-tag (cadr field))
-                                     '(scalar enum string)))
-                          (require-type (cadr field) value
-                                        "record component")
-                          value)))))
-           (record-fields type))))
+     (let ((fields
+            (if (discriminated-record-type? type)
+                (let* ((decl-entry (let loop ((all *record-type-envs*))
+                                     (cond ((null? all) #f)
+                                           ((eq? (caar all) type) (car all))
+                                           ((eq? (type-name (caar all))
+                                                 (type-name type))
+                                            (car all))
+                                           (else (loop (cdr all))))))
+                       (env2 (extend-env (if decl-entry (cdr decl-entry) '())))
+                       (entries
+                        (map (lambda (d)
+                               (let* ((name (car d))
+                                      (dtype (resolve-type-spec (cadr d) env2))
+                                      (value
+                                       (if (caddr d)
+                                           (eval-expr-typed (caddr d) env2 dtype)
+                                           (default-value dtype))))
+                                 (define-object!
+                                  name (make-cell dtype #t value) env2)
+                                 (list name dtype value)))
+                             (record-discriminants type))))
+                  (append entries (concrete-record-fields type env2)))
+                (record-fields type))))
+       (make-record-value
+        type
+        (map (lambda (field)
+               (let ((value
+                      (if (>= (length field) 3)
+                          (field-default-value field)
+                          (default-value (cadr field)))))
+                 (cons (car field)
+                       (make-cell
+                        (cadr field) #t
+                        (if (and (pair? (cadr field))
+                                 (memq (type-tag (cadr field))
+                                       '(scalar enum string)))
+                            (require-type (cadr field) value
+                                          "record component")
+                            value)))))
+             fields))))
     (else (ada-internal-error (string-append "cannot default this type: " (display-to-string type))))))
 
 (define (repeat-vector v n)
