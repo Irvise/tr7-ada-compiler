@@ -1174,6 +1174,12 @@
                            (symbol->string (cadr spec)))))
        (make-class-wide-type (symbol-append (type-name base) "-class")
                              base)))
+    ((not-null-spec)
+     (let ((inner (resolve-type-spec (cadr spec) env)))
+       (if (access-type? inner)
+           (make-access-type (type-name inner)
+                             (access-type-designated inner) #t)
+           inner)))
     ((access-spec)
      (make-access-type (fresh-anonymous-type-name)
                        (resolve-type-spec (cadr spec) env)))
@@ -6035,8 +6041,24 @@
 
 (define (resolve-params params env)
   (map (lambda (p)
-         (list (car p) (cadr p) (resolve-type-spec (caddr p) env)
-               (cadddr p)))
+         (let* ((type-spec (caddr p))
+                (resolved (resolve-type-spec type-spec env))
+                (resolved
+                 (if (and (pair? type-spec)
+                          (memq (car type-spec)
+                                '(access-spec not-null-spec))
+                          (access-type? resolved)
+                          (let* ((designated
+                                  (access-type-designated resolved)))
+                            (and designated
+                                 (let ((name (type-name designated)))
+                                   (and (symbol? name)
+                                        (assq name *tagged-type-parents*))))))
+                     (make-access-type
+                      (type-name resolved)
+                      (access-type-designated resolved) #t)
+                     resolved)))
+           (list (car p) (cadr p) resolved (cadddr p))))
        params))
 
 (define (bind-arguments! proc arg-asts caller-env frame)

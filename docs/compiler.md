@@ -250,8 +250,10 @@ documented below and in `docs/known-issues.md`.
   precedence, user-defined unary `not` operators are selected in typed
   contexts, and universal numeric literals convert to expected scalar
   subtypes during overload resolution. `'Access` also forms access values for
-  aliased objects, `not null` access exclusions are accepted by the parser,
-  and `System.Max_Digits` and `System.Max_Mantissa` are provided.
+  aliased objects, `not null` access exclusions are accepted and enforced on
+  access parameters (with tagged controlling access parameters automatically
+  null-excluding), and `System.Max_Digits` and `System.Max_Mantissa` are
+  provided.
 - Derived primitive subprograms are inherited for scalar, enumeration,
   array and record types, including nested-package and derived-array
   expanded names. Selecting an absent variant record component raises a

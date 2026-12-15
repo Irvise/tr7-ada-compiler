@@ -8,6 +8,7 @@
     string-type?
     access-type?
     access-type-designated
+    access-type-null-excluding?
     make-scalar-type
     make-scalar-type-constrained
     make-scalar-float-type
@@ -205,7 +206,12 @@
 (define (make-private-type name) (list 'private name))
 (define (private-type? t) (and (pair? t) (eq? (car t) 'private)))
 (define (make-string-type name low high) (list 'string name low high))
-(define (make-access-type name designated) (list 'access name designated))
+(define (make-access-type name designated . flag)
+  (if (and (pair? flag) (car flag))
+      (list 'access name designated #t)
+      (list 'access name designated)))
+(define (access-type-null-excluding? t)
+  (and (>= (length t) 4) (list-ref t 3)))
 (define (make-task-type name entries) (list 'task-type name entries))
 (define (task-type? t) (and (pair? t) (eq? (car t) 'task-type)))
 (define (task-type-entries t) (caddr t))

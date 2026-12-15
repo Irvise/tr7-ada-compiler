@@ -353,7 +353,7 @@
     ((peek-keyword? 'not)
      (advance-token!)
      (expect-keyword! 'null)
-     (parse-type-spec))
+     (list 'not-null-spec (parse-type-spec)))
     ((peek-keyword? 'array)
      (advance-token!)
      (expect-value! "(")

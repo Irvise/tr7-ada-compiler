@@ -129,14 +129,15 @@
                           (loop (cdr constraints)))))))))
     ((access)
      (and (access-value? value)
-          (or (null-access? value)
-              (not (access-type-designated type))
-              (let ((designated (access-type-designated type)))
-                (or (procedure-value?
-                     (location-get (access-value-cell value)))
-                    (type-accepts? designated
-                                   (location-get
-                                    (access-value-cell value))))))))
+          (if (null-access? value)
+              (not (access-type-null-excluding? type))
+              (or (not (access-type-designated type))
+                  (let ((designated (access-type-designated type)))
+                    (or (procedure-value?
+                         (location-get (access-value-cell value)))
+                        (type-accepts? designated
+                                       (location-get
+                                        (access-value-cell value)))))))))
     ((imaginary-type)
      (and (imaginary-value? value)
           (eq? (type-name (imaginary-value-type value))
