@@ -1403,6 +1403,48 @@
     (for-each (lambda (unit) (walk-scope-unit unit root)) units))
   (for-each static-check-unit units))
 
+(define (subprogram-profile decl)
+  (if (and (pair? decl)
+           (memq (car decl) '(subprogram subprogram-forward subprogram-rename))
+           (>= (length decl) 5))
+      (let ((name (cadr decl))
+            (is-function (caddr decl))
+            (params (cadddr decl))
+            (ret (car (cddddr decl))))
+        (list name is-function
+              (map (lambda (p)
+                     (if (and (pair? p) (>= (length p) 3))
+                         (list (cadr p) (caddr p))
+                         p))
+                   params)
+              ret))
+      #f))
+
+(define (check-subprogram-profile decl profiles)
+  (let ((profile (subprogram-profile decl)))
+    (if (not profile)
+        profiles
+        (let ((existing (assoc profile profiles)))
+          (cond
+            ((not existing)
+             (cons (cons profile
+                         (if (eq? (car decl) 'subprogram-forward)
+                             'forward
+                             'declaration))
+                   profiles))
+            ((and (eq? (cdr existing) 'forward)
+                  (eq? (car decl) 'subprogram))
+             (map (lambda (entry)
+                    (if (equal? (car entry) profile)
+                        (cons (car entry) 'body)
+                        entry))
+                  profiles))
+            (else
+             (check-error
+              (string-append "duplicate subprogram profile for '"
+                             (symbol->string (car profile)) "'"))
+             profiles))))))
+
 (define (static-check-decl-list decls outer-constants)
   (let ((table
          (let loop ((ds decls) (table '()))
@@ -1415,7 +1457,7 @@
                            t
                            (name-loop (cdr names)
                                       (add-declared-name t (car names))))))))))
-    (let loop ((ds decls) (constants outer-constants))
+    (let loop ((ds decls) (constants outer-constants) (profiles '()))
       (if (null? ds)
           constants
           (let* ((decl (car ds))
@@ -1423,9 +1465,10 @@
                  (next (remove-names names constants))
                  (next (if (constant-object? decl)
                            (append names next)
-                           next)))
+                           next))
+                 (profiles (check-subprogram-profile decl profiles)))
             (static-check-decl decl constants)
-            (loop (cdr ds) next))))))
+            (loop (cdr ds) next profiles))))))
 
 (define (field-names fields)
   (let loop ((fs fields) (acc '()))

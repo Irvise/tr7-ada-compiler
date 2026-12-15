@@ -88,7 +88,9 @@ documented below and in `docs/known-issues.md`.
   statements across nested statements, loops and blocks, including forward
   and backward jumps. Unreachable labels do not disturb control flow.
 - Static legality pass over parsed units: rejects duplicate declarations in
-  a declarative region, duplicate subprogram/entry/accept parameters,
+  a declarative region, duplicate subprogram profiles (while allowing a
+  forward declaration to be completed by a body in the same declarative
+  part), duplicate subprogram/entry/accept parameters,
   duplicate enumeration literals, duplicate record components/discriminants,
   duplicate labels in a statement list, unresolved `goto` targets, `exit`
   outside a loop or naming a label that is not an enclosing loop, `return`

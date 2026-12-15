@@ -32,6 +32,7 @@
           (tr7-ada strings)
           (tr7-ada formatting)
           (tr7-ada runtime-values)
+          (tr7-ada tasking)
           (tr7-ada checks)
           (tr7-ada parser))
   (begin
@@ -181,10 +182,6 @@
      (protected-type-env base)
      (map cons (map car discs) values)
      (protected-type-template base))))
-
-(define (protected-operation-info key name)
-  (let ((entry (assq key *protected-bodies*)))
-    (and entry (assq name (cdr entry)))))
 
 (define (remove-eq item items)
   (let loop ((rest items) (acc '()))
@@ -2267,13 +2264,6 @@
             (else
              (ada-internal-error "selection requires a record value")))))))
 
-(define (accept-parameters entries name)
-  (let ((entry (let loop ((es entries))
-                 (cond ((null? es) #f)
-                       ((eq? (caar es) name) (car es))
-                       (else (loop (cdr es)))))))
-    (and entry (cadddr entry))))
-
 (define (task-accept-matches? stmt env entry-name call-index)
   (let ((accept-name (list-ref stmt 1))
         (accept-index (list-ref stmt 2)))
@@ -2382,10 +2372,6 @@
           (set! *task-return* saved-return)
           (set! *current-task-entry* saved-entry))
         (loop)))))
-
-(define (protected-body-operations key)
-  (let ((entry (assq key *protected-bodies*)))
-    (and entry (cdr entry))))
 
 (define (make-protected-method-frame obj)
   (let* ((type (protected-value-type obj))
@@ -2570,14 +2556,6 @@
                (yield-current-task! #f)
                signal))))))))
 
-(define (ast-contains-task-wait? expr)
-  (cond
-    ((null? expr) #f)
-    ((not (pair? expr)) #f)
-    ((memq (car expr) '(accept-stmt select-stmt)) #t)
-    (else (or (ast-contains-task-wait? (car expr))
-              (ast-contains-task-wait? (cdr expr))))))
-
 (define (activate-task! task)
   (if (not (memq task *activated-tasks*))
       (begin
@@ -2748,12 +2726,6 @@
                                   (cadr *current-task-entry*)))
        (execute-accept-stmt (car alts) env))
       (else (loop (cdr alts))))))
-
-(define (task-value-from-value value)
-  (cond ((task-value? value) value)
-        ((and (access-value? value) (not (null-access? value)))
-         (task-value-from-value (location-get (access-value-cell value))))
-        (else #f)))
 
 (define (task-entry-call-info base-expr args env)
   (guard (e (#t #f))

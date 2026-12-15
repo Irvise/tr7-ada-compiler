@@ -50,6 +50,7 @@ The pipeline lives in standard Scheme libraries under `src/tr7-ada/`:
   picture rendering/package installation
 - `runtime-values.sld` -- type compatibility/coercion, copying, value
   equality/ordering and tagged-type coverage helpers
+- `tasking.sld` -- task/protected-object metadata and AST-wait helpers
 - `interpreter.sld` -- semantic packages, evaluator and execution (remaining
   systems are being split into predefined-package and evaluator modules)
 
