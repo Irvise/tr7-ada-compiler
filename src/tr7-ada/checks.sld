@@ -288,7 +288,8 @@
 (define *predefined-value-names*
   '(
     * ** & *generic-instance* + - /= < <= =
-    > >= abs ada address and append append_file argument_error mod not rem
+    > >= abs ada address and append append_file argument_error max_digits
+    max_mantissa max_int min_int storage_unit word_size mod not rem
     backward blank_when_zero bom_16 bom_16be bom_16le bom_8 boolean both
     bounded_slice bounded_string bounded_wide_string calendar capacity_error center character character_mapping
     character_mapping_function character_range character_ranges character_sequence character_set characters clock close

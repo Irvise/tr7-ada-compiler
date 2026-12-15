@@ -5265,6 +5265,8 @@
          (complex-binary-op '** a b))
         ((and (exact-integer-value? a) (exact-integer-value? b) (>= b 0))
          (expt a b))
+        ((and (exact-integer-value? a) (exact-integer-value? b) (< b 0))
+         (raise-constraint! "negative exponent for integer base"))
         ((and (number-value? a) (number-value? b))
          (if (or (flonum-value? a) (flonum-value? b))
              (math-pow (inexact a) (inexact b))
