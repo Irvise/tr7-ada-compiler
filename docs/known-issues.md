@@ -96,8 +96,9 @@ authoritative feature matrix is `docs/compiler.md`.
   for-loop iteration, assignment, parameter passing, returns, conversions and
   qualified expressions with subtype predicates and inherited range
   constraints, and `T'Base` removes subtype constraints. `pragma
-  Assertion_Policy` is tracked in elaboration order rather than with full
-  lexical-region scoping; broader static-predicate legality remains partial.
+  Assertion_Policy` (including separate static/dynamic predicate entries) is
+  tracked in elaboration order rather than with full lexical-region scoping;
+  broader static-predicate legality remains partial.
 - `separate` package and subprogram bodies are supported, but there is no
   true separate compilation; passing several source files in one invocation
   is supported as a convenience.

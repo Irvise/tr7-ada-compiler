@@ -1345,7 +1345,8 @@
           (cons (cons desc (subtype-ultimate-base base))
                 *type-base-descriptors*))))
 
-(define *assertion-policy* 'ignore)
+(define *static-predicate-policy* 'ignore)
+(define *dynamic-predicate-policy* 'ignore)
 (define *assert-check-policy* 'ignore)
 (define *suppress-predicate-checks* #f)
 
@@ -1353,8 +1354,11 @@
   (let ((entry (type-assoc-eq type *static-predicates*)))
     (and entry (cdr entry))))
 
-(define (make-static-predicate expr env name type)
-  (vector 'static-predicate expr env name type))
+(define (make-static-predicate expr env name type kind)
+  (vector 'static-predicate expr env name type kind))
+
+(define (predicate-kind pred)
+  (if (>= (vector-length pred) 6) (vector-ref pred 5) 'static))
 
 (define (evaluate-static-predicate pred value)
   (let* ((expr (vector-ref pred 1))
@@ -1381,13 +1385,18 @@
     (record-subtype-base! desc base))
   (when desc
     (let* ((inherited (or (static-predicates-for base) '()))
-           (own-aspect (or (assq 'static_predicate aspects)
-                           (assq 'dynamic_predicate aspects)))
-           (preds (append inherited
-                          (if own-aspect
-                              (list (make-static-predicate
-                                     (cdr own-aspect) env name desc))
-                              '()))))
+           (static-aspect (assq 'static_predicate aspects))
+           (dynamic-aspect (assq 'dynamic_predicate aspects))
+           (own (append
+                 (if static-aspect
+                     (list (make-static-predicate
+                            (cdr static-aspect) env name desc 'static))
+                     '())
+                 (if dynamic-aspect
+                     (list (make-static-predicate
+                            (cdr dynamic-aspect) env name desc 'dynamic))
+                     '())))
+           (preds (append inherited own)))
       (when (pair? preds)
         (let ((existing (type-assoc-eq desc *static-predicates*)))
           (if existing
@@ -1395,11 +1404,27 @@
               (set! *static-predicates*
                     (cons (cons desc preds) *static-predicates*))))))))
 
+(define (value-satisfies-enabled-predicates? type value)
+  (let ((preds (static-predicates-for type)))
+    (if (not (pair? preds))
+        #t
+        (let loop ((ps preds))
+          (cond
+            ((null? ps) #t)
+            ((let* ((pred (car ps))
+                    (kind (predicate-kind pred))
+                    (policy (if (eq? kind 'dynamic)
+                                *dynamic-predicate-policy*
+                                *static-predicate-policy*)))
+               (or (not (eq? policy 'check))
+                   (evaluate-static-predicate pred value)))
+             (loop (cdr ps)))
+            (else #f))))))
+
 (define (check-runtime-predicates! type value where)
   (when (and (not *suppress-predicate-checks*)
-             (eq? *assertion-policy* 'check)
              (pair? (static-predicates-for type)))
-    (unless (value-satisfies-static-predicates? type value)
+    (unless (value-satisfies-enabled-predicates? type value)
       (raise-assertion!
        (string-append where ": subtype predicate failed for "
                       (symbol->string (type-name type)))))))
@@ -11177,12 +11202,18 @@
               (value (cdr entry)))
           (case key
             ((all)
-             (set! *assertion-policy* value)
+             (set! *static-predicate-policy* value)
+             (set! *dynamic-predicate-policy* value)
              (set! *assert-check-policy* value))
             ((assert)
              (set! *assert-check-policy* value))
-            ((static_predicate dynamic_predicate predicate)
-             (set! *assertion-policy* value))
+            ((static_predicate)
+             (set! *static-predicate-policy* value))
+            ((dynamic_predicate)
+             (set! *dynamic-predicate-policy* value))
+            ((predicate)
+             (set! *static-predicate-policy* value)
+             (set! *dynamic-predicate-policy* value))
             (else #f))))
       (cadr decl)))
     ((incomplete-type-decl)
@@ -12184,7 +12215,14 @@
          (unless (boolean-value? condition)
            (ada-internal-error "Assert condition is not Boolean"))
          (unless condition
-           (raise-assertion! "Assertion failed"))))
+           (let* ((message-expr (and (pair? (cddr stmt)) (caddr stmt)))
+                  (message (if message-expr
+                               (let ((value (eval-expr message-expr env)))
+                                 (if (string? value)
+                                     value
+                                     "Assertion failed"))
+                               "Assertion failed")))
+             (raise-assertion! message)))))
      'normal)
     ((raise-stmt)
      (let ((exception (cadr stmt))
@@ -12442,7 +12480,8 @@
   (set! *task-pending-calls* '())
   (set! *expected-indexed-element-type* #f)
   (set! *expected-apply-type* #f)
-  (set! *assertion-policy* 'ignore)
+  (set! *static-predicate-policy* 'ignore)
+  (set! *dynamic-predicate-policy* 'ignore)
   (set! *assert-check-policy* 'ignore)
   (set! *suppress-predicate-checks* #f)
   (set! *share-next-aggregate-cache* #f)

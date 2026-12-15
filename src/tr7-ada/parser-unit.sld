@@ -1079,11 +1079,12 @@
            (begin
              (expect-value! "(")
              (let ((condition (parse-expression)))
-               (if (accept-value! ",")
-                   (parse-expression))
-               (expect-value! ")")
-               (expect-value! ";")
-               (list 'pragma-assert condition)))
+               (let ((message (if (accept-value! ",")
+                                  (parse-expression)
+                                  #f)))
+                 (expect-value! ")")
+                 (expect-value! ";")
+                 (list 'pragma-assert condition message))))
            (begin
              (let skip ()
                (if (peek-value? ";")

@@ -59,11 +59,12 @@ documented below and in `docs/known-issues.md`.
   predicate-aware membership tests and forward/reverse `for` loop iteration;
   `T'Base` base-type specifications. Declarative `pragma Assertion_Policy`
   (`Check`/`Ignore`, and specific `Static_Predicate`/`Dynamic_Predicate`/
-  `Assert` policies) is honored in elaboration order; the default policy is
-  `Ignore`. Predicate checks are not performed on implicit default
-  initialization. `'Modulus` is supported for modular types, and
+  `Assert` policies) is honored in elaboration order with independent
+  static/dynamic predicate policies; the default policy is `Ignore`.
+  Predicate checks are not performed on implicit default initialization.
+  `'Modulus` is supported for modular types, and
   `Ada.Assertions.Assertion_Error`, `Assert` and statement `pragma Assert`
-  are supported. Basic `Ada.Unchecked_Deallocation` instantiations set the
+  (including preserving its optional message expression) are supported. Basic `Ada.Unchecked_Deallocation` instantiations set the
   access object to null.
 - `Ada.System`-style package constants (`Min_Int`, `Max_Int`, `Storage_Unit`,
   modular maxima) and width/length attributes over derived/constrained/null
