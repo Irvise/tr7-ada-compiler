@@ -1212,6 +1212,11 @@
                (loop (+ i 1)))))))
 
 
+(define surrogate-characters-supported?
+  (guard (e (#t #f))
+    (integer->char #xD800)
+    #t))
+
 (define (identity-mapping-template size)
   (let ((entry (assq size *identity-mapping-templates*)))
     (if entry
@@ -1221,8 +1226,10 @@
             (when (< i size)
               ;; Surrogate code points are not Unicode scalar values and
               ;; implementations such as Guile reject integer->char on them.
+              ;; Keep exact identity mapping where the host permits it (TR7).
               (vector-set! template i
-                           (if (and (>= i #xD800) (<= i #xDFFF))
+                           (if (and (not surrogate-characters-supported?)
+                                    (>= i #xD800) (<= i #xDFFF))
                                #\nul
                                (integer->char i)))
               (loop (+ i 1))))
