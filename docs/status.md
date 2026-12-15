@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-208 passed, 0 failed, 0 skipped
+209 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -96,6 +96,7 @@ Covered by the differential suite:
 | `generic_no_formals` | instantiating a generic procedure declared with no generic formal part |
 | `renamed_default` | renamed subprogram calls using the rename declaration's parameter defaults |
 | `generic_formal_defaults` | generic formal subprogram calls using the formal declaration's parameter defaults |
+| `parameter_composite_bounds` | pre-call constrained array bound and discriminated record constraint checks for OUT/IN OUT composite parameters |
 | `return_exception` | return subtype conversion errors caught by local exception handlers |
 | `select_goto_flow` | select accept/delay alternative trailing statements, `goto` out of select, entry `'Count`, and nested block task activation/completion |
 | `variant_others_null` | discriminated record variant `when others => null` alternatives |

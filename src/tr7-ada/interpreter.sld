@@ -8542,6 +8542,33 @@
            (list (car p) (cadr p) resolved (cadddr p))))
        params))
 
+(define (array-bounds-exact-match? formal-dims actual-dims)
+  (cond
+    ((or (null? formal-dims) (null? actual-dims))
+     (and (null? formal-dims) (null? actual-dims)))
+    ((dim-unbounded? (car formal-dims))
+     (array-bounds-exact-match? (cdr formal-dims) (cdr actual-dims)))
+    ((not (value-equal? (cadr (car formal-dims))
+                        (cadr (car actual-dims))))
+     #f)
+    ((not (value-equal? (caddr (car formal-dims))
+                        (caddr (car actual-dims))))
+     #f)
+    (else (array-bounds-exact-match? (cdr formal-dims)
+                                     (cdr actual-dims)))))
+
+(define (formal-composite-actual-compatible? type value)
+  (cond
+    ((array-type? type)
+     (and (array-value? value)
+          (array-bounds-exact-match? (array-type-dims type)
+                                     (array-value-dims value))
+          (type-accepts? type value)))
+    ((record-type? type)
+     (and (record-value? value)
+          (type-accepts? type value)))
+    (else #t)))
+
 (define (perform-argument-copy-outs! copy-outs)
   (for-each
    (lambda (entry)
@@ -8626,6 +8653,10 @@
                                        formal-cell name)
                                  copy-outs)))
                    (begin
+                     (when (not (formal-composite-actual-compatible?
+                                 type (location-get location)))
+                       (raise-constraint!
+                        "actual parameter subtype constraints mismatch"))
                      (define-object! name location (list frame))
                      (loop (+ index 1) copy-outs)))))
             (else
