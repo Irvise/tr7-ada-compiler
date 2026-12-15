@@ -998,6 +998,15 @@
 (define (walk-scope-mode tree scope generic-actual?)
   (cond
     ((not (pair? tree)) #t)
+    ((and (symbol? (car tree)) (eq? (car tree) 'choices))
+     (for-each
+      (lambda (choice)
+        (unless (and (pair? choice)
+                     (eq? (car choice) 'name)
+                     (symbol? (cadr choice)))
+          (walk-scope-mode choice scope generic-actual?)))
+      (cadr tree))
+     (walk-scope-mode (caddr tree) scope generic-actual?))
     ((and (symbol? (car tree))
           (eq? (car tree) 'name)
           (= (length tree) 2)

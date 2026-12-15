@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-195 passed, 0 failed, 0 skipped
+196 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -83,6 +83,7 @@ Covered by the differential suite:
 | `concat_conditional_arrays` | array concat bounds for null/non-null and array-of-array operands, conditional expressions with `elsif`, Boolean array `not`, and string literal component subtype checks |
 | `case_loops` | typed discrete ranges, overloaded enumeration/derived-Boolean case and loop choices, enum character-literal ranges, and subtype range checks before loop entry |
 | `case_choice_bounds` | case choices outside nonstatic selector subtype bounds, subtype-mark choices, null choice ranges/subranges, and typed subtype ranges |
+| `record_aggregate_choices` | mixed positional/named record aggregates, field choices, and per-component expression evaluation counts |
 | `return_exception` | return subtype conversion errors caught by local exception handlers |
 | `select_goto_flow` | select accept/delay alternative trailing statements, `goto` out of select, entry `'Count`, and nested block task activation/completion |
 | `variant_others_null` | discriminated record variant `when others => null` alternatives |
