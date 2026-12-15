@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-255 passed, 0 failed, 0 skipped
+257 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -138,6 +138,7 @@ Covered by the differential suite:
 | `controlled_return` | controlled function result adjustment before local finalization and returned access-valued components surviving finalization |
 | `derived_discriminant_constraint` | derived discriminant and access-array constraint checks during derived subtype elaboration |
 | `generic_default_subprogram` | generic subprogram formal `is <>` defaults resolved from visible matching subprograms |
+| `generic_default_overload` | `is <>` defaults resolved by formal profile among overloaded visible subprograms |
 | `generic_attribute_actual` | attribute expressions such as `Integer'Width` as generic actuals |
 | `integer_value_image` | Ada integer literal exponents, based literals, `'Value` validation and integer `'Image` |
 | `character_attributes` | full 256-position Character bounds, character names/HEX forms and Wide_Character Image/Value |

@@ -9417,6 +9417,21 @@
          (string-append "generic subprogram actual not found: "
                         (if name (symbol->string name) "<invalid>"))))))
 
+(define (select-formal-subprogram-actual proc formal env)
+  (cond
+    ((builtin? proc) proc)
+    ((procedure-value? proc)
+     (and (formal-subprogram-profile-matches? formal proc env) proc))
+    ((overload-set? proc)
+     (let loop ((ps (overload-set-procs proc)))
+       (cond
+         ((null? ps) #f)
+         ((and (procedure-value? (car ps))
+               (formal-subprogram-profile-matches? formal (car ps) env))
+          (car ps))
+         (else (loop (cdr ps))))))
+    (else #f)))
+
 (define (generic-type-actual-spec spec)
   (cond
     ((and (pair? spec) (eq? (car spec) 'type-ref)) spec)
@@ -9535,7 +9550,14 @@
                               (default (list 'name default))
                               (else (ada-internal-error
                                      "missing generic subprogram actual"))))
-                      (proc (resolve-generic-actual-subprogram expr env))
+                      (raw-proc (resolve-generic-actual-subprogram expr env))
+                      (proc (or (select-formal-subprogram-actual
+                                 raw-proc formal clone-env)
+                                (ada-internal-error
+                                 (string-append
+                                  "generic actual subprogram for '"
+                                  (symbol->string (cadr formal))
+                                  "' does not match formal profile"))))
                       (pname (cadr formal))
                       (formal-params (and (>= (length formal) 4)
                                           (list-ref formal 3)))
