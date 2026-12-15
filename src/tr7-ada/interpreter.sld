@@ -2334,8 +2334,12 @@
                          target-type (array-type? target-type))
                     (eval-expr-typed
                      value-expr env
-                     (aggregate-type-for (cadr value-expr)
-                                         (make-array-value target-type 1 0 (make-vector 0)) env))
+                     (aggregate-type-for
+                      (cadr value-expr)
+                      (make-array-value-dims
+                       target-type (array-type-dims target-type)
+                       (make-vector 0))
+                      env))
                     (eval-expr value-expr env))))
           (let ((found
                  (any (lambda (item)
@@ -4435,14 +4439,20 @@
             #f))
       #f))
 
-(define (infer-aggregate-dims assocs env)
-  (let* ((others? (any (lambda (assoc) (eq? (car assoc) 'others)) assocs))
+(define (infer-aggregate-dims assocs env . type-arg)
+  (let* ((element-type (and (pair? type-arg) (car type-arg)))
+         (nested-array?
+          (if element-type
+              (or (array-type? element-type) (string-type? element-type))
+              #t))
+         (others? (any (lambda (assoc) (eq? (car assoc) 'others)) assocs))
          (first-nested
-          (let loop ((rest assocs))
-            (cond ((null? rest) #f)
-                  ((aggregate-expression? (assoc-value-expr (car rest)))
-                   (assoc-value-expr (car rest)))
-                  (else (loop (cdr rest))))))
+          (and nested-array?
+               (let loop ((rest assocs))
+                 (cond ((null? rest) #f)
+                       ((aggregate-expression? (assoc-value-expr (car rest)))
+                        (assoc-value-expr (car rest)))
+                       (else (loop (cdr rest)))))))
          (index-expr
           (and (pair? assocs) (eq? (caar assocs) 'named)
                (cadr (car assocs))))
@@ -4460,7 +4470,9 @@
         (cons (if range
                   (list 'index (car range) (cadr range))
                   (list 'index 1 count))
-              (infer-aggregate-dims (cadr first-nested) env)))))
+              (infer-aggregate-dims (cadr first-nested) env
+                                    (and (array-type? element-type)
+                                         (array-element-type element-type)))))))
 
 (define (aggregate-type-for assocs value env)
   (let ((base (value-type-descriptor value)))
@@ -4471,7 +4483,10 @@
                          (not (eq? (car assoc) 'pos)))
                        assocs))
               base
-              (let ((dims (infer-aggregate-dims assocs env)))
+              (let ((dims (if (> (length (array-type-dims base)) 1)
+                              (infer-aggregate-dims assocs env)
+                              (infer-aggregate-dims
+                               assocs env (array-element-type base)))))
                 (if (= (length dims) 1)
                     (make-array-type-base
                      (type-name base) (array-index-name base)
@@ -4875,6 +4890,12 @@
 ;;; Lvalues
 ;; ---------------------------------------------------------------------------
 
+(define (copy-string-with-bounds s)
+  (let ((copy (string-copy s)))
+    (register-string-lower-bound! copy (string-lower-bound s))
+    (register-string-upper-bound! copy (string-upper-bound s))
+    copy))
+
 (define (location-of-object expr env)
   "Return the location of EXPR if it denotes an existing object, else #f."
   (cond
@@ -4883,28 +4904,86 @@
     ((and (pair? expr) (eq? (car expr) 'select))
      (let ((full (dotted-name expr)))
        (or (and full (lookup-object full env))
-           (let ((suffix (and full (symbol-last-suffix full))))
-             (and suffix
-                  (let ((base-location
-                         (guard (e (#t #f))
-                           (location-of-object (cadr expr) env))))
-                    (if base-location
-                        (and (record-value? (location-get base-location))
-                             (let* ((field (record-field-location
-                                            (location-get base-location)
-                                            (caddr expr)))
-                                    (mutable (location-mutable? base-location)))
+           (let ((base-location
+                  (guard (e (#t #f))
+                    (location-of-object (cadr expr) env))))
+             (cond
+               ((and base-location
+                     (record-value? (location-get base-location)))
+                (let* ((field (record-field-location
+                               (location-get base-location)
+                               (caddr expr)))
+                       (mutable (location-mutable? base-location)))
+                  (make-location
+                   (location-type field) mutable
+                   (lambda () (location-get field))
+                   (lambda (v) (location-set! field v)))))
+               ((and base-location
+                     (access-value? (location-get base-location)))
+                #f)
+               (else
+                (let ((suffix (and full (symbol-last-suffix full))))
+                  (or (and suffix (lookup-object suffix env))
+                      (and suffix
+                           (guard (e (#t #f))
+                             (let ((base (eval-expr (cadr expr) env)))
+                               (and (record-value? base)
+                                    (record-field-location
+                                     base (caddr expr))))))))))))))
+    ((and (pair? expr) (eq? (car expr) 'apply))
+     (guard (e (#t #f))
+       (let* ((base-expr (cadr expr))
+              (args (caddr expr))
+              (base (eval-expr base-expr env))
+              (base-location (location-of-object base-expr env)))
+         (and base-location
+              (let ((values (eval-positional-values args env))
+                    (mutable (location-mutable? base-location))
+                    (nested? (and (pair? base-expr)
+                                  (eq? (car base-expr) 'apply))))
+                (cond
+                  ((array-value? base)
+                   (let ((inner (array-lvalue base values mutable)))
+                     (if nested?
+                         (make-location
+                          (location-type inner) mutable
+                          (lambda ()
+                            (let ((current (location-get base-location)))
+                              (if (array-value? current)
+                                  (location-get
+                                   (array-lvalue current values mutable))
+                                  (location-get inner))))
+                          (lambda (v)
+                            (let* ((current (location-get base-location))
+                                   (copy (copy-value current))
+                                   (loc (array-lvalue copy values mutable)))
+                              (location-set! loc v)
+                              (location-set! base-location copy))))
+                         inner)))
+                  ((string? base)
+                   (if (not (= (length values) 1))
+                       #f
+                       (let ((index (car values)))
+                         (let ((inner (string-lvalue base index mutable env)))
+                           (if nested?
                                (make-location
-                                (location-type field) mutable
-                                (lambda () (location-get field))
-                                (lambda (v) (location-set! field v)))))
-                        (let ((direct (lookup-object suffix env)))
-                          (or direct
-                              (guard (e (#t #f))
-                                (let ((base (eval-expr (cadr expr) env)))
-                                  (and (record-value? base)
-                                       (record-field-location
-                                        base (caddr expr))))))))))))))
+                                (location-type inner) mutable
+                                (lambda ()
+                                  (let ((current (location-get base-location)))
+                                    (if (string? current)
+                                        (location-get
+                                         (string-lvalue current index
+                                                        mutable env))
+                                        (location-get inner))))
+                                (lambda (v)
+                                  (let* ((current (location-get base-location))
+                                         (copy (copy-string-with-bounds current))
+                                         (loc (string-lvalue copy index
+                                                             mutable env)))
+                                    (location-set! loc v)
+                                    (location-set! base-location copy))))
+                               inner)))))
+                  (else #f)))))))
     (else #f)))
 
 (define (array-index-offset array indices where)
@@ -5072,28 +5151,29 @@
                        (record-value-fields value))
                       (location-set! source value)))))))))
     ((and (pair? expr) (eq? (car expr) 'apply))
-     (let* ((base-expr (cadr expr))
-            (args (caddr expr))
-            (raw-base (eval-expr base-expr env))
-            (base (if (access-value? raw-base)
-                      (dereference-access raw-base)
-                      raw-base))
-            (values (eval-positional-values args env)))
-       (if (null? values)
-           (ada-internal-error "an index is required for assignment"))
-       (let* ((base-location (location-of-object base-expr env))
-              (mutable (if base-location
-                           (location-mutable? base-location)
-                           #t))
-              (index (car values)))
-         (cond
-           ((array-value? base) (array-lvalue base values mutable))
-           ((string? base) (string-lvalue base index mutable env))
-           (else
-            (ada-internal-error
-             (string-append "indexed target is not an array: "
-                            (display-to-string base) " expr="
-                            (display-to-string expr))))))))
+     (or (location-of-object expr env)
+         (let* ((base-expr (cadr expr))
+                (args (caddr expr))
+                (raw-base (eval-expr base-expr env))
+                (base (if (access-value? raw-base)
+                          (dereference-access raw-base)
+                          raw-base))
+                (values (eval-positional-values args env)))
+           (if (null? values)
+               (ada-internal-error "an index is required for assignment"))
+           (let* ((base-location (location-of-object base-expr env))
+                  (mutable (if base-location
+                               (location-mutable? base-location)
+                               #t))
+                  (index (car values)))
+             (cond
+               ((array-value? base) (array-lvalue base values mutable))
+               ((string? base) (string-lvalue base index mutable env))
+               (else
+                (ada-internal-error
+                 (string-append "indexed target is not an array: "
+                                (display-to-string base) " expr="
+                                (display-to-string expr)))))))))
     (else (ada-internal-error
            (string-append "invalid assignment target: "
                           (display-to-string expr))))))

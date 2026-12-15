@@ -222,6 +222,8 @@ documented below and in `docs/known-issues.md`.
 - Expanded names may denote entities inside packages, generic packages,
   subprograms, tasks, accept bodies, named blocks and loops, including
   expanded operator names such as `P."AND"` and derived Boolean literals.
+  Assignment and `out`/`in out` lvalues work through array-of-record field
+  selections and chained string-slice indexing.
 - Derived primitive subprograms are inherited for scalar, enumeration,
   array and record types, including nested-package and derived-array
   expanded names. Selecting an absent variant record component raises a

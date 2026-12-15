@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-163 passed, 0 failed, 0 skipped
+164 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -53,6 +53,7 @@ Covered by the differential suite:
 | `derived_expanded` | expanded operators/literals for derived Boolean and derived-array primitive subprograms |
 | `expanded_construct` | expanded names inside generic packages, subprograms and package bodies |
 | `variant_absent_component` | Constraint_Error selecting an absent variant record component |
+| `slice_lvalue_chain` | indexed record-array field lvalues and chained string-slice indexing lvalues |
 | `variant_others_null` | discriminated record variant `when others => null` alternatives |
 | `forward_completion` | subprogram forward declaration completed by a body in the same declarative part |
 | `goto_labels` | Ada 83 labels (`<<label>>` and identifier labels), forward/backward `goto`, loops, and block exit |
