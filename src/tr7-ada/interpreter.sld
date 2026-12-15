@@ -1910,12 +1910,16 @@
            (type-size-bits (array-element-type base))
            (ada-internal-error "'Component_Size requires an array type")))
       ((callable)
+       (when (and (access-value? base0) (null-access? base0))
+         (raise-constraint! "'Callable applied to null access"))
        (let ((task (task-value-from-value base)))
          (cond
            (task (not (task-value-done? task)))
            ((procedure-value? base) #t)
            (else #f))))
       ((terminated)
+       (when (and (access-value? base0) (null-access? base0))
+         (raise-constraint! "'Terminated applied to null access"))
        (let ((task (task-value-from-value base)))
          (and task (task-value-done? task) #t)))
       ((constrained)
@@ -3186,7 +3190,11 @@
                           (dotted-operator-suffix full))))
       (cond
         ((and full-proc (pair? args))
-         (eval-procedure-call full-proc args env))
+         (if (and (procedure-value? full-proc)
+                  (null? (procedure-params full-proc)))
+             (call-object
+              (eval-procedure-call full-proc '() env))
+             (eval-procedure-call full-proc args env)))
         (location (call-object (location-get location)))
         (full-proc
          (eval-procedure-call full-proc args env))
@@ -3208,9 +3216,28 @@
             (let ((name (cadr base-expr)))
               (cond
                 ((lookup-proc name env)
-                 (eval-procedure-call (lookup-proc name env) args env))
+                 (let ((proc (lookup-proc name env)))
+                   (if (and (procedure-value? proc)
+                            (null? (procedure-params proc))
+                            (pair? args))
+                       (call-object
+                        (eval-procedure-call proc '() env))
+                       (eval-procedure-call proc args env))))
                 ((lookup-type name env)
                  (eval-conversion (lookup-type name env) args env))
+                ((memq name '(+ - * / ** & mod rem = /= < <= > >=
+                              and or xor not abs))
+                 (let ((exprs
+                        (map (lambda (a)
+                               (if (eq? (car a) 'named)
+                                   (caddr a)
+                                   (cadr a)))
+                             args)))
+                   (case (length exprs)
+                     ((1) (eval-unary name (eval-expr (car exprs) env)))
+                     ((2) (eval-binary name (car exprs) (cadr exprs) env))
+                     (else
+                      (ada-internal-error "unsupported operator arity")))))
                 (else
                  (call-object (eval-name name env))))))
            ((and (pair? base-expr) (eq? (car base-expr) 'select))
@@ -3341,12 +3368,16 @@
            (type-size-bits (array-element-type base))
            (ada-internal-error "'Component_Size requires an array type")))
       ((callable)
+       (when (and (access-value? base0) (null-access? base0))
+         (raise-constraint! "'Callable applied to null access"))
        (let ((task (task-value-from-value base)))
          (cond
            (task (not (task-value-done? task)))
            ((procedure-value? base) #t)
            (else #f))))
       ((terminated)
+       (when (and (access-value? base0) (null-access? base0))
+         (raise-constraint! "'Terminated applied to null access"))
        (let ((task (task-value-from-value base)))
          (and task (task-value-done? task) #t)))
       ((constrained)
@@ -3508,6 +3539,21 @@
              (make-array-value-dims type
                                     (array-value-dims value)
                                     (array-value-elems value))))
+        ((string-type? type)
+         (cond
+           ((string? value)
+            (let ((low (string-low type))
+                  (high (string-high type)))
+              (if (and low high
+                       (not (= (string-length value)
+                               (max 0 (+ (- high low) 1)))))
+                  (raise-constraint! "string conversion length mismatch")
+                  (let ((result (string-copy value)))
+                    (register-string-lower-bound!
+                     result (or low (string-lower-bound value)))
+                    result))))
+           ((char? value) (string value))
+           (else (ada-internal-error "cannot convert to string type"))))
         (else (ada-internal-error "unsupported type conversion"))))))
 
 (define (eval-args-values args env)
@@ -4231,12 +4277,16 @@
            (type-size-bits (array-element-type base))
            (ada-internal-error "'Component_Size requires an array type")))
       ((callable)
+       (when (and (access-value? base0) (null-access? base0))
+         (raise-constraint! "'Callable applied to null access"))
        (let ((task (task-value-from-value base)))
          (cond
            (task (not (task-value-done? task)))
            ((procedure-value? base) #t)
            (else #f))))
       ((terminated)
+       (when (and (access-value? base0) (null-access? base0))
+         (raise-constraint! "'Terminated applied to null access"))
        (let ((task (task-value-from-value base)))
          (and task (task-value-done? task) #t)))
       ((constrained)
@@ -4439,12 +4489,9 @@
             #f))
       #f))
 
-(define (infer-aggregate-dims assocs env . type-arg)
-  (let* ((element-type (and (pair? type-arg) (car type-arg)))
-         (nested-array?
-          (if element-type
-              (or (array-type? element-type) (string-type? element-type))
-              #t))
+(define (infer-aggregate-dims assocs env . rank-arg)
+  (let* ((rank (and (pair? rank-arg) (car rank-arg)))
+         (nested-array? (or (not rank) (> rank 1)))
          (others? (any (lambda (assoc) (eq? (car assoc) 'others)) assocs))
          (first-nested
           (and nested-array?
@@ -4471,8 +4518,7 @@
                   (list 'index (car range) (cadr range))
                   (list 'index 1 count))
               (infer-aggregate-dims (cadr first-nested) env
-                                    (and (array-type? element-type)
-                                         (array-element-type element-type)))))))
+                                    (and rank (> rank 1) (- rank 1)))))))
 
 (define (aggregate-type-for assocs value env)
   (let ((base (value-type-descriptor value)))
@@ -4483,10 +4529,8 @@
                          (not (eq? (car assoc) 'pos)))
                        assocs))
               base
-              (let ((dims (if (> (length (array-type-dims base)) 1)
-                              (infer-aggregate-dims assocs env)
-                              (infer-aggregate-dims
-                               assocs env (array-element-type base)))))
+              (let ((dims (infer-aggregate-dims
+                           assocs env (length (array-type-dims base)))))
                 (if (= (length dims) 1)
                     (make-array-type-base
                      (type-name base) (array-index-name base)

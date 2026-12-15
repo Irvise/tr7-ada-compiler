@@ -46,6 +46,7 @@
            (eq? (caddr decl) 'in))))
 
 (define *known-object-names* '())
+(define *access-in-parameters* '())
 
 (define (parameter-list-names params)
   (let loop ((ps params) (acc '()))
@@ -286,8 +287,8 @@
 
 (define *predefined-value-names*
   '(
-    * *generic-instance* + - /= < <= =
-    > >= ada address and append append_file argument_error
+    * ** & *generic-instance* + - /= < <= =
+    > >= abs ada address and append append_file argument_error mod not rem
     backward blank_when_zero bom_16 bom_16be bom_16le bom_8 boolean both
     bounded_slice bounded_string bounded_wide_string calendar capacity_error center character character_mapping
     character_mapping_function character_range character_ranges character_sequence character_set characters clock close
@@ -1806,6 +1807,17 @@
            (loop (cdr ps) (cons (caar ps) acc)))
           (else (loop (cdr ps) acc)))))
 
+(define (parameter-access-names params)
+  (let loop ((ps params) (acc '()))
+    (cond ((null? ps) acc)
+          ((and (pair? (car ps))
+                (symbol? (caar ps))
+                (eq? (cadr (car ps)) 'in)
+                (let ((spec (caddr (car ps))))
+                  (and (pair? spec) (eq? (car spec) 'access-spec))))
+           (loop (cdr ps) (cons (caar ps) acc)))
+          (else (loop (cdr ps) acc)))))
+
 (define (check-parameters params)
   (check-unique-names (parameter-names params) "parameter"))
 
@@ -1936,18 +1948,24 @@
     ((subprogram)
      (when (>= (length decl) 7)
        (let* ((params (list-ref decl 3))
-              (param-names (parameter-names params))
-              (base-constants (remove-names param-names outer-constants))
-              (constants
-               (static-check-decl-list
-                (list-ref decl 5) base-constants)))
-         (check-parameters params)
-         (static-check-statements
-          (list-ref decl 6) '()
-          (append (parameter-in-constants params)
-                  (remove-names param-names constants))
-          '()
-          (if (caddr decl) 'function 'procedure)))))
+              (saved-access *access-in-parameters*))
+         (set! *access-in-parameters*
+               (append (parameter-access-names params)
+                       *access-in-parameters*))
+         (guard (e (#t (set! *access-in-parameters* saved-access) (raise e)))
+           (let* ((param-names (parameter-names params))
+                  (base-constants (remove-names param-names outer-constants))
+                  (constants
+                   (static-check-decl-list
+                    (list-ref decl 5) base-constants)))
+             (check-parameters params)
+             (static-check-statements
+              (list-ref decl 6) '()
+              (append (parameter-in-constants params)
+                      (remove-names param-names constants))
+              '()
+              (if (caddr decl) 'function 'procedure)))
+           (set! *access-in-parameters* saved-access)))))
     ((subprogram-forward subprogram-rename)
      (when (>= (length decl) 4)
        (check-parameters (list-ref decl 3))))
@@ -2045,13 +2063,19 @@
     (else #t)))
 
 (define (immutable-assignment-target target constants)
-  (cond
-    ((and (pair? target) (eq? (car target) 'name))
-     (and (memq (cadr target) constants) (cadr target)))
-    ((and (pair? target)
-          (memq (car target) '(select apply)))
-     (immutable-assignment-target (cadr target) constants))
-    (else #f)))
+  (define (check expr component?)
+    (cond
+      ((and (pair? expr) (eq? (car expr) 'name))
+       (let ((name (cadr expr)))
+         (and (memq name constants)
+              (or (not component?)
+                  (not (memq name *access-in-parameters*)))
+              name)))
+      ((and (pair? expr)
+            (memq (car expr) '(select apply)))
+       (check (cadr expr) #t))
+      (else #f)))
+  (check target #f))
 
 (define (static-check-statement stmt labels constants loops return-context)
   (case (car stmt)

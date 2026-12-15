@@ -223,7 +223,12 @@ documented below and in `docs/known-issues.md`.
   subprograms, tasks, accept bodies, named blocks and loops, including
   expanded operator names such as `P."AND"` and derived Boolean literals.
   Assignment and `out`/`in out` lvalues work through array-of-record field
-  selections and chained string-slice indexing.
+  selections and chained string-slice indexing. Operator-symbol calls and
+  parameterless function results can be indexed or sliced, including string
+  literal operators such as `"&" ("AB", "CD") (3)`. Null access prefixes on
+  task and array attributes raise catchable `Constraint_Error`, and
+  assignment through access-parameter components is permitted in static
+  checks.
 - Derived primitive subprograms are inherited for scalar, enumeration,
   array and record types, including nested-package and derived-array
   expanded names. Selecting an absent variant record component raises a

@@ -175,9 +175,13 @@
        (advance-token!)
        (let ((value (token-value tok)))
          (if (and (operator-name? value) (peek-value? "("))
-             (list 'apply
-                   (list 'name (string->symbol (string-downcase value)))
-                   (parse-argument-list))
+             (let loop ((base (list 'apply
+                                    (list 'name (string->symbol
+                                                 (string-downcase value)))
+                                    (parse-argument-list))))
+               (if (peek-value? "(")
+                   (loop (list 'apply base (parse-argument-list)))
+                   base))
              (list 'string value))))
       ((char) (advance-token!) (list 'char (token-value tok)))
       ((ident) (parse-name))
