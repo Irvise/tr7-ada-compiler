@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-218 passed, 0 failed, 0 skipped
+219 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -106,6 +106,7 @@ Covered by the differential suite:
 | `block_label_expanded` | expanded names rooted at a labeled declare block |
 | `nested_generic_package_env` | package-qualified nested generic package template lookup and captured body declaration environments |
 | `null_array_assignment` | array assignment with null constrained dimensions whose bounds lie outside the index subtype |
+| `qualified_record_aggregate_env` | qualified discriminated-record aggregates resolving discriminant/field subtypes in the record declaration environment |
 | `return_exception` | return subtype conversion errors caught by local exception handlers |
 | `select_goto_flow` | select accept/delay alternative trailing statements, `goto` out of select, entry `'Count`, and nested block task activation/completion |
 | `variant_others_null` | discriminated record variant `when others => null` alternatives |

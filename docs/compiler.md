@@ -373,7 +373,9 @@ documented below and in `docs/known-issues.md`.
   label. Nested generic package bodies retain their declaration environment
   and package-qualified templates are found by suffix when instantiated.
   Null array dimensions with bounds outside their index subtype are accepted
-  during array assignment/conversion checks. Positional extension aggregate associations fill extension components
+  during array assignment/conversion checks. Discriminated record aggregates
+  resolve discriminant and field subtypes in their record declaration
+  environment, including for package-qualified record types. Positional extension aggregate associations fill extension components
   after inherited ancestor components. Selected allocator, access-type and
   numeric package conformance tests are verified against GNAT.
 - Derived primitive subprograms are inherited for scalar, enumeration,

@@ -271,7 +271,8 @@
 (define (concrete-record-fields type env)
   ;; Assumes discriminant names are already bound in env. Returns resolved
   ;; components in declaration order.
-  (let* ((fixed (map (lambda (field) (resolve-record-field field env))
+  (let* ((env (record-env-with-declaration type env))
+         (fixed (map (lambda (field) (resolve-record-field field env))
                      (record-fields type)))
          (variants (record-variants type))
          (variant-fields
@@ -1908,10 +1909,23 @@
            (if (= i n) (car (cdar rest)) (loop (cdr rest) (+ i 1))))
           (else (loop (cdr rest) i)))))
 
+(define (record-declaration-env-for type)
+  (let ((entry (or (assq type *record-type-envs*)
+                   (let loop ((all *record-type-envs*))
+                     (cond ((null? all) #f)
+                           ((eq? (type-name (caar all)) (type-name type))
+                            (car all))
+                           (else (loop (cdr all))))))))
+    (and entry (cdr entry))))
+
+(define (record-env-with-declaration type env)
+  (let ((decl-env (record-declaration-env-for type)))
+    (if decl-env (append env decl-env) env)))
+
 (define (concrete-record-type-for-aggregate type assocs env)
   (let* ((discs (record-discriminants type))
          (constraints (record-constraints type))
-         (env2 (extend-env env))
+         (env2 (extend-env (record-env-with-declaration type env)))
          (others-expr
           (let loop ((as assocs))
             (cond
