@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-181 passed, 0 failed, 0 skipped
+182 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -71,6 +71,7 @@ Covered by the differential suite:
 | `named_discriminant_allocator` | named discriminant constraints, allocator subtype checks and index-subtype validation |
 | `array_sliding_discriminant_assign` | array assignment sliding, aggregate choice bounds, and immutable record discriminants |
 | `allocator_array_constraints` | constrained array allocator sliding, aggregate index-subtype bounds, and null-range aggregate bounds |
+| `aggregate_eval_bounds` | per-component aggregate evaluation, string component bounds, unconstrained variable bounds, and aggregate choice sliding |
 | `variant_others_null` | discriminated record variant `when others => null` alternatives |
 | `forward_completion` | subprogram forward declaration completed by a body in the same declarative part |
 | `goto_labels` | Ada 83 labels (`<<label>>` and identifier labels), forward/backward `goto`, loops, and block exit |

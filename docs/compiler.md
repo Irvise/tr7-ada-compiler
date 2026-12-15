@@ -275,6 +275,12 @@ documented below and in `docs/known-issues.md`.
   and distinguish constrained access-subtype initialization; null range bounds
   need not belong to an index subtype unless a non-null choice does. Positional
   unconstrained array aggregates start at the index subtype lower bound.
+  Named/choice/others aggregate component expressions are evaluated once per
+  covered component, multidimensional subaggregates are evaluated per row and
+  checked for matching bounds, constrained string components receive subtype
+  bounds in aggregates, enum index bounds are inferred without numeric
+  coercion, and assignments to unconstrained array/string variables retain
+  their object bounds.
   Positional extension aggregate associations fill extension components
   after inherited ancestor components. Selected allocator, access-type and
   numeric package conformance tests are verified against GNAT.
