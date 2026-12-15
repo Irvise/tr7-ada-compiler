@@ -368,7 +368,9 @@ documented below and in `docs/known-issues.md`.
   call results support postfix component selection such as `.all`. String and
   character literals participate in overload type inference, and array
   aggregate components enforce constrained scalar/enumeration component
-  subtypes (including within default expressions). Positional extension aggregate associations fill extension components
+  subtypes (including within default expressions). Labeled declare blocks
+  expose their local declarations through expanded names rooted at the block
+  label. Positional extension aggregate associations fill extension components
   after inherited ancestor components. Selected allocator, access-type and
   numeric package conformance tests are verified against GNAT.
 - Derived primitive subprograms are inherited for scalar, enumeration,

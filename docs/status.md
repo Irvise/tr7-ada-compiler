@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-215 passed, 0 failed, 0 skipped
+216 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -103,6 +103,7 @@ Covered by the differential suite:
 | `array_slice_parameters` | writable array-slice locations passed to `IN OUT` and `OUT` parameters |
 | `operator_call_selected` | postfix `.all` selection on string-operator function call results |
 | `parameter_default_checks` | string/character type inference for operator overload resolution and constrained array component checks in defaults |
+| `block_label_expanded` | expanded names rooted at a labeled declare block |
 | `return_exception` | return subtype conversion errors caught by local exception handlers |
 | `select_goto_flow` | select accept/delay alternative trailing statements, `goto` out of select, entry `'Count`, and nested block task activation/completion |
 | `variant_others_null` | discriminated record variant `when others => null` alternatives |
