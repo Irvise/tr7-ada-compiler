@@ -5286,7 +5286,15 @@
              (saved-return *return-type*)
              (saved-stack *call-stack*))
         (when (pair? params)
-          (define-object! (car (car params)) location (list frame)))
+          (let ((formal-location
+                 (if (location-mutable? location)
+                     location
+                     ;; Finalize may update a constant controlled object.
+                     (make-location
+                      (location-type location) #t
+                      (lambda () (location-get location))
+                      (lambda (v) (location-force-set! location v))))))
+            (define-object! (car (car params)) formal-location (list frame))))
         (set! *call-stack* (cons (procedure-name proc) saved-stack))
         (exec-declarations (procedure-decls proc) call-env)
         (set! *return-type* (procedure-return proc))
@@ -6052,22 +6060,28 @@
         ((and (string-type? type) (char? value))
          (string value))
         ((enum-type? type)
-         (cond ((enum-value? value)
-                (let ((index (enum-value-index value)))
-                  (if (or (< index (enum-low type))
-                          (> index (enum-high type)))
-                      (raise-constraint!
-                       "enumeration value outside target subtype")
-                      (make-enum-value type index))))
-               ((char? value)
-                (let ((converted (enum-char-value type value)))
-                  (if (or (< (enum-value-index converted) (enum-low type))
-                          (> (enum-value-index converted) (enum-high type)))
-                      (raise-constraint!
-                       "enumeration value outside target subtype")
-                      converted)))
-               (else
-                (ada-internal-error "cannot convert to enumeration type"))))
+         (let ((result
+                (cond ((enum-value? value)
+                       (let ((index (enum-value-index value)))
+                         (if (or (< index (enum-low type))
+                                 (> index (enum-high type)))
+                             (raise-constraint!
+                              "enumeration value outside target subtype")
+                             (make-enum-value type index))))
+                      ((char? value)
+                       (let ((converted (enum-char-value type value)))
+                         (if (or (< (enum-value-index converted)
+                                    (enum-low type))
+                                 (> (enum-value-index converted)
+                                    (enum-high type)))
+                             (raise-constraint!
+                              "enumeration value outside target subtype")
+                             converted)))
+                      (else
+                       (ada-internal-error
+                        "cannot convert to enumeration type")))))
+           (check-runtime-predicates! type result "conversion")
+           result))
         ((class-wide-type? type)
          (let ((base (class-wide-base type)))
            (cond
@@ -6116,7 +6130,9 @@
                (if (not (type-accepts? type result))
                    (raise-constraint!
                     "record conversion constraint mismatch")
-                   result))))
+                   (begin
+                     (check-runtime-predicates! type result "conversion")
+                     result)))))
         ((access-type? type)
          (if (not (access-value? value))
              (ada-internal-error "cannot convert to access type")
@@ -6131,8 +6147,11 @@
                              (access-type-designated type) value env))
                        (raise-constraint!
                         "access conversion constraint mismatch")
-                       (make-access-value type (access-value-cell value)
-                                          operand-level))))))
+                       (let ((result
+                              (make-access-value type (access-value-cell value)
+                                                 operand-level)))
+                         (check-runtime-predicates! type result "conversion")
+                         result))))))
         ((array-type? type)
          (if (not (array-value? value))
              (ada-internal-error "cannot convert to array type")
@@ -6140,8 +6159,11 @@
                           (array-type-dims type)
                           (array-value-dims value)
                           env strict)))
-               (make-array-value-dims type dims
-                                      (array-value-elems value)))))
+               (let ((result
+                      (make-array-value-dims type dims
+                                             (array-value-elems value))))
+                 (check-runtime-predicates! type result "conversion")
+                 result))))
         ((string-type? type)
          (cond
            ((string? value)
@@ -6154,6 +6176,7 @@
                   (let ((result (string-copy value)))
                     (register-string-lower-bound!
                      result (or low (string-lower-bound value)))
+                    (check-runtime-predicates! type result "conversion")
                     result))))
            ((char? value) (string value))
            (else (ada-internal-error "cannot convert to string type"))))
@@ -7741,6 +7764,101 @@
                      (procedure-return (car ps)))
                     (else (loop (cdr ps))))))))))
 
+(define (infer-unary-operator-type op arg-expr env)
+  (and (symbol? op)
+       (memq op '(+ - abs not))
+       (let ((proc (guard (e (#t #f)) (lookup-proc op env)))
+             (arg-type (guard (e (#t #f))
+                         (infer-expression-type arg-expr env))))
+         (and proc
+              (let loop ((ps (operator-candidates proc 1)))
+                (cond
+                  ((null? ps) #f)
+                  ((and (procedure-value? (car ps))
+                        (let* ((params (procedure-params (car ps)))
+                               (p1 (and (pair? params)
+                                        (caddr (car params)))))
+                          (and p1
+                               (or (not arg-type)
+                                   (type-name-compatible?
+                                    (type-name p1) (type-name arg-type))))))
+                   (procedure-return (car ps)))
+                  (else (loop (cdr ps)))))))))
+
+(define (infer-overload-return proc arg-types)
+  (let ((matched
+         (let loop ((ps (overload-set-procs proc)))
+           (cond
+             ((null? ps) #f)
+             ((and (procedure-value? (car ps))
+                   (= (length (procedure-params (car ps))) (length arg-types))
+                   (let check ((params (procedure-params (car ps)))
+                               (types arg-types))
+                     (cond ((null? params) #t)
+                           ((not (car types)) (check (cdr params) (cdr types)))
+                           ((eq? (type-name (caddr (car params)))
+                                 (type-name (car types)))
+                            (check (cdr params) (cdr types)))
+                           (else #f))))
+              (procedure-return (car ps)))
+             (else (loop (cdr ps)))))))
+    (or matched
+        (let loop ((ps (overload-set-procs proc)))
+          (cond ((null? ps) #f)
+                ((procedure-return (car ps))
+                 (procedure-return (car ps)))
+                (else (loop (cdr ps))))))))
+
+(define (infer-arg-association-type assoc env)
+  (let ((arg-expr (case (car assoc)
+                    ((pos) (cadr assoc))
+                    ((named) (caddr assoc))
+                    (else #f))))
+    (and arg-expr
+         (guard (e (#t #f))
+           (infer-expression-type arg-expr env)))))
+
+(define (infer-apply-expression-type expr env)
+  (let ((base (cadr expr))
+        (args (caddr expr)))
+    (cond
+      ((and (pair? base) (eq? (car base) 'name))
+       (let* ((name (cadr base))
+              (type (lookup-type name env)))
+         (cond
+           (type type)
+           (else
+            (let ((proc (lookup-proc name env)))
+              (cond
+                ((procedure-value? proc) (procedure-return proc))
+                ((overload-set? proc)
+                 (infer-overload-return
+                  proc
+                  (map (lambda (assoc)
+                         (infer-arg-association-type assoc env))
+                       args)))
+                (else
+                 (let ((location (lookup-object name env)))
+                   (and location
+                        (let ((type (location-type location)))
+                          (cond
+                            ((array-type? type)
+                             (array-element-type type))
+                            ((string-type? type)
+                             (lookup-type 'character env))
+                            (else #f))))))))))))
+      (else
+       (let ((base-type
+              (guard (e (#t #f))
+                (infer-expression-type base env))))
+         (cond
+           ((array-type? base-type)
+            (array-element-type base-type))
+           ((string-type? base-type)
+            (lookup-type 'character env))
+           (else #f)))))))
+
+
 (define (infer-expression-type expr env)
   (cond
     ((and (pair? expr) (eq? (car expr) 'int))
@@ -7760,61 +7878,7 @@
      (let ((loc (lookup-object (cadr expr) env)))
        (and loc (location-type loc))))
     ((and (pair? expr) (eq? (car expr) 'apply))
-     (let ((base (cadr expr)))
-       (if (and (pair? base) (eq? (car base) 'name))
-           (let* ((name (cadr base))
-                  (type (lookup-type name env)))
-             (if type
-                 type
-                 (let ((proc (lookup-proc name env)))
-                   (cond ((procedure-value? proc) (procedure-return proc))
-                         ((overload-set? proc)
-                          (let* ((args (caddr expr))
-                                 (arg-types
-                                  (map (lambda (assoc)
-                                         (let ((arg-expr
-                                                (case (car assoc)
-                                                  ((pos) (cadr assoc))
-                                                  ((named) (caddr assoc))
-                                                  (else #f))))
-                                           (and arg-expr
-                                                (guard (e (#t #f))
-                                                  (infer-expression-type
-                                                   arg-expr env)))))
-                                       args)))
-                            (let ((matched
-                                   (let loop ((ps (overload-set-procs proc)))
-                                     (cond
-                                       ((null? ps) #f)
-                                       ((and (procedure-value? (car ps))
-                                             (= (length
-                                                 (procedure-params (car ps)))
-                                                (length arg-types))
-                                             (let check ((params
-                                                          (procedure-params
-                                                           (car ps)))
-                                                         (types arg-types))
-                                               (cond
-                                                 ((null? params) #t)
-                                                 ((not (car types))
-                                                  (check (cdr params)
-                                                         (cdr types)))
-                                                 ((eq? (type-name
-                                                        (caddr (car params)))
-                                                       (type-name (car types)))
-                                                  (check (cdr params)
-                                                         (cdr types)))
-                                                 (else #f))))
-                                        (procedure-return (car ps)))
-                                       (else (loop (cdr ps)))))))
-                              (or matched
-                                  (let loop ((ps (overload-set-procs proc)))
-                                    (cond ((null? ps) #f)
-                                          ((procedure-return (car ps))
-                                           (procedure-return (car ps)))
-                                          (else (loop (cdr ps)))))))))
-                         (else #f)))))
-           #f)))
+     (infer-apply-expression-type expr env))
     ((and (pair? expr) (eq? (car expr) 'attr))
      (let ((attr (caddr expr)))
        (case attr
@@ -7835,7 +7899,11 @@
          ((identity) (lookup-type 'ada.exceptions.exception_id env))
          (else #f))))
     ((and (pair? expr) (eq? (car expr) 'operator-call))
-     (infer-expression-type (car (caddr expr)) env))
+     (let ((args (caddr expr)))
+       (or (and (pair? args)
+                (infer-unary-operator-type (cadr expr)
+                                           (car args) env))
+           (infer-expression-type (car args) env))))
     ((and (pair? expr) (eq? (car expr) 'unary))
      (infer-expression-type (caddr expr) env))
     ((and (pair? expr) (eq? (car expr) 'quantified))
@@ -9780,13 +9848,22 @@
                            (cons (list location (location-type location)
                                        formal-cell name)
                                  copy-outs)))
-                   (begin
+                   (let ((formal-location
+                          (make-location
+                           type #t
+                           (lambda () (location-get location))
+                           (lambda (v) (location-set! location v)))))
                      (when (not (formal-composite-actual-compatible?
                                  type (location-get location)))
                        (raise-constraint!
                         "actual parameter subtype constraints mismatch"))
-                     (define-object! name location (list frame))
-                     (loop (+ index 1) copy-outs)))))
+                     (define-object! name formal-location (list frame))
+                     ;; Out/in-out composite actuals alias storage but are
+                     ;; checked against the actual subtype on return.
+                     (loop (+ index 1)
+                           (cons (list location (location-type location)
+                                       formal-location name)
+                                 copy-outs))))))
             (else
              (let ((value (copy-value
                            (require-type type
@@ -11899,11 +11976,21 @@
     ((return)
      (if (eq? (cadr stmt) 'no-value)
          (list 'return 'no-value)
-         (let ((value (eval-expr-typed (cadr stmt) env *return-type*)))
-           (list 'return
-                 (if *return-type*
-                     (require-type *return-type* value "return statement")
-                     value)))))
+         (let* ((return-type *return-type*)
+                (value (eval-expr-typed (cadr stmt) env return-type))
+                (value (if return-type
+                           (require-type return-type value "return statement")
+                           value))
+                (value
+                 (if (and return-type (controlled-contains? return-type))
+                     ;; Build and adjust the function result before local
+                     ;; blocks/frames are finalized.
+                     (let* ((copy (copy-value value))
+                            (tmp (make-cell return-type #t copy)))
+                       (controlled-tree-operation! 'adjust return-type tmp env)
+                       (location-get tmp))
+                     value)))
+           (list 'return value))))
     ((accept-stmt) (execute-accept-stmt stmt env))
     ((select-stmt) (execute-select-stmt stmt env))
     ((delay-stmt)

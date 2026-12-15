@@ -148,7 +148,14 @@ documented below and in `docs/known-issues.md`.
   records, recursive controlled-component initialization/finalization,
   `Initialize` on default initialization, `Adjust` on initial values,
   allocation and assignment, `Finalize` before assignment and per-scope
-  finalization at block/subprogram exit.
+  finalization at block/subprogram exit. Controlled function results are
+  copied and adjusted before local blocks/frames are finalized, and constant
+  controlled objects may be updated by their `Finalize` operation.
+- Composite `out`/`in out` parameters alias actual storage through a formal
+  subtype view and are checked against the actual subtype constraints and
+  predicates on return. Explicit conversions and qualified expressions perform
+  subtype predicate checks on composite, access, array and enumeration
+  results.
 - A focused `Ada.Strings.Fixed` subset: `Index`, `Index_Non_Blank`,
   `Find_Token`, `Count`, `Trim`, `Head`, `Tail`, `Move`, `Overwrite`,
   `Translate`, `Replace_Slice`, operator `"*"` string construction,

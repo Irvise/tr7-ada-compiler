@@ -7,6 +7,7 @@
     location-mutable?
     location-get
     location-set!
+    location-force-set!
     location-identity
     location-accessibility
     current-accessibility-level
@@ -165,6 +166,8 @@
   (if (not (location-mutable? l))
       (ada-internal-error "attempt to modify a constant")
       ((vector-ref l 4) value)))
+(define (location-force-set! l value)
+  ((vector-ref l 4) value))
 
 (define (make-cell type mutable? value)
   (let ((box (vector value)))
