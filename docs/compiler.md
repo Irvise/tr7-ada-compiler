@@ -321,7 +321,13 @@ documented below and in `docs/known-issues.md`.
   string literal conversion checks component subtype bounds including
   character-enumeration components and rejects null strings with modular
   index subtypes; generic formal modular types no longer evaluate a box
-  modulus; package `ASCII` aliases Latin-1 constants. Positional extension aggregate associations fill extension components
+  modulus; package `ASCII` aliases Latin-1 constants. Typed discrete ranges
+  (`T RANGE L .. R`) preserve their subtype mark, resolve overloaded
+  enumeration/character literals (including derived Boolean types), validate
+  non-null bounds before loops enter their body, and allow null ranges with
+  out-of-subtype bounds; case
+  statements/expressions resolve choices against the selector type, and
+  enum-literal membership ranges infer the tested type. Positional extension aggregate associations fill extension components
   after inherited ancestor components. Selected allocator, access-type and
   numeric package conformance tests are verified against GNAT.
 - Derived primitive subprograms are inherited for scalar, enumeration,

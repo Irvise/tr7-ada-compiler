@@ -2866,6 +2866,31 @@
           (validate-array-dim-bounds! source-dims env)
           value))))
 
+(define (range-bound-declared-type expr env)
+  (cond
+    ((and (pair? expr) (eq? (car expr) 'apply))
+     (let ((base (cadr expr)))
+       (if (and (pair? base) (eq? (car base) 'name))
+           (lookup-type (cadr base) env)
+           #f)))
+    ((and (pair? expr) (eq? (car expr) 'qualified))
+     (guard (e (#t #f)) (infer-expression-type expr env)))
+    ((and (pair? expr)
+          (memq (car expr) '(name select char)))
+     (guard (e (#t #f)) (infer-expression-type expr env)))
+    (else #f)))
+
+(define (case-selector-type expr value env)
+  (or (guard (e (#t #f))
+        (infer-expression-type expr env))
+      (equality-value-dynamic-type value)))
+
+(define (case-choice-expression expr type env)
+  (if (and (pair? type)
+           (or (enum-type? type) (scalar-type? type)))
+      (eval-expr-typed expr env type)
+      (eval-expr expr env)))
+
 (define (array-membership-bounds-match? target value)
   (let ((td (array-type-dims target))
         (vd (array-value-dims value)))
@@ -3092,25 +3117,34 @@
                (base-expected
                 (and expected (enum-type? expected)
                      (enum-base-name expected)))
-               (literal-value
-                (and expected (enum-type? expected)
-                     (let loop ((lits (enum-literals expected)) (i 0))
-                       (cond
-                         ((null? lits) #f)
-                         ((and (symbol? (car lits))
-                               (eq? (car lits) name))
-                          (make-enum-value expected i))
-                         (else (loop (cdr lits) (+ i 1))))))))
+               (literal-entry
+                (and expected
+                     (cond
+                       ((enum-type? expected)
+                        (let loop ((lits (enum-literals expected)) (i 0))
+                          (cond
+                            ((null? lits) #f)
+                            ((and (symbol? (car lits))
+                                  (eq? (car lits) name))
+                             (cons #t (make-enum-value expected i)))
+                            (else (loop (cdr lits) (+ i 1))))))
+                       ((and (scalar-type? expected)
+                             (eq? (scalar-base expected) 'boolean)
+                             (memq name '(true false)))
+                        (cons #t (eq? name 'true)))
+                       (else #f))))
+               (literal-value (and literal-entry (cdr literal-entry)))
+               (literal-found? (and literal-entry #t)))
            (cond
              ((and location
-                   (not (and literal-value
-                             (let ((value (location-get location)))
-                               (and (enum-value? value)
-                                    (not (eq? (enum-base-name
-                                               (enum-value-type value))
-                                              base-expected)))))))
+                   (or (not literal-found?)
+                       (let ((value (location-get location)))
+                         (and (enum-value? value)
+                              (eq? (enum-base-name
+                                    (enum-value-type value))
+                                   base-expected)))))
               (location-get location))
-             (literal-value literal-value)
+             (literal-found? literal-value)
              (location (location-get location))
              ((and expected (lookup-proc name env))
               (nullary-function-call
@@ -3283,14 +3317,28 @@
                 (if negated (if found #f #t) found))
               (let* ((value (eval-expr value-expr env))
                      (tested-type
-                      (guard (e (#t #f))
-                        (infer-expression-type value-expr env)))
+                      (or (guard (e (#t #f))
+                            (infer-expression-type value-expr env))
+                          (equality-value-dynamic-type value)))
                      (tested-names (equality-type-names value-expr value env)))
                 (let loop ((cs choices))
                   (cond
                     ((null? cs) (if negated #t #f))
                     (else
-                     (let ((item (eval-expr (car cs) env)))
+                     (let* ((choice (car cs))
+                            (item
+                             (cond
+                               ((and (pair? choice)
+                                     (eq? (car choice) 'range)
+                                     (pair? tested-type)
+                                     (or (scalar-type? tested-type)
+                                         (enum-type? tested-type)))
+                                (list 'range
+                                      (eval-expr-typed (cadr choice)
+                                                       env tested-type)
+                                      (eval-expr-typed (caddr choice)
+                                                       env tested-type)))
+                               (else (eval-expr choice env)))))
                        (if (membership-item-match?
                             value item tested-type tested-names env)
                            (if negated #f #t)
@@ -3302,8 +3350,10 @@
               (ada-internal-error "raise expression requires an exception"))
           (raise (list 'ada-exception value message))))
        ((case-expr)
-        (let ((value (eval-expr (cadr expr) env))
-              (alternatives (caddr expr)))
+        (let* ((selector-expr (cadr expr))
+               (value (eval-expr selector-expr env))
+               (selector-type (case-selector-type selector-expr value env))
+               (alternatives (caddr expr)))
           (let loop ((alts alternatives))
             (if (null? alts)
                 (ada-internal-error "case expression has no matching alternative")
@@ -3315,11 +3365,15 @@
                           (any (lambda (choice)
                                  (case (car choice)
                                    ((choice)
-                                    (value-equal? value
-                                                  (eval-expr (cadr choice) env)))
+                                    (value-equal?
+                                     value
+                                     (case-choice-expression
+                                      (cadr choice) selector-type env)))
                                    ((range-choice)
-                                    (let ((low (eval-expr (cadr choice) env))
-                                          (high (eval-expr (caddr choice) env)))
+                                    (let ((low (case-choice-expression
+                                                (cadr choice) selector-type env))
+                                          (high (case-choice-expression
+                                                 (caddr choice) selector-type env)))
                                       (and (>= (comparison-value value)
                                                (comparison-value low))
                                            (<= (comparison-value value)
@@ -3350,10 +3404,49 @@
             (ada-internal-error
              (string-append "aggregate requires a known type in "
                             (display-to-string *current-stmt*)))))
+       ((typed-range)
+        (let* ((type-name (cadr expr))
+               (type (or (lookup-type type-name env)
+                         (ada-internal-error
+                          (string-append "undeclared type "
+                                         (symbol->string type-name)))))
+               (low-expr (caddr expr))
+               (high-expr (cadddr expr))
+               (typed-literal?
+                (or (enum-type? type)
+                    (and (scalar-type? type)
+                         (memq (scalar-base type)
+                               '(boolean character)))))
+               (low (if typed-literal?
+                        (eval-expr-typed low-expr env type)
+                        (eval-expr low-expr env)))
+               (high (if typed-literal?
+                         (eval-expr-typed high-expr env type)
+                         (eval-expr high-expr env))))
+          (if (and (<= (discrete-compare low high) 0)
+                   (or (not (type-accepts? type low))
+                       (not (type-accepts? type high))))
+              (raise-constraint! "typed range bounds outside subtype"))
+          (list 'range low high type)))
        ((range)
-        (list 'range
-              (eval-expr (cadr expr) env)
-              (eval-expr (caddr expr) env)))
+        (let* ((low-expr (cadr expr))
+               (high-expr (caddr expr))
+               (hi-type (range-bound-declared-type high-expr env))
+               (lo-type (range-bound-declared-type low-expr env))
+               (expected-type
+                (cond
+                  ((and hi-type (enum-type? hi-type)) hi-type)
+                  ((and lo-type (enum-type? lo-type)) lo-type)
+                  ((and hi-type (scalar-type? hi-type)) hi-type)
+                  ((and lo-type (scalar-type? lo-type)) lo-type)
+                  (else #f)))
+               (low (if expected-type
+                        (eval-expr-typed low-expr env expected-type)
+                        (eval-expr low-expr env)))
+               (high (if expected-type
+                         (eval-expr-typed high-expr env expected-type)
+                         (eval-expr high-expr env))))
+          (list 'range low high)))
        (else (ada-internal-error (string-append "unknown expression: " (display-to-string expr))))))))
 
 (define (procedure-callable-nullary? proc)
@@ -9618,8 +9711,10 @@
                      (execute-statements (cadr branch) env)
                      (loop (cdr branches) else-body)))))))
     ((case)
-     (let ((value (eval-expr (cadr stmt) env))
-           (alternatives (caddr stmt)))
+     (let* ((selector-expr (cadr stmt))
+            (value (eval-expr selector-expr env))
+            (selector-type (case-selector-type selector-expr value env))
+            (alternatives (caddr stmt)))
        (let loop ((alts alternatives))
          (if (null? alts)
              (ada-internal-error "case has no matching alternative")
@@ -9630,10 +9725,15 @@
                        (any (lambda (choice)
                               (case (car choice)
                                 ((choice)
-                                 (value-equal? value (eval-expr (cadr choice) env)))
+                                 (value-equal?
+                                  value
+                                  (case-choice-expression
+                                   (cadr choice) selector-type env)))
                                 ((range-choice)
-                                 (let ((low (eval-expr (cadr choice) env))
-                                       (high (eval-expr (caddr choice) env)))
+                                 (let ((low (case-choice-expression
+                                             (cadr choice) selector-type env))
+                                       (high (case-choice-expression
+                                              (caddr choice) selector-type env)))
                                    (and (>= (comparison-value value) (comparison-value low))
                                         (<= (comparison-value value) (comparison-value high)))))
                                 (else #f)))

@@ -52,7 +52,7 @@
        (advance-token!)
        (let ((first (parse-expression)))
          (expect-value! "..")
-         (list 'range first (parse-expression))))
+         (list 'typed-range (cadr low) first (parse-expression))))
       (else low))))
 
 (define (parse-and-expression)
