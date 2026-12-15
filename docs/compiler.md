@@ -343,7 +343,9 @@ documented below and in `docs/known-issues.md`.
   expression evaluated once per covered component, and `others` defaults.
   Record assignment validates nested constrained record components against
   their discriminant constraints, including discriminant-dependent component
-  subtypes. Positional extension aggregate associations fill extension components
+  subtypes. Lvalue field selection on overloaded function results and
+  overloaded allocator arguments use assignment/expected-type context to
+  select the compatible primitive or access type. Positional extension aggregate associations fill extension components
   after inherited ancestor components. Selected allocator, access-type and
   numeric package conformance tests are verified against GNAT.
 - Derived primitive subprograms are inherited for scalar, enumeration,

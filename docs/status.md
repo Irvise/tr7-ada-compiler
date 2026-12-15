@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-199 passed, 0 failed, 0 skipped
+200 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -87,6 +87,7 @@ Covered by the differential suite:
 | `function_result_overloads` | overload resolution for indexing and slicing nullary function results by dimension, index type and component type |
 | `record_component_discriminants` | nested constrained record component discriminant checks, including discriminant-dependent component subtypes |
 | `fixed_small_delta` | fixed-point subtype `'Small` inheritance from the base type, membership ranges and assignment precision |
+| `allocator_overloads` | context-directed overloaded allocators, procedure arguments, and lvalue field selection on overloaded function results |
 | `return_exception` | return subtype conversion errors caught by local exception handlers |
 | `select_goto_flow` | select accept/delay alternative trailing statements, `goto` out of select, entry `'Count`, and nested block task activation/completion |
 | `variant_others_null` | discriminated record variant `when others => null` alternatives |

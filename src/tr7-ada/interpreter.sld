@@ -61,6 +61,7 @@
 
 (define *expected-apply-type* #f)
 (define *expected-indexed-element-type* #f)
+(define *assignment-rhs-expr* #f)
 (define *deferred-constrained-types* '())
 
 (define (set-trace! value) (set! *trace?* value))
@@ -7874,6 +7875,62 @@
              (lambda () (string-ref base offset))
              (lambda (v) (string-set! base offset v))))))))
 
+(define (lvalue-record-return-type type)
+  (cond
+    ((record-type? type) type)
+    ((access-type? type)
+     (let ((designated (access-type-designated type)))
+       (and (record-type? designated) designated)))
+    (else #f)))
+
+(define (lvalue-field-type-for-proc proc field-name)
+  (let* ((ret (and (procedure-value? proc) (procedure-return proc)))
+         (rtype (and ret (lvalue-record-return-type ret)))
+         (field (and rtype (assq field-name (record-fields rtype)))))
+    (and field (pair? (cdr field)) (cadr field))))
+
+(define (rhs-compatible-with-field-type? field-type rhs env)
+  (cond
+    ((not rhs) #t)
+    ((and (pair? rhs) (eq? (car rhs) 'new))
+     (and (access-type? field-type)
+          (let ((designated (access-type-designated field-type))
+                (allocated (guard (e (#t #f))
+                             (resolve-type-spec (cadr rhs) env))))
+            (and designated allocated
+                 (or (eq? (type-name designated) (type-name allocated))
+                     (and (scalar-type? designated) (scalar-type? allocated)
+                          (eq? (scalar-base designated)
+                               (scalar-base allocated)))
+                     (and (record-type? designated) (record-type? allocated)
+                          (record-same-components? designated allocated)))))))
+    (else
+     (let ((rhs-type (guard (e (#t #f))
+                       (infer-expression-type rhs env))))
+       (if (not rhs-type)
+           #t
+           (overload-result-type-compatible? field-type rhs-type))))))
+
+(define (select-lvalue-field-overload base-expr field-name rhs env)
+  (let* ((full (and (pair? base-expr)
+                    (or (eq? (car base-expr) 'name)
+                        (eq? (car base-expr) 'select))
+                    (dotted-name base-expr)))
+         (proc (and full (lookup-proc full env))))
+    (and (overload-set? proc)
+         (let loop ((ps (overload-set-procs proc)) (acc '()))
+           (cond
+             ((null? ps)
+              (cond ((null? acc) #f)
+                    ((null? (cdr acc)) (car acc))
+                    (else #f)))
+             (else
+              (let ((ftype (lvalue-field-type-for-proc (car ps) field-name)))
+                (if (and ftype
+                         (rhs-compatible-with-field-type? ftype rhs env))
+                    (loop (cdr ps) (cons (car ps) acc))
+                    (loop (cdr ps) acc)))))))))
+
 (define (eval-lvalue expr env)
   (cond
     ((and (pair? expr) (eq? (car expr) 'pref-location))
@@ -7891,7 +7948,16 @@
                            (symbol->string (cadr expr)))))))
     ((and (pair? expr) (eq? (car expr) 'select))
      (or (location-of-object expr env)
-         (let ((base (eval-expr (cadr expr) env)))
+         (let* ((base-expr (cadr expr))
+                (selected (and (pair? base-expr)
+                               (eq? (car base-expr) 'apply)
+                               (select-lvalue-field-overload
+                                (cadr base-expr) (caddr expr)
+                                *assignment-rhs-expr* env)))
+                (base (if selected
+                          (eval-procedure-call
+                           selected (caddr base-expr) env)
+                          (eval-expr base-expr env))))
            (cond
              ((access-value? base)
               (if (eq? (caddr expr) 'all)
@@ -10001,7 +10067,15 @@
   (set! *current-stmt* stmt)
   (case (car stmt)
     ((assign)
-     (let* ((target (eval-lvalue (cadr stmt) env))
+     (let* ((saved-rhs-hint *assignment-rhs-expr*)
+            (target (begin
+                      (set! *assignment-rhs-expr* (caddr stmt))
+                      (guard (e (#t
+                                 (set! *assignment-rhs-expr* saved-rhs-hint)
+                                 (raise e)))
+                        (let ((loc (eval-lvalue (cadr stmt) env)))
+                          (set! *assignment-rhs-expr* saved-rhs-hint)
+                          loc))))
             (nominal-type (location-type target))
             (old-value (location-get target))
             (type (effective-assignment-type nominal-type old-value))
@@ -10437,6 +10511,7 @@
   (set! *task-waits* '())
   (set! *task-pending-calls* '())
   (set! *expected-indexed-element-type* #f)
+  (set! *assignment-rhs-expr* #f)
   (set! *controlled-objects* '())
   (set! *suspended-tasks* '())
   (set! *protected-bodies* '())
