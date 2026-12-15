@@ -2454,6 +2454,26 @@
            (and (protected-value? value)
                 (list value (caddr base-expr)))))))
 
+(define (check-task-entry-family-bounds type entry-name index env)
+  (when index
+    (let ((entry
+           (let loop ((entries (task-type-entries type)))
+             (cond
+               ((null? entries) #f)
+               ((and (pair? (car entries))
+                     (eq? (cadr (car entries)) entry-name))
+                (car entries))
+               (else (loop (cdr entries)))))))
+      (when (and entry (>= (length entry) 3))
+        (let ((family (caddr entry)))
+          (when (and (pair? family) (eq? (car family) 'range))
+            (let ((low (eval-expr (cadr family) env))
+                  (high (eval-expr (caddr family) env)))
+              (when (or (compare-values index low <)
+                        (compare-values index high >))
+                (raise-constraint!
+                 "entry family index is out of range")))))))))
+
 (define (call-task-entry task entry-name index args caller-env)
   (let* ((type (task-value-type task))
          (body-entry (assq (type-name type) *task-bodies*))
@@ -2462,8 +2482,11 @@
          (body (and body-info (vector-ref body-info 1))))
     (if (not body)
         (ada-internal-error "task body is not defined"))
+    (check-task-entry-family-bounds type entry-name index caller-env)
     (if (task-value-done? task)
-        (ada-internal-error "entry call on terminated task"))
+        (raise (list 'ada-exception
+                     (predefined-exception 'tasking_error)
+                     "entry call on terminated task")))
     (set! *suspended-tasks* (remove-eq task *suspended-tasks*))
     (call/cc
      (lambda (caller)
