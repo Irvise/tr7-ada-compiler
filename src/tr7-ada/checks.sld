@@ -815,6 +815,32 @@
           (string-append "undeclared name '"
                          (symbol->string name) "'")))))
     ((and (symbol? (car tree))
+          (eq? (car tree) 'select)
+          (= (length tree) 3)
+          (pair? (cadr tree))
+          (eq? (car (cadr tree)) 'name)
+          (= (length (cadr tree)) 2)
+          (symbol? (cadr (cadr tree))))
+     (let* ((base-name (cadr (cadr tree)))
+            (member (caddr tree))
+            (exports (scope-lookup-package scope base-name)))
+       (walk-scope-mode (cadr tree) scope generic-actual?)
+       (when (and exports (symbol? member))
+         (let ((full (string->symbol
+                      (string-append (symbol->string base-name) "."
+                                     (symbol->string member)))))
+           (when (and (not (memq member (car exports)))
+                      (not (memq member (cdr exports)))
+                      (not (memq member
+                                 '(= /= < <= > >= + - * / ** & and or
+                                   xor not abs mod rem)))
+                      (not (assq full *package-exports*)))
+             (check-error
+              (string-append "undeclared member '"
+                             (symbol->string member)
+                             "' in package '"
+                             (symbol->string base-name) "'")))))))
+    ((and (symbol? (car tree))
           (memq (car tree) '(type-ref class-wide-ref)))
      (let ((name (if (>= (length tree) 2) (cadr tree) #f)))
        (when (and (symbol? name) (not (dotted-symbol? name)))
