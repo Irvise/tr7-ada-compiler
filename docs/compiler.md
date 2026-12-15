@@ -272,10 +272,16 @@ documented below and in `docs/known-issues.md`.
   constraints are supported in subtype marks and allocators, record aggregate
   fields skip eager default evaluation when supplied explicitly, and
   constrained array subtype/allocator checks validate bounds against the
-  array index subtype. Array assignments slide source bounds to the target
-  bounds when dimension lengths match and reject source bounds outside the
-  target index subtype; aggregates without `others` and with named/choice
-  bounds determine their own bounds before assignment conversion; assigning a
+  array index subtype. Package specs/bodies are elaborated in topological
+  context-dependency order, with basic `pragma Elaborate`/`Elaborate_All`
+  clauses running the named package body before dependent specs. Array
+  assignments slide source bounds to the target bounds when dimension lengths
+  match and reject source bounds outside the target index subtype; aggregates
+  without `others` and with named/choice bounds determine and validate their
+  own bounds before assignment conversion, including against constrained
+  target subtypes, while qualified aggregates require exact target bounds and
+  record-component default aggregates enforce component subtype constraints;
+  assigning a
   different discriminant value through an access record raises
   `Constraint_Error` without modifying the target while unconstrained
   variables and out parameters can change discriminants. Allocator qualified

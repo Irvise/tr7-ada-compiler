@@ -41,6 +41,7 @@
 
 (define *aggregate-base-dims* '())
 (define *fortran-array-types* '())
+(define *array-subtype-descriptors* '())
 (define *aggregate-choice-cache* #f)
 (define *object-address-counter* 0)
 (define *object-addresses* (make-hash-table eq? hash-by-identity))
@@ -1399,19 +1400,19 @@
                                  "array index constraint outside index subtype")))
                             (list (car base-dim) (car bounds) (cadr bounds) #t)))
                         constraints (array-type-dims designated))))
-              (if (access-type? base)
-                  (make-access-type
-                   (type-name base)
-                   (make-array-type-dims
-                    (type-name designated) (array-index-name designated)
-                    (cadr (car new-dims)) (caddr (car new-dims))
-                    (array-element-type designated)
-                    (array-base-name designated) new-dims))
-                  (make-array-type-dims
-                   (type-name designated) (array-index-name designated)
-                   (cadr (car new-dims)) (caddr (car new-dims))
-                   (array-element-type designated)
-                   (array-base-name designated) new-dims)))))))))
+              (let* ((array-desc
+                      (make-array-type-dims
+                       (type-name designated) (array-index-name designated)
+                       (cadr (car new-dims)) (caddr (car new-dims))
+                       (array-element-type designated)
+                       (array-base-name designated) new-dims))
+                     (result
+                      (if (access-type? base)
+                          (make-access-type (type-name base) array-desc)
+                          array-desc)))
+                (set! *array-subtype-descriptors*
+                      (cons array-desc *array-subtype-descriptors*))
+                result))))))))
     ((array-spec)
      (let* ((indices (cadr spec))
             (elem-spec (caddr spec))
@@ -1475,7 +1476,11 @@
               (env (vector-ref default 2))
               (type (vector-ref default 3)))
           (if expr
-              (eval-expr-typed expr env type)
+              (require-type
+               type
+               (coerce-array-assignment
+                type (eval-expr-typed expr env type) env)
+               "record component default")
               (default-value type)))
         default)))
 
@@ -1633,6 +1638,17 @@
                          (or (scalar-type? elem-type)
                              (enum-type? elem-type)))
                     (require-type elem-type value "array component")
+                    value))
+         (value (if (and (not (box-expression? value))
+                         (pair? elem-type)
+                         (or (array-type? elem-type)
+                             (record-type? elem-type)))
+                    (require-type
+                     elem-type
+                     (coerce-record-assignment
+                      elem-type
+                      (coerce-array-assignment elem-type value env))
+                     "array component")
                     value)))
     (if (and (string-type? elem-type) (string? value))
         (let ((copy (copy-value value)))
@@ -2204,7 +2220,7 @@
   (case (car assoc)
     ((named)
      (let* ((index-expr (cadr assoc))
-            (index (index-choice-value index-expr env)))
+            (index (eval-array-index-choice index-expr env)))
        (cond
          ((and (pair? index) (eq? (car index) 'range))
           (list (cadr index) (caddr index)))
@@ -2380,25 +2396,52 @@
     ((string-type? type)
      (eval-string-aggregate assocs type env))
     ((array-type? type)
-     (let* ((base-dims (array-type-dims type))
-            (unconstrained-dims?
-             (any (lambda (d) (dim-unbounded? d))
-                  base-dims))
-            (dims (if unconstrained-dims?
-                      (infer-array-dimensions base-dims assocs env)
-                      base-dims)))
-       (if (any (lambda (d) (dim-unbounded? d)) dims)
-           (ada-internal-error
-            (string-append "unconstrained array aggregate needs a constraint: "
-                           (symbol->string (type-name type)) " "
-                           (display-to-string (array-type-dims type)))))
-       (when unconstrained-dims?
-         (validate-array-dim-bounds! dims env))
-       (let ((saved *component-default-override*))
-         (set! *component-default-override*
-               (type-default-component-value (type-name type)))
-         (call-with-aggregate-choice-cache
-          (lambda ()
+     (call-with-aggregate-choice-cache
+      (lambda ()
+        (let* ((base-dims (array-type-dims type))
+               (unconstrained-dims?
+                (any (lambda (d) (dim-unbounded? d))
+                     base-dims))
+               (named-bounds?
+                (and (not unconstrained-dims?)
+                     (not (any (lambda (a) (eq? (car a) 'others)) assocs))
+                     (any (lambda (a) (memq (car a) '(named choices))) assocs)))
+               (probe-dims
+                (if named-bounds?
+                    (map (lambda (d) (list (car d) #f #f)) base-dims)
+                    base-dims))
+               (dims (if (or unconstrained-dims? named-bounds?)
+                         (infer-array-dimensions probe-dims assocs env base-dims)
+                         base-dims)))
+          (if (any (lambda (d) (dim-unbounded? d)) dims)
+              (ada-internal-error
+               (string-append "unconstrained array aggregate needs a constraint: "
+                              (symbol->string (type-name type)) " "
+                              (display-to-string (array-type-dims type)))))
+          (when (or unconstrained-dims? named-bounds?)
+            (validate-array-dim-bounds! dims env))
+          (when (and named-bounds?
+                     (not (memq type *array-subtype-descriptors*)))
+            (let loop ((ds dims) (bs base-dims))
+              (when (and (pair? ds) (pair? bs))
+                (let* ((d (car ds)) (bd (car bs))
+                       (low (cadr d)) (high (caddr d))
+                       (blow (cadr bd)) (bhigh (caddr bd)))
+                  (when (and blow bhigh)
+                    (if (dim-null-range? blow bhigh)
+                        (unless (dim-null-range? low high)
+                          (raise-constraint!
+                           "array aggregate bounds outside type"))
+                        (unless (and (>= (comparison-value low)
+                                         (comparison-value blow))
+                                     (<= (comparison-value high)
+                                         (comparison-value bhigh)))
+                          (raise-constraint!
+                           "array aggregate bounds outside type"))))
+                  (loop (cdr ds) (cdr bs))))))
+          (let ((saved *component-default-override*))
+            (set! *component-default-override*
+                  (type-default-component-value (type-name type)))
             (let* ((origin-entry (assq type *aggregate-base-dims*))
                    (origin-dims (if origin-entry (cdr origin-entry) base-dims))
                    (elems (eval-array-dim assocs dims
@@ -3341,6 +3384,26 @@
                (raw-value (if init
                               (copy-value (eval-expr-typed init env type))
                               (default-value type)))
+               (_allocator-bounds-check
+                (when (and (array-type? declared-type)
+                           (aggregate-expression? init)
+                           (not (any (lambda (d) (dim-unbounded? d))
+                                     (array-type-dims declared-type)))
+                           (array-value? raw-value))
+                  (let ((td (array-type-dims declared-type))
+                        (vd (array-value-dims raw-value)))
+                    (when (or (not (= (length td) (length vd)))
+                              (let loop ((ts td) (ss vd))
+                                (cond
+                                  ((null? ts) #f)
+                                  ((or (not (= (comparison-value (cadr (car ts)))
+                                               (comparison-value (cadr (car ss)))))
+                                       (not (= (comparison-value (caddr (car ts)))
+                                               (comparison-value (caddr (car ss))))))
+                                   #t)
+                                  (else (loop (cdr ts) (cdr ss))))))
+                      (raise-constraint!
+                       "allocator aggregate bounds mismatch")))))
                (value
                 (if (and expected-designated
                          (array-type? expected-designated)
@@ -3430,7 +3493,26 @@
               (ada-internal-error "qualification requires a type"))
           (cond
             ((and (pair? inner) (eq? (car inner) 'aggregate))
-             (eval-aggregate (cadr inner) type env))
+             (let ((value (eval-aggregate (cadr inner) type env)))
+               (if (and (array-type? type)
+                        (not (any (lambda (d) (dim-unbounded? d))
+                                  (array-type-dims type))))
+                   (let ((td (array-type-dims type))
+                         (vd (array-value-dims value)))
+                     (if (or (not (= (length td) (length vd)))
+                             (let loop ((ts td) (ss vd))
+                               (cond
+                                 ((null? ts) #f)
+                                 ((or (not (= (comparison-value (cadr (car ts)))
+                                              (comparison-value (cadr (car ss)))))
+                                      (not (= (comparison-value (caddr (car ts)))
+                                              (comparison-value (caddr (car ss))))))
+                                  #t)
+                                 (else (loop (cdr ts) (cdr ss))))))
+                         (raise-constraint!
+                          "qualified aggregate bounds mismatch")
+                         value))
+                   value)))
             ((and (pair? inner) (eq? (car inner) 'null-record-aggregate))
              (make-record-value type '()))
             ((and (pair? inner) (eq? (car inner) 'extension-aggregate))
@@ -8939,8 +9021,13 @@
                               type
                               (require-type
                                type
-                               (eval-expr-typed default
-                                                (procedure-env proc) type)
+                               (coerce-record-assignment
+                                type
+                                (coerce-array-assignment
+                                 type
+                                 (eval-expr-typed default
+                                                  (procedure-env proc) type)
+                                 (procedure-env proc)))
                                (symbol->string name))))
                   (list frame))
                  (ada-internal-error
@@ -9826,16 +9913,18 @@
                             (scalar-base-low base) (scalar-base-high base))
                            env)))
          ((array-type? base)
-          (define-type! name
-                       (make-array-type-dims
-                        (array-base-name base)
-                        (array-index-name base)
-                        (or low (array-low base))
-                        (or high (array-high base))
-                        (array-element-type base)
-                        (array-base-name base)
-                        (array-type-dims base))
-                       env))
+          (let ((desc
+                 (make-array-type-dims
+                  (array-base-name base)
+                  (array-index-name base)
+                  (or low (array-low base))
+                  (or high (array-high base))
+                  (array-element-type base)
+                  (array-base-name base)
+                  (array-type-dims base))))
+            (set! *array-subtype-descriptors*
+                  (cons desc *array-subtype-descriptors*))
+            (define-type! name desc env)))
          ((string-type? base)
           (define-type! name
                        (make-string-type name
@@ -11116,6 +11205,77 @@
                                       (dep-run (cdr ds) cv (cons s r)))))
                               (dep-run (cdr ds) visited result))))))))))))
 
+(define (package-unit-contexts unit)
+  (if (eq? (car unit) 'package-body)
+      (if (>= (length unit) 5) (list-ref unit 4) '())
+      (if (>= (length unit) 4) (cadddr unit) '())))
+
+(define (order-package-units specs bodies)
+  (let ((spec-table (map (lambda (u) (cons (cadr u) u)) specs))
+        (body-table (map (lambda (u) (cons (cadr u) u)) bodies))
+        (done-specs '())
+        (done-bodies '())
+        (visiting-specs '())
+        (visiting-bodies '())
+        (result '()))
+    (define (remove-name name xs)
+      (let loop ((rest xs) (acc '()))
+        (cond ((null? rest) acc)
+              ((eq? (car rest) name) (loop (cdr rest) acc))
+              (else (loop (cdr rest) (cons (car rest) acc))))))
+    (define (emit-spec spec)
+      (let ((name (cadr spec)))
+        (unless (or (memq name done-specs)
+                    (memq name visiting-specs))
+          (set! visiting-specs (cons name visiting-specs))
+          (for-each
+           (lambda (clause)
+             (case (car clause)
+               ((with-clause)
+                (let ((dep (assq (cadr clause) spec-table)))
+                  (when dep (emit-spec (cdr dep)))))
+               ((elaborate-clause)
+                (let* ((dep-name (caddr clause))
+                       (dep-spec (assq dep-name spec-table))
+                       (dep-body (assq dep-name body-table)))
+                  (when dep-spec (emit-spec (cdr dep-spec)))
+                  (when dep-body (emit-body (cdr dep-body)))))
+               (else #t)))
+           (package-unit-contexts spec))
+          (set! visiting-specs (remove-name name visiting-specs))
+          (set! done-specs (cons name done-specs))
+          (set! result (cons (list 'spec spec) result)))))
+    (define (emit-body body)
+      (let ((name (cadr body)))
+        (unless (or (memq name done-bodies)
+                    (memq name visiting-bodies))
+          (set! visiting-bodies (cons name visiting-bodies))
+          (let ((own-spec (assq name spec-table)))
+            (when own-spec (emit-spec (cdr own-spec))))
+          (for-each
+           (lambda (clause)
+             (case (car clause)
+               ((with-clause)
+                (let* ((dep-name (cadr clause))
+                       (dep-spec (assq dep-name spec-table))
+                       (dep-body (assq dep-name body-table)))
+                  (when dep-spec (emit-spec (cdr dep-spec)))
+                  (when dep-body (emit-body (cdr dep-body)))))
+               ((elaborate-clause)
+                (let* ((dep-name (caddr clause))
+                       (dep-spec (assq dep-name spec-table))
+                       (dep-body (assq dep-name body-table)))
+                  (when dep-spec (emit-spec (cdr dep-spec)))
+                  (when dep-body (emit-body (cdr dep-body)))))
+               (else #t)))
+           (package-unit-contexts body))
+          (set! visiting-bodies (remove-name name visiting-bodies))
+          (set! done-bodies (cons name done-bodies))
+          (set! result (cons (list 'body body) result)))))
+    (for-each emit-spec specs)
+    (for-each emit-body bodies)
+    (reverse result)))
+
 (define (interpret-units units)
   (static-check-units units)
   (set! *package-frames* '())
@@ -11127,6 +11287,7 @@
   (set! *tag-registry* '())
   (set! *aggregate-base-dims* '())
   (set! *fortran-array-types* '())
+  (set! *array-subtype-descriptors* '())
   (set! *aggregate-choice-cache* #f)
   (set! *string-lower-bounds* (make-hash-table eq? hash-by-identity))
   (set! *string-upper-bounds* (make-hash-table eq? hash-by-identity))
@@ -11198,9 +11359,12 @@
      units)
     (when (not main)
       (ada-internal-error "no main procedure or function"))
-    (for-each (lambda (u) (run-package-spec! u env))
-              (order-package-specs (reverse specs)))
-    (for-each (lambda (u) (run-package-body! u env)) (reverse bodies))
+    (for-each
+     (lambda (entry)
+       (if (eq? (car entry) 'spec)
+           (run-package-spec! (cadr entry) env)
+           (run-package-body! (cadr entry) env)))
+     (order-package-units (reverse specs) (reverse bodies)))
     (for-each (lambda (u) (exec-declaration (caddr u) env))
               (reverse subprograms))
     (activate-all-package-tasks!)

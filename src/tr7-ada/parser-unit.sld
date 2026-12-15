@@ -1244,7 +1244,22 @@
                           (reverse
                            (map (lambda (n) (list 'use-clause n)) all))
                           acc))))))))
-      ((peek-keyword? 'pragma) (skip-pragma!) (loop acc))
+      ((peek-keyword? 'pragma)
+       (advance-token!)
+       (let ((pname (expect-ident!)))
+         (if (memq pname '(elaborate elaborate_all))
+             (begin
+               (expect-value! "(")
+               (let ((target (parse-selected-name)))
+                 (expect-value! ")")
+                 (expect-value! ";")
+                 (loop (cons (list 'elaborate-clause pname target) acc))))
+             (begin
+               (let skip ()
+                 (if (peek-value? ";")
+                     (advance-token!)
+                     (begin (advance-token!) (skip))))
+               (loop acc)))))
       (else (reverse acc)))))
 
 (define (parse-package-unit)

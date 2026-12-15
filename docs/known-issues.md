@@ -61,10 +61,10 @@ authoritative feature matrix is `docs/compiler.md`.
   formal subprogram defaults bounded by `is <>`; full formal-package
   instantiation contracts, full formal subprogram default resolution and
   complete generic contract checking are not implemented.
-- Elaboration order is approximated by elaborating all package specs before
-  package bodies; `pragma Elaborate`/`Elaborate_All` ordering effects are not
-  fully modeled, so some spec-level initializations that call another
-  package's body subprogram remain unsupported.
+- Elaboration order follows package spec/body context dependencies and honors
+  basic `pragma Elaborate`/`Elaborate_All` context clauses in topological
+  dependency order; more complex circular elaboration dependencies and
+  full elaboration-order determinism rules are not fully modeled.
 - Basic access types, allocators, discriminated records, tagged records,
   type extensions, class-wide parameter matching and basic package-level
   controlled initialization/adjust/finalization, allocation and per-scope
@@ -114,7 +114,7 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## ACATS
 
-Nine hundred eighty-nine tests pass today (see `tests/acats/passing.txt`). Many tests still
+Nine hundred ninety tests pass today (see `tests/acats/passing.txt`). Many tests still
 fail at unsupported declarations such as advanced generic contracts,
 asynchronous tasking and remaining library packages. The harness is
 honest about this: `make acats` runs only the currently passing list.
