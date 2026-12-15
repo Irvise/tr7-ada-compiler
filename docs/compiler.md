@@ -336,7 +336,9 @@ documented below and in `docs/known-issues.md`.
   duplicate null subtype choices, and enum-literal membership ranges infer
   the tested type. Return expressions are converted to the function result
   subtype inside the function's exception-handling scope so local handlers
-  catch result Constraint_Error. Record aggregates support mixed
+  catch result Constraint_Error. Overload resolution for indexing and slicing
+  nullary function results uses result dimension, array index type and
+  component/expected type, including nested indexing context. Record aggregates support mixed
   positional/named associations, field choices `A | C => ...` with the
   expression evaluated once per covered component, and `others` defaults. Positional extension aggregate associations fill extension components
   after inherited ancestor components. Selected allocator, access-type and

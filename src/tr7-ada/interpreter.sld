@@ -60,6 +60,7 @@
 
 
 (define *expected-apply-type* #f)
+(define *expected-indexed-element-type* #f)
 (define *deferred-constrained-types* '())
 
 (define (set-trace! value) (set! *trace?* value))
@@ -4739,6 +4740,187 @@
             ((2) (eval-binary op (car exprs) (cadr exprs) env expected))
             (else (ada-internal-error "unsupported operator arity")))))))
 
+(define (result-index-range-expr? expr)
+  (and (pair? expr)
+       (memq (car expr) '(range typed-range))))
+
+(define (index-value-compatible-with-type? value type)
+  (cond
+    ((not (pair? type)) #t)
+    ((enum-type? type)
+     (and (enum-value? value)
+          (eq? (enum-base-name (enum-value-type value))
+               (enum-base-name type))))
+    ((scalar-type? type)
+     (case (scalar-base type)
+       ((integer) (exact-integer-value? value))
+       ((float) (flonum-value? value))
+       ((character) (char? value))
+       ((boolean) (boolean-value? value))
+       (else #t)))
+    (else #t)))
+
+(define (index-expr-type-compatible? expr index-type env)
+  (let ((value (maybe-eval-for-overload expr env)))
+    (if (and (pair? value) (eq? (car value) 'unknown))
+        (let ((inferred (guard (e (#t #f))
+                          (infer-expression-type expr env))))
+          (or (not inferred)
+              (not (pair? index-type))
+              (eq? (type-name inferred) (type-name index-type))
+              (and (scalar-type? inferred) (scalar-type? index-type)
+                   (eq? (scalar-base inferred) (scalar-base index-type)))
+              (and (enum-type? inferred) (enum-type? index-type)
+                   (eq? (enum-base-name inferred)
+                        (enum-base-name index-type)))))
+        (index-value-compatible-with-type? value index-type))))
+
+(define (index-type-match-score expr index-type env)
+  (if (not index-expr-type-compatible? expr index-type env)
+      #f
+      (let ((value (maybe-eval-for-overload expr env)))
+        (cond
+          ((and (pair? value) (eq? (car value) 'unknown)) 50)
+          ((and (scalar-type? index-type)
+                (exact-integer-value? value)
+                (eq? (scalar-base index-type) 'integer)) 100)
+          ((and (enum-type? index-type) (enum-value? value)) 100)
+          ((and (scalar-type? index-type) (char? value)
+                (eq? (scalar-base index-type) 'character)) 100)
+          (else 50)))))
+
+(define (overload-result-type-compatible? expected actual)
+  (or (not (pair? expected))
+      (not (pair? actual))
+      (eq? (type-name expected) (type-name actual))
+      (and (scalar-type? expected) (scalar-type? actual)
+           (eq? (scalar-base expected) (scalar-base actual)))
+      (and (enum-type? expected) (enum-type? actual)
+           (eq? (enum-base-name expected) (enum-base-name actual)))
+      (and (array-type? expected) (array-type? actual)
+           (= (array-type-rank expected) (array-type-rank actual))
+           (overload-result-type-compatible?
+            (array-element-type expected)
+            (array-element-type actual)))))
+
+(define (result-index-score proc args expected env)
+  (if (not (procedure-value? proc))
+      #f
+      (let ((ret (procedure-return proc))
+            (params (procedure-params proc))
+            (effective-expected (or expected *expected-indexed-element-type*)))
+        (and (null? params)
+         (pair? ret)
+         (array-type? ret)
+         (pair? args)
+         (let* ((dims (array-type-dims ret))
+                (rank (length dims))
+                (range-args
+                 (let loop ((as args) (acc '()))
+                   (cond ((null? as) (reverse acc))
+                         ((and (eq? (car (car as)) 'pos)
+                               (result-index-range-expr?
+                                (cadr (car as))))
+                          (loop (cdr as) (cons (cadr (car as)) acc)))
+                         (else (loop (cdr as) acc))))))
+           (cond
+             ((not (all-pos? args)) #f)
+             ((and (pair? range-args)
+                   (not (and (= (length args) 1)
+                             (= rank 1))))
+              #f)
+             ((and (null? range-args) (not (= (length args) rank)))
+              #f)
+             ((and (pair? range-args)
+                   (not (result-plan-range-compatible?
+                         (car range-args)
+                         (car dims) env)))
+              #f)
+             (else
+              (let* ((component-type
+                      (if (pair? range-args)
+                          (if (and (pair? effective-expected)
+                                   (not (array-type? effective-expected)))
+                              (array-element-type ret)
+                              ret)
+                          (array-element-type ret)))
+                     (expected-ok?
+                      (overload-result-type-compatible?
+                       effective-expected component-type)))
+                (and expected-ok?
+                     (if (pair? range-args)
+                         (+ 200 (result-range-score
+                                 (car range-args) (car dims) env))
+                         (let loop ((as args) (ds dims) (score 0))
+                           (if (or (null? as) (null? ds))
+                               (if (and (null? as) (null? ds))
+                                   (+ 100 score)
+                                   #f)
+                               (let* ((expr (cadr (car as)))
+                                      (dim (car ds))
+                                      (index-name (car dim))
+                                      (index-type
+                                       (and (symbol? index-name)
+                                            (lookup-type index-name env)))
+                                      (s (if index-type
+                                             (index-type-match-score
+                                              expr index-type env)
+                                             50)))
+                                 (if s
+                                     (loop (cdr as) (cdr ds) (+ score s))
+                                     #f))))))))))))))
+
+(define (matching-procedure-overloads procs args)
+  (let loop ((ps procs) (acc '()))
+    (cond ((null? ps) (reverse acc))
+          ((and (procedure-value? (car ps))
+                (procedure-call-arity-matches? (car ps) args))
+           (loop (cdr ps) (cons (car ps) acc)))
+          (else (loop (cdr ps) acc)))))
+
+(define (all-pos? args)
+  (let loop ((as args))
+    (cond ((null? as) #t)
+          ((eq? (car (car as)) 'pos) (loop (cdr as)))
+          (else #f))))
+
+(define (result-plan-range-compatible? expr dim env)
+  (let* ((index-name (car dim))
+         (index-type (and (symbol? index-name)
+                          (lookup-type index-name env)))
+         (bounds (if (and (pair? expr) (memq (car expr) '(range typed-range)))
+                     (if (eq? (car expr) 'typed-range)
+                         (list (caddr expr) (cadddr expr))
+                         (list (cadr expr) (caddr expr)))
+                     '())))
+    (or (not index-type)
+        (and (pair? bounds)
+             (index-expr-type-compatible? (car bounds) index-type env)
+             (index-expr-type-compatible? (cadr bounds) index-type env)))))
+
+(define (result-range-score expr dim env)
+  (let ((index-name (car dim))
+        (bounds (if (eq? (car expr) 'typed-range)
+                    (list (caddr expr) (cadddr expr))
+                    (list (cadr expr) (caddr expr)))))
+    (let ((index-type (and (symbol? index-name)
+                           (lookup-type index-name env))))
+      (if index-type
+          (let ((a (index-type-match-score (car bounds) index-type env))
+                (b (index-type-match-score (cadr bounds) index-type env)))
+            (if (and a b) (+ a b) 0))
+          0))))
+
+(define (select-result-index-overload procs args expected env)
+  (let loop ((ps procs) (best #f) (best-score -1))
+    (cond
+      ((null? ps) best)
+      (else
+       (let ((score (result-index-score (car ps) args expected env)))
+         (if (and score (>= score best-score))
+             (loop (cdr ps) (car ps) score)
+             (loop (cdr ps) best best-score)))))))
+
 (define (eval-apply expr env)
   (let* ((base-expr (cadr expr))
          (args (caddr expr))
@@ -4781,14 +4963,26 @@
          (eval-operator-apply (cadr base-expr) args env
                               *expected-apply-type*))
         ((and full-proc (pair? args))
-         (let ((selected
-                (select-overload-for-expected
-                 full-proc *expected-apply-type*)))
-           (if (and (procedure-value? selected)
-                    (null? (procedure-params selected)))
-               (call-object
-                (eval-procedure-call selected '() env))
-               (eval-procedure-call selected args env))))
+         (let* ((selected
+                 (select-overload-for-expected
+                  full-proc *expected-apply-type*))
+                (indexed-result
+                 (and (overload-set? full-proc)
+                      (null? (matching-procedure-overloads
+                              (overload-set-procs full-proc) args))
+                      (select-result-index-overload
+                       (overload-set-procs full-proc)
+                       args *expected-apply-type* env))))
+           (cond
+             ((and (procedure-value? selected)
+                   (null? (procedure-params selected)))
+              (call-object
+               (eval-procedure-call selected '() env)))
+             (indexed-result
+              (call-object
+               (eval-procedure-call indexed-result '() env)))
+             (else
+              (eval-procedure-call selected args env)))))
         (location (call-object (location-get location)))
         (full-proc
          (eval-procedure-call
@@ -4861,7 +5055,22 @@
                  (eval-procedure-call base args env))
                 (else (ada-internal-error "value is not callable"))))))))
            (else
-            (call-object (eval-expr base-expr env))))))))))))
+            (let ((value
+                   (if (and (pair? base-expr)
+                            (eq? (car base-expr) 'apply)
+                            *expected-apply-type*)
+                       (let ((saved *expected-indexed-element-type*))
+                         (set! *expected-indexed-element-type*
+                               *expected-apply-type*)
+                         (guard (e (#t
+                                    (set! *expected-indexed-element-type*
+                                          saved)
+                                    (raise e)))
+                           (let ((v (eval-expr base-expr env)))
+                             (set! *expected-indexed-element-type* saved)
+                             v)))
+                       (eval-expr base-expr env))))
+              (call-object value))))))))))))
 
 (define (eval-positional-values args env)
   (map (lambda (assoc)
@@ -10225,6 +10434,7 @@
   (set! *activated-tasks* '())
   (set! *task-waits* '())
   (set! *task-pending-calls* '())
+  (set! *expected-indexed-element-type* #f)
   (set! *controlled-objects* '())
   (set! *suspended-tasks* '())
   (set! *protected-bodies* '())
