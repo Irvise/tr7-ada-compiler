@@ -254,7 +254,8 @@ documented below and in `docs/known-issues.md`.
   access parameters (with tagged controlling access parameters automatically
   null-excluding), and `System.Max_Digits` and `System.Max_Mantissa` are
   provided. Positional extension aggregate associations fill extension
-  components after inherited ancestor components.
+  components after inherited ancestor components. Selected allocator,
+  access-type and numeric package conformance tests are verified against GNAT.
 - Derived primitive subprograms are inherited for scalar, enumeration,
   array and record types, including nested-package and derived-array
   expanded names. Selecting an absent variant record component raises a
