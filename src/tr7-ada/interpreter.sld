@@ -2261,7 +2261,13 @@
 
 (define (eval-expr-typed expr env expected)
   (cond
-    ((exact-integer-value? expr) expr)
+    ((exact-integer-value? expr)
+     (if (and expected (scalar-type? expected))
+         (case (scalar-base expected)
+           ((float) (require-type expected (inexact expr) "literal"))
+           ((integer) (require-type expected expr "literal"))
+           (else expr))
+         expr))
     ((flonum-value? expr) expr)
     ((string? expr)
      (if (and expected (character-array-type? expected))
@@ -2282,7 +2288,21 @@
           (if (and expected (enum-type? expected))
               (enum-char-value expected value)
               value)))
-       ((int real string bool)
+       ((int)
+        (let ((n (cadr expr)))
+          (if (and expected (scalar-type? expected))
+              (case (scalar-base expected)
+                ((float) (require-type expected (inexact n) "literal"))
+                ((integer) (require-type expected n "literal"))
+                (else n))
+              n)))
+       ((real)
+        (let ((x (cadr expr)))
+          (if (and expected (scalar-type? expected)
+                   (eq? (scalar-base expected) 'float))
+              (require-type expected (inexact x) "literal")
+              x)))
+       ((string bool)
         (cadr expr))
        ((null-literal) (null-access))
        ((new)
@@ -2413,14 +2433,40 @@
        ((operator-call)
         (eval-operator-call (cadr expr) (caddr expr) env expected))
        ((unary)
-        (eval-unary (cadr expr) (eval-expr (caddr expr) env)))
+        (let ((op (cadr expr))
+              (operand-expr (caddr expr)))
+          (if (eq? op 'not)
+              (let* ((target (or expected (lookup-type 'boolean env)))
+                     (operand (eval-expr-typed operand-expr env target))
+                     (proc (lookup-proc 'not env))
+                     (user-procs
+                      (let ((ps (cond ((overload-set? proc)
+                                       (overload-set-procs proc))
+                                      ((procedure-value? proc) (list proc))
+                                      (else '()))))
+                        (let loop ((rest ps) (acc '()))
+                          (cond ((null? rest) (reverse acc))
+                                ((and (procedure-value? (car rest))
+                                      (not (builtin? (car rest))))
+                                 (loop (cdr rest) (cons (car rest) acc)))
+                                (else (loop (cdr rest) acc))))))
+                     (chosen
+                      (and (pair? user-procs)
+                           (select-operator
+                            (make-overload-set user-procs)
+                            (list operand) target))))
+                (if chosen
+                    (eval-procedure-call
+                     chosen (list (list 'pos operand-expr)) env)
+                    (eval-unary 'not operand)))
+              (eval-unary op (eval-expr operand-expr env)))))
        ((binary)
         (let ((op (cadr expr)))
           (if (and expected (fixed-scalar-type? expected)
                    (memq op '(+ - * /)))
               (eval-fixed-binary op (caddr expr) (cadddr expr)
                                  env expected)
-              (eval-binary op (caddr expr) (cadddr expr) env))))
+              (eval-binary op (caddr expr) (cadddr expr) env expected))))
        ((membership)
         (let* ((choices (cadddr expr))
                (negated (caddr expr))
@@ -4876,6 +4922,8 @@
 
 (define (infer-expression-type expr env)
   (cond
+    ((and (pair? expr) (eq? (car expr) 'int))
+     (lookup-type 'integer env))
     ((and (pair? expr) (eq? (car expr) 'name))
      (let ((loc (lookup-object (cadr expr) env)))
        (and loc (location-type loc))))
@@ -4896,6 +4944,13 @@
                                   (else (loop (cdr ps))))))
                          (else #f)))))
            #f)))
+    ((and (pair? expr) (eq? (car expr) 'attr))
+     (let ((attr (caddr expr)))
+       (case attr
+         ((pos) (lookup-type 'integer env))
+         ((length size) (lookup-type 'integer env))
+         ((image) (lookup-type 'string env))
+         (else #f))))
     ((and (pair? expr) (eq? (car expr) 'operator-call))
      (infer-expression-type (car (caddr expr)) env))
     ((and (pair? expr) (eq? (car expr) 'binary))
@@ -4928,50 +4983,75 @@
                (else #f))))))
     (else #f)))
 
-(define (user-binary-operator op left-expr right-expr env)
-  (if (or (not (memq op '(+ - * / ** abs mod rem & and or xor
-                         = /= < <= > >=)))
-          (not *user-operator-defined?*))
-      #f
-      (let* ((proc (lookup-proc op env))
-             (left-type (infer-expression-type left-expr env))
-             (right-type (infer-expression-type right-expr env)))
-        (and proc
-             (not (builtin? proc))
-             (let* ((candidates (operator-candidates proc 2))
-                    (matching
-                     (let loop ((ps candidates) (acc '()))
-                       (cond
-                         ((null? ps) (reverse acc))
-                         ((and (procedure-value? (car ps))
-                               (let ((p1 (caddr (car (procedure-params (car ps)))))
-                                     (p2 (caddr (cadr (procedure-params (car ps))))))
-                                 (and (or (not left-type)
-                                          (type-name-compatible?
-                                           (type-name p1) (type-name left-type)))
-                                      (or (not right-type)
-                                          (type-name-compatible?
-                                           (type-name p2) (type-name right-type))))))
-                          (loop (cdr ps) (cons (car ps) acc)))
-                         (else (loop (cdr ps) acc)))))
-                    (complete
-                     (let loop ((ps matching) (acc '()))
-                       (cond ((null? ps) (reverse acc))
-                             ((procedure-forward? (car ps)) (loop (cdr ps) acc))
-                             (else (loop (cdr ps) (cons (car ps) acc)))))))
-               (if (null? matching)
-                   #f
-                   (let ((chosen (if (null? complete)
-                                     (car matching)
-                                     (choose-complete-procedure complete))))
-                     (list 'operator-result
-                           (eval-procedure-call
-                            chosen
-                            (list (list 'pos left-expr)
-                                  (list 'pos right-expr))
-                            env)))))))))
+(define (literal-integer-expression? expr)
+  (and (pair? expr) (eq? (car expr) 'int)))
 
-(define (eval-binary-default op left-expr right-expr env)
+(define (literal-integer-matches-scalar? expr param op)
+  (and (literal-integer-expression? expr)
+       (scalar-type? param)
+       (memq (scalar-base param) '(integer float))
+       (not (and (eq? op '**) (eq? (scalar-base param) 'float)))))
+
+(define (user-binary-operator op left-expr right-expr env . expected-arg)
+  (let ((expected (and (pair? expected-arg) (car expected-arg))))
+    (if (or (not (memq op '(+ - * / ** abs mod rem & and or xor
+                           = /= < <= > >=)))
+            (not *user-operator-defined?*))
+        #f
+        (let* ((proc (lookup-proc op env))
+               (left-type (infer-expression-type left-expr env))
+               (right-type (infer-expression-type right-expr env)))
+          (and proc
+               (not (builtin? proc))
+               (let* ((candidates (operator-candidates proc 2))
+                      (matching
+                       (let loop ((ps candidates) (acc '()))
+                         (cond
+                           ((null? ps) (reverse acc))
+                           ((and (procedure-value? (car ps))
+                                 (let ((p1 (caddr (car (procedure-params (car ps)))))
+                                       (p2 (caddr (cadr (procedure-params (car ps)))))
+                                       (ret (procedure-return (car ps))))
+                                   (and (or (not expected)
+                                            (and ret
+                                                 (type-name-compatible?
+                                                  (type-name expected)
+                                                  (type-name ret))))
+                                        (or (not left-type)
+                                            (type-name-compatible?
+                                             (type-name p1) (type-name left-type))
+                                            (literal-integer-matches-scalar?
+                                             left-expr p1 op))
+                                        (or (not right-type)
+                                            (type-name-compatible?
+                                             (type-name p2) (type-name right-type))
+                                            (literal-integer-matches-scalar?
+                                             right-expr p2 op)))))
+                            (loop (cdr ps) (cons (car ps) acc)))
+                           (else (loop (cdr ps) acc))))))
+                 (if (null? matching)
+                     #f
+                     (let ((chosen
+                            (let ((complete
+                                   (let loop ((ps matching) (acc '()))
+                                     (cond ((null? ps) (reverse acc))
+                                           ((procedure-forward? (car ps))
+                                            (loop (cdr ps) acc))
+                                           (else
+                                            (loop (cdr ps)
+                                                  (cons (car ps) acc)))))))
+                              (if (null? complete)
+                                  (car matching)
+                                  (choose-complete-procedure complete)))))
+                       (list 'operator-result
+                             (eval-procedure-call
+                              chosen
+                              (list (list 'pos left-expr)
+                                    (list 'pos right-expr))
+                              env))))))))))
+
+(define (eval-binary-default op left-expr right-expr env . expected-arg)
+  (let ((expected (and (pair? expected-arg) (car expected-arg))))
   (case op
     ((and-then)
      (let ((left (eval-expr left-expr env)))
@@ -4984,7 +5064,8 @@
            (ada-internal-error "or else requires booleans"))
        (if left #t (eval-expr right-expr env))))
     (else
-     (let ((user (user-binary-operator op left-expr right-expr env)))
+     (let ((user (user-binary-operator op left-expr right-expr env
+                                       expected)))
        (if user
            (cadr user)
      (let* ((operands (binary-operands left-expr right-expr env))
@@ -5073,7 +5154,7 @@
                 ((and (boolean-array? left) (boolean-array? right))
                  (boolean-array-map left right (lambda (a b) (if (eq? a b) #f #t))))
                 (else (ada-internal-error "xor requires booleans"))))
-         (else (ada-internal-error "unknown binary operator")))))))))
+         (else (ada-internal-error "unknown binary operator"))))))))))
 
 (define (inferred-fixed-type expr env)
   (let ((type (guard (e (#t #f))
@@ -5087,8 +5168,10 @@
          (eq? (type-name left-type) (type-name right-type))
          left-type)))
 
-(define (eval-binary op left-expr right-expr env)
-  (if (memq op '(< <= > >= = /=))
+(define (eval-binary op left-expr right-expr env . expected-arg)
+  (let ((expected (and (pair? expected-arg) (car expected-arg))))
+  (if (and (memq op '(< <= > >= = /=))
+           (not (and expected (eq? (type-name expected) 'boolean))))
       (let ((fixed-type
              (matching-fixed-comparison-type left-expr right-expr env)))
         (if fixed-type
@@ -5102,8 +5185,8 @@
                 ((<=) (compare-values left right <=))
                 ((>=) (compare-values left right >=))
                 (else (ada-internal-error "unknown comparison operator"))))
-            (eval-binary-default op left-expr right-expr env)))
-      (eval-binary-default op left-expr right-expr env)))
+            (eval-binary-default op left-expr right-expr env expected)))
+      (eval-binary-default op left-expr right-expr env expected))))
 
 (define (numeric-pair a b)
   (and (number-value? a) (number-value? b)))

@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-172 passed, 0 failed, 0 skipped
+173 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -62,6 +62,7 @@ Covered by the differential suite:
 | `unconstrained_string_rows` | named string-literal rows in unconstrained multidimensional character arrays |
 | `conversion_constraints` | subtype range checks on conversions and qualified expressions, bounded array conversions and Boolean overload resolution |
 | `deferred_private_subtype` | constrained subtypes of private record types and ignored representation clauses |
+| `operator_unary_float` | unary adding operator precedence, user unary `not`, and numeric literal conversion in operator overloads |
 | `variant_others_null` | discriminated record variant `when others => null` alternatives |
 | `forward_completion` | subprogram forward declaration completed by a body in the same declarative part |
 | `goto_labels` | Ada 83 labels (`<<label>>` and identifier labels), forward/backward `goto`, loops, and block exit |

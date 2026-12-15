@@ -246,7 +246,10 @@ documented below and in `docs/known-issues.md`.
   Discriminant constraints on subtypes of private records are deferred until
   the private full view completes, derived task types retain distinct task
   type identities, and representation clauses are parsed and ignored for
-  conversion semantics.
+  conversion semantics. Unary adding operators follow Ada simple-expression
+  precedence, user-defined unary `not` operators are selected in typed
+  contexts, and universal numeric literals convert to expected scalar
+  subtypes during overload resolution.
 - Derived primitive subprograms are inherited for scalar, enumeration,
   array and record types, including nested-package and derived-array
   expanded names. Selecting an absent variant record component raises a

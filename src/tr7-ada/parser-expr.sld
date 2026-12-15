@@ -107,7 +107,13 @@
           (else l))))))
 
 (define (parse-simple-expression)
-  (let ((left (parse-term-expression)))
+  (let* ((unary-op (cond ((accept-op! "+") '+)
+                        ((accept-op! "-") '-)
+                        (else #f)))
+         (base (parse-term-expression))
+         (left (if unary-op
+                   (list 'operator-call unary-op (list base))
+                   base)))
     (let loop ((l left))
       (let ((tok (peek-token)))
         (if (or (token=? tok 'op "+") (token=? tok 'op "-")
