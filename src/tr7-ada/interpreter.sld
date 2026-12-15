@@ -10187,6 +10187,8 @@
                   (index-type (and (symbol? (car target-dim))
                                    (lookup-type (car target-dim) env))))
              (when (and index-type
+                        (not (dim-null-range?
+                              (cadr source-dim) (caddr source-dim)))
                         (not (and (bound-in-index-subtype?
                                    (cadr source-dim) index-type)
                                   (bound-in-index-subtype?
@@ -10205,13 +10207,15 @@
                 (make-array-value-dims
                  type target-dims (array-value-elems value)))
                ((let* ((td (car ts))
+                       (sd (car ss))
                        (it (and (symbol? (car td))
                                 (lookup-type (car td) env))))
                   (and it
+                       (not (dim-null-range? (cadr sd) (caddr sd)))
                        (not (and (bound-in-index-subtype?
-                                  (cadr (car ss)) it)
+                                  (cadr sd) it)
                                  (bound-in-index-subtype?
-                                  (caddr (car ss)) it)))))
+                                  (caddr sd) it)))))
                 (raise-constraint!
                  "array assignment bound outside index subtype"))
                ((not (= (dim-count (car ts)) (dim-count (car ss))))
