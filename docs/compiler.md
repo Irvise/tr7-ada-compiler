@@ -238,6 +238,15 @@ documented below and in `docs/known-issues.md`.
   factor precedence and overloaded relational/additive/multiplicative
   operators may return Boolean false without falling back to predefined
   arithmetic.
+- Type conversions and qualified expressions enforce enumeration, float,
+  record-constraint, access-constraint and array-bound checks; conversions to
+  constrained array subtypes re-bound results and reject length mismatches.
+  Qualified expressions propagate expected types during overload resolution,
+  including Boolean literals shadowed by local enumeration literals.
+  Discriminant constraints on subtypes of private records are deferred until
+  the private full view completes, derived task types retain distinct task
+  type identities, and representation clauses are parsed and ignored for
+  conversion semantics.
 - Derived primitive subprograms are inherited for scalar, enumeration,
   array and record types, including nested-package and derived-array
   expanded names. Selecting an absent variant record component raises a

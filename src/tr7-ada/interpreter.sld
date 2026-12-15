@@ -43,6 +43,9 @@
 ;; ---------------------------------------------------------------------------
 
 
+(define *expected-apply-type* #f)
+(define *deferred-constrained-types* '())
+
 (define (set-trace! value) (set! *trace?* value))
 (define (call-stack) *call-stack*)
 
@@ -1058,6 +1061,14 @@
                       (ada-internal-error
                        (string-append "undeclared array type "
                                       (symbol->string base-name))))))
+       (if (or (private-type? base)
+               (and (access-type? base)
+                    (private-type? (access-type-designated base))))
+           (let ((placeholder (make-private-type base-name)))
+             (set! *deferred-constrained-types*
+                   (cons (list placeholder spec env base)
+                         *deferred-constrained-types*))
+             placeholder)
        (cond
          ((string-type? base)
           (if (not (= (length constraints) 1))
@@ -1137,7 +1148,7 @@
                    (type-name designated) (array-index-name designated)
                    (cadr (car new-dims)) (caddr (car new-dims))
                    (array-element-type designated)
-                   (array-base-name designated) new-dims))))))))
+                   (array-base-name designated) new-dims)))))))))
     ((array-spec)
      (let* ((indices (cadr spec))
             (elem-spec (caddr spec))
@@ -1167,6 +1178,22 @@
 ;; ---------------------------------------------------------------------------
 ;;; Value defaulting and aggregate construction
 ;; ---------------------------------------------------------------------------
+
+(define (finalize-deferred-constrained-types! base)
+  (for-each
+   (lambda (entry)
+     (let ((placeholder (car entry))
+           (spec (cadr entry))
+           (env (caddr entry))
+           (captured (cadddr entry)))
+       (when (or (eq? captured base)
+                 (and (access-type? captured)
+                      (eq? (access-type-designated captured) base)))
+         (let ((resolved (resolve-type-spec spec env)))
+           (unless (private-type? resolved)
+             (set-car! placeholder (car resolved))
+             (set-cdr! placeholder (cdr resolved)))))))
+   *deferred-constrained-types*))
 
 (define (field-default-value field)
   (let ((default
@@ -1322,6 +1349,14 @@
                       (unless (box-expression? value)
                         (vector-set! elems offset value))
                       (vector-set! used offset #t)))
+                  (when (and (pair? index) (eq? (car index) 'range)
+                             (cadr dim) (caddr dim))
+                    (when (or (< (comparison-value (cadr index))
+                                 (comparison-value (cadr dim)))
+                              (> (comparison-value (caddr index))
+                                 (comparison-value (caddr dim))))
+                      (raise-constraint!
+                       "array aggregate index range outside bounds")))
                   (cond
                     ((and (symbol? index-expr)
                           (let ((choice-type (lookup-type index-expr env)))
@@ -1467,6 +1502,14 @@
                     (if (not row)
                         (raise-constraint!
                          "multi-dimensional named aggregate needs a row aggregate"))
+                    (when (and (pair? index) (eq? (car index) 'range)
+                               (cadr dim) (caddr dim))
+                      (when (or (< (comparison-value (cadr index))
+                                   (comparison-value (cadr dim)))
+                                (> (comparison-value (caddr index))
+                                   (comparison-value (caddr dim))))
+                        (raise-constraint!
+                         "array aggregate index range outside bounds")))
                     (cond
                       ((and (pair? index) (eq? (car index) 'range))
                        (let loop ((i (discrete-position (cadr index))))
@@ -2317,11 +2360,21 @@
               (location-get location))
              (literal-value literal-value)
              (location (location-get location))
+             ((and expected (lookup-proc name env))
+              (nullary-function-call
+               (select-overload-for-expected
+                (lookup-proc name env) expected)
+               env))
              (else (eval-name name env)))))
        ((select)
         (eval-select expr env))
        ((apply)
-        (eval-apply expr env))
+        (let ((saved *expected-apply-type*))
+          (set! *expected-apply-type* expected)
+          (guard (e (#t (set! *expected-apply-type* saved) (raise e)))
+            (let ((result (eval-apply expr env)))
+              (set! *expected-apply-type* saved)
+              result))))
        ((attr)
         (eval-attribute expr env))
        ((qualified)
@@ -2339,8 +2392,24 @@
             ((and (pair? inner) (eq? (car inner) 'extension-aggregate))
              (eval-extension-aggregate (cadr inner) (caddr inner)
                                        type env))
+            ((and (pair? inner) (eq? (car inner) 'name)
+                  (scalar-type? type)
+                  (eq? (scalar-base type) 'boolean)
+                  (memq (cadr inner) '(true false)))
+             (eq? (cadr inner) 'true))
+            ((and (pair? inner) (eq? (car inner) 'name)
+                  (enum-type? type))
+             (let loop ((lits (enum-literals type)) (i 0))
+               (cond
+                 ((null? lits)
+                  (eval-conversion type (list (list 'pos inner)) env #t))
+                 ((and (symbol? (car lits)) (eq? (car lits) (cadr inner)))
+                  (make-enum-value type i))
+                 (else (loop (cdr lits) (+ i 1))))))
             (else
-             (eval-conversion type (list (list 'pos inner)) env)))))
+             (convert-value type
+                            (eval-expr-typed inner env type)
+                            env #t)))))
        ((operator-call)
         (eval-operator-call (cadr expr) (caddr expr) env expected))
        ((unary)
@@ -2461,6 +2530,24 @@
        (let loop ((ps (procedure-params proc)))
          (or (null? ps)
              (and (cadddr (car ps)) (loop (cdr ps)))))))
+
+(define (select-overload-for-expected proc expected)
+  (if (and expected (overload-set? proc))
+      (let ((matches
+             (let loop ((ps (overload-set-procs proc)) (acc '()))
+               (cond
+                 ((null? ps) (reverse acc))
+                 ((and (procedure-value? (car ps))
+                       (let ((ret (procedure-return (car ps))))
+                         (and ret
+                              (eq? (type-name ret)
+                                   (type-name expected)))))
+                  (loop (cdr ps) (cons (car ps) acc)))
+                 (else (loop (cdr ps) acc))))))
+        (if (null? matches)
+            proc
+            (choose-complete-procedure matches)))
+      proc))
 
 (define (nullary-function-call proc env)
   (cond
@@ -3232,7 +3319,9 @@
              (eval-procedure-call full-proc args env)))
         (location (call-object (location-get location)))
         (full-proc
-         (eval-procedure-call full-proc args env))
+         (eval-procedure-call
+          (select-overload-for-expected full-proc *expected-apply-type*)
+          args env))
         (full-type
          (eval-conversion full-type args env))
         ((and operator
@@ -3515,11 +3604,97 @@
                 (raise-constraint! "string index out of range"))
             (string-ref string (- index base)))))))
 
-(define (eval-conversion type args env)
-  (let ((values (eval-positional-values args env)))
-    (if (not (= (length values) 1))
-        (ada-internal-error "type conversion takes one argument"))
-    (let ((value (car values)))
+(define (bound-in-index-subtype? value index-type)
+  (cond
+    ((scalar-type? index-type)
+     (let ((low (scalar-low index-type))
+           (high (scalar-high index-type)))
+       (and (or (not low)
+                (>= (comparison-value value) (comparison-value low)))
+            (or (not high)
+                (<= (comparison-value value) (comparison-value high))))))
+    ((enum-type? index-type)
+     (and (enum-value? value)
+          (>= (enum-value-index value) (enum-low index-type))
+          (<= (enum-value-index value) (enum-high index-type))))
+    (else #t)))
+
+(define (array-conversion-dims target-dims source-dims env strict)
+  (if (not (= (length target-dims) (length source-dims)))
+      (raise-constraint! "array conversion rank mismatch"))
+  (let loop ((ts target-dims) (ss source-dims) (acc '()))
+    (if (null? ts)
+        (reverse acc)
+        (let* ((td (car ts))
+               (sd (car ss))
+               (name (car td))
+               (tlow (cadr td))
+               (thigh (caddr td))
+               (slow (cadr sd))
+               (shigh (caddr sd)))
+          (cond
+            ((and tlow thigh)
+             (if strict
+                 (if (or (not (= (comparison-value slow)
+                                 (comparison-value tlow)))
+                         (not (= (comparison-value shigh)
+                                 (comparison-value thigh))))
+                     (raise-constraint! "array bounds do not match subtype")
+                     (loop (cdr ts) (cdr ss)
+                           (cons (list name tlow thigh) acc)))
+                 (if (not (= (dim-count td) (dim-count sd)))
+                     (raise-constraint!
+                      "array conversion dimension length mismatch")
+                     (loop (cdr ts) (cdr ss)
+                           (cons (list name tlow thigh) acc)))))
+            (else
+             (let ((index-type (and (symbol? name)
+                                    (lookup-type name env))))
+               (when (and index-type
+                          (not (and (bound-in-index-subtype? slow index-type)
+                                    (bound-in-index-subtype? shigh index-type))))
+                 (raise-constraint!
+                  "array conversion bound outside index subtype")))
+             (if strict
+                 (loop (cdr ts) (cdr ss)
+                       (cons (list name tlow thigh) acc))
+                 (loop (cdr ts) (cdr ss)
+                       (cons (list name slow shigh) acc)))))))))
+
+(define (access-conversion-ok? designated-type value env)
+  (let ((designated-value (location-get (access-value-cell value))))
+    (cond
+      ((record-type? designated-type)
+       (type-accepts? designated-type designated-value))
+      ((array-type? designated-type)
+       (and (array-value? designated-value)
+            (let ((tdims (array-type-dims designated-type))
+                  (sdims (array-value-dims designated-value)))
+              (and (= (length tdims) (length sdims))
+                   (let loop ((ts tdims) (ss sdims))
+                     (cond
+                       ((null? ts) #t)
+                       ((and (cadr (car ts)) (caddr (car ts)))
+                        (and (= (comparison-value (cadr (car ts)))
+                                (comparison-value (cadr (car ss))))
+                             (= (comparison-value (caddr (car ts)))
+                                (comparison-value (caddr (car ss))))
+                             (loop (cdr ts) (cdr ss))))
+                       (else
+                        (let* ((td (car ts))
+                               (sd (car ss))
+                               (name (car td))
+                               (index-type (and (symbol? name)
+                                                (lookup-type name env))))
+                          (and (or (not index-type)
+                                   (and (bound-in-index-subtype?
+                                         (cadr sd) index-type)
+                                        (bound-in-index-subtype?
+                                         (caddr sd) index-type)))
+                               (loop (cdr ts) (cdr ss)))))))))))
+      (else #t))))
+
+(define (convert-value type value env strict)
       (cond
         ((and (scalar-type? type) (eq? (scalar-base type) 'integer))
          (cond ((exact-integer-value? value)
@@ -3531,22 +3706,30 @@
          (cond
            ((not (number-value? value))
             (ada-internal-error "cannot convert to float"))
-           ((scalar-delta type)
-            (require-type type (inexact value) "conversion"))
-           (else (inexact value))))
+           (else (require-type type (inexact value) "conversion"))))
         ((and (scalar-type? type) (eq? (scalar-base type) 'character))
          (if (char? value)
-             value
+             (require-type type value "conversion")
              (ada-internal-error "cannot convert to character")))
         ((and (scalar-type? type) (eq? (scalar-base type) 'boolean))
-         value)
+         (require-type type value "conversion"))
         ((and (string-type? type) (char? value))
          (string value))
         ((enum-type? type)
          (cond ((enum-value? value)
-                (make-enum-value type (enum-value-index value)))
+                (let ((index (enum-value-index value)))
+                  (if (or (< index (enum-low type))
+                          (> index (enum-high type)))
+                      (raise-constraint!
+                       "enumeration value outside target subtype")
+                      (make-enum-value type index))))
                ((char? value)
-                (enum-char-value type value))
+                (let ((converted (enum-char-value type value)))
+                  (if (or (< (enum-value-index converted) (enum-low type))
+                          (> (enum-value-index converted) (enum-high type)))
+                      (raise-constraint!
+                       "enumeration value outside target subtype")
+                      converted)))
                (else
                 (ada-internal-error "cannot convert to enumeration type"))))
         ((record-type? type)
@@ -3561,19 +3744,29 @@
                                              (location-get (cdr entry)))))
                           (record-value-fields value)))))
                (record-value-set-tag! result (record-value-tag value))
-               result)))
+               (if (not (type-accepts? type result))
+                   (raise-constraint!
+                    "record conversion constraint mismatch")
+                   result))))
         ((access-type? type)
          (if (not (access-value? value))
              (ada-internal-error "cannot convert to access type")
              (if (null-access? value)
-                 (null-access)
-                 (make-access-value type (access-value-cell value)))))
+                 (make-access-value type #f)
+                 (if (not (access-conversion-ok?
+                           (access-type-designated type) value env))
+                     (raise-constraint!
+                      "access conversion constraint mismatch")
+                     (make-access-value type (access-value-cell value))))))
         ((array-type? type)
          (if (not (array-value? value))
              (ada-internal-error "cannot convert to array type")
-             (make-array-value-dims type
-                                    (array-value-dims value)
-                                    (array-value-elems value))))
+             (let ((dims (array-conversion-dims
+                          (array-type-dims type)
+                          (array-value-dims value)
+                          env strict)))
+               (make-array-value-dims type dims
+                                      (array-value-elems value)))))
         ((string-type? type)
          (cond
            ((string? value)
@@ -3589,7 +3782,24 @@
                     result))))
            ((char? value) (string value))
            (else (ada-internal-error "cannot convert to string type"))))
-        (else (ada-internal-error "unsupported type conversion"))))))
+        ((task-type? type)
+         (if (not (task-value? value))
+             (ada-internal-error "cannot convert to task type")
+             (let ((result (make-task-value type)))
+               (task-value-set-resume! result (task-value-resume value))
+               (task-value-set-done! result (task-value-done? value))
+               (task-value-set-frame! result (task-value-frame value))
+               (task-value-set-waiting! result (task-value-waiting? value))
+               result)))
+        (else (ada-internal-error "unsupported type conversion")))
+)
+
+(define (eval-conversion type args env . strict-arg)
+  (let ((strict (and (pair? strict-arg) (car strict-arg))))
+    (let ((values (eval-positional-values args env)))
+      (if (not (= (length values) 1))
+          (ada-internal-error "type conversion takes one argument"))
+      (convert-value type (car values) env strict))))
 
 (define (eval-args-values args env)
   (map (lambda (assoc)
@@ -3647,6 +3857,20 @@
     ((and (array-type? param) (array-value? value)) 4)
     (else 0)))
 
+(define (overload-static-type-bonus param expr env)
+  (let ((type (guard (e (#t #f))
+                (infer-expression-type expr env))))
+    (if (and type param
+             (not (class-wide-type? type))
+             (not (class-wide-type? (caddr param))))
+        (let ((expected (type-name (caddr param)))
+              (actual (type-name type)))
+          (cond
+            ((eq? expected actual) 100)
+            ((type-name-compatible? expected actual) 50)
+            (else 0)))
+        0)))
+
 (define (overload-score proc args env)
   (let ((params (procedure-params proc)))
     (let loop ((as args) (pos 0) (score 0))
@@ -3659,12 +3883,20 @@
                                ((eq? (caar ps) name) (car ps))
                                (else (find (cdr ps)))))))
            (if entry
-               (let ((value
+               (let ((expr (caddr (car as)))
+                     (value
                       (maybe-eval-for-overload (caddr (car as)) env)))
                  (if (and (pair? value) (eq? (car value) 'unknown))
-                     (loop (cdr as) pos score)
                      (loop (cdr as) pos
                            (+ score
+                              (if (derived-procedure? proc) 0
+                                  (overload-static-type-bonus
+                                   entry expr env))))
+                     (loop (cdr as) pos
+                           (+ score
+                              (if (derived-procedure? proc) 0
+                                  (overload-static-type-bonus
+                                   entry expr env))
                               (overload-argument-score
                                (caddr entry) value)))))
                (loop (cdr as) pos (- score 1000)))))
@@ -3672,13 +3904,18 @@
          (let ((param (if (< pos (length params))
                           (list-ref params pos)
                           #f))
+               (expr (car (cdar as)))
                (value (maybe-eval-for-overload (car (cdar as)) env)))
            (loop (cdr as) (+ pos 1)
                  (if (or (not param)
                          (and (pair? value)
                               (eq? (car value) 'unknown)))
-                     score
+                     (if param
+                         (+ score
+                            (overload-static-type-bonus param expr env))
+                         score)
                      (+ score
+                        (overload-static-type-bonus param expr env)
                         (overload-argument-score
                          (caddr param) value))))))
         (else (loop (cdr as) pos score))))))
@@ -3700,9 +3937,27 @@
       ((null? matching) (ada-internal-error "no matching overload for call"))
       ((null? complete) (car matching))
       (else
-       (let* ((scored (map (lambda (p)
+       (let* ((tagged-dispatch?
+               (any (lambda (p)
+                      (any (lambda (param)
+                             (let ((pt (caddr param)))
+                               (or (record-type? pt)
+                                   (class-wide-type? pt))))
+                           (procedure-params p)))
+                    complete))
+              (explicit
+               (let loop ((ps complete) (acc '()))
+                 (cond ((null? ps) (reverse acc))
+                       ((derived-procedure? (car ps))
+                        (loop (cdr ps) acc))
+                       (else (loop (cdr ps) (cons (car ps) acc))))))
+              (candidates
+               (if (or tagged-dispatch? (null? explicit))
+                   complete
+                   explicit))
+              (scored (map (lambda (p)
                              (cons (overload-score p args env) p))
-                           complete))
+                           candidates))
               (best (apply max (map car scored)))
               (best-procs (map cdr
                                (let loop ((ss scored) (acc '()))
@@ -4585,6 +4840,13 @@
                      dims)))))
         base)))
 
+(define (boolean-literal-ast expr)
+  (and (pair? expr) (eq? (car expr) 'name)
+       (let ((name (cadr expr)))
+         (cond ((eq? name 'true) 'true)
+               ((eq? name 'false) 'false)
+               (else #f)))))
+
 (define (binary-operands left-expr right-expr env)
   (cond
     ((and (aggregate-expression? left-expr)
@@ -4599,8 +4861,18 @@
        (list left
              (eval-expr-typed right-expr env
                               (aggregate-type-for (cadr right-expr) left env)))))
-    (else (list (eval-expr left-expr env)
-                (eval-expr right-expr env)))))
+    (else
+     (let ((left (eval-expr left-expr env)))
+       (cond
+         ((and (boolean-value? left)
+               (boolean-literal-ast right-expr))
+          (list left (eq? (boolean-literal-ast right-expr) 'true)))
+         (else
+          (let ((right (eval-expr right-expr env)))
+            (if (and (boolean-value? right)
+                     (boolean-literal-ast left-expr))
+                (list (eq? (boolean-literal-ast left-expr) 'true) right)
+                (list left right)))))))))
 
 (define (infer-expression-type expr env)
   (cond
@@ -4628,6 +4900,16 @@
      (infer-expression-type (car (caddr expr)) env))
     ((and (pair? expr) (eq? (car expr) 'binary))
      (infer-expression-type (caddr expr) env))
+    ((and (pair? expr) (eq? (car expr) 'qualified))
+     (guard (e (#t #f))
+       (let ((mark (cadr expr)))
+         (cond
+           ((and (pair? mark) (eq? (car mark) 'name))
+            (lookup-type (cadr mark) env))
+           ((and (pair? mark) (eq? (car mark) 'select)
+                 (dotted-name mark))
+            (lookup-type (dotted-name mark) env))
+           (else (eval-attribute-base mark env))))))
     ((and (pair? expr) (eq? (car expr) 'select))
      (let* ((full (dotted-name expr))
             (location (and full (lookup-object full env))))
@@ -6277,6 +6559,8 @@
                                                 (string-high base)))
                     ((access) (make-access-type
                                name (access-type-designated base)))
+                    ((task-type) (make-task-type
+                                  name (task-type-entries base)))
                     (else base))))
                (else (ada-internal-error "unsupported type definition")))))
        (let ((existing (lookup-type name env)))
@@ -6284,7 +6568,8 @@
              (begin
                (set-car! existing (car descriptor))
                (set-cdr! existing (cdr descriptor))
-               (set! descriptor existing))
+               (set! descriptor existing)
+               (finalize-deferred-constrained-types! existing))
              (define-type! name descriptor env)))
        (when (and (pair? descriptor) (eq? (type-tag descriptor) 'record)
                   (not (assq descriptor *record-type-envs*)))
@@ -6316,10 +6601,8 @@
                               (list 'type-ref (cadr spec))
                               spec)
                           env)))
-              (when (and range-constrained
-                         (or (scalar-type? base) (enum-type? base)))
-                (record-derived-type-parent! (type-name descriptor)
-                                             (type-name base)))
+              (record-derived-type-parent! (type-name descriptor)
+                                           (type-name base))
               (when (and (not (private-type? base))
                          (not (record-type? base)))
                 (derive-primitive-subprograms!
@@ -6329,7 +6612,8 @@
                  env))))))
        (when (and (eq? (car def) 'derived-def)
                   (scalar-type? descriptor)
-                  (eq? (scalar-base descriptor) 'boolean))
+                  (eq? (scalar-base descriptor) 'boolean)
+                  (not (assq 'true (frame-slot (car env) 0))))
          (define-object! 'false (make-cell descriptor #f #f) env)
          (define-object! 'true (make-cell descriptor #f #t) env))
        (if (enum-type? descriptor)
@@ -7329,6 +7613,7 @@
   (set! *string-upper-bounds* (make-hash-table eq? hash-by-identity))
   (set! *dotted-name-cache* (make-hash-table eq? hash-by-identity))
   (set! *user-operator-defined?* #f)
+  (set! *deferred-constrained-types* '())
   (set! *derived-type-parents* '())
   (set! *generic-formal-type-names* '())
   (set! *tagged-type-parents* '())
