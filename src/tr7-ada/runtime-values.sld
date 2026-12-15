@@ -307,6 +307,16 @@
     ((enum-value? value) (enum-value-index value))
     (else #f)))
 
+(define (location-identity-equal? a b)
+  (cond
+    ((eq? a b) #t)
+    ((and (pair? a) (pair? b))
+     (and (location-identity-equal? (car a) (car b))
+          (location-identity-equal? (cdr a) (cdr b))))
+    ((and (null? a) (null? b)) #t)
+    ((and (vector? a) (vector? b)) #f)
+    (else (value-equal? a b))))
+
 (define (value-equal? a b)
   (cond
     ((or (exact-rational? a) (exact-rational? b))
@@ -322,7 +332,10 @@
     ((and (access-value? a) (access-value? b))
      (cond ((and (null-access? a) (null-access? b)) #t)
            ((or (null-access? a) (null-access? b)) #f)
-           (else (eq? (access-value-cell a) (access-value-cell b)))))
+           (else
+            (location-identity-equal?
+             (location-identity (access-value-cell a))
+             (location-identity (access-value-cell b))))))
     ((and (string? a) (string? b)) (string=? a b))
     ((and (array-value? a) (array-value? b))
      (let ((ea (array-value-elems a))

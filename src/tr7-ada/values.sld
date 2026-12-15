@@ -7,6 +7,7 @@
     location-mutable?
     location-get
     location-set!
+    location-identity
     make-cell
     type-tag
     type-name
@@ -124,8 +125,14 @@
   (let loop ((i (- n 1)) (acc '()))
     (if (< i 0) acc (loop (- i 1) (cons i acc)))))
 
-(define (make-location type mutable? getter setter)
-  (vector 'loc type mutable? getter setter))
+(define (make-location type mutable? getter setter . identity)
+  (if (pair? identity)
+      (vector 'loc type mutable? getter setter (car identity))
+      (vector 'loc type mutable? getter setter)))
+(define (location-identity loc)
+  (if (and (vector? loc) (> (vector-length loc) 5))
+      (vector-ref loc 5)
+      loc))
 
 (define (location? x) (and (vector? x) (eq? (vector-ref x 0) 'loc)))
 (define (location-type l) (vector-ref l 1))

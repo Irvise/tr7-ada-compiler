@@ -32,7 +32,7 @@ failures. A test is only meaningful once `docs/compiler.md` lists the features
 it needs. For example, `tools/run-acats.sh c32001a` currently stops at a
 constrained enumeration object initialisation.
 
-Known passes are tracked in `tests/acats/passing.txt` (1001 tests currently).
+Known passes are tracked in `tests/acats/passing.txt` (1002 tests currently).
 
 ## Roadmap to ACATS
 

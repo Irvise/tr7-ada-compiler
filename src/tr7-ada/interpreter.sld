@@ -44,6 +44,7 @@
 (define *array-subtype-descriptors* '())
 (define *static-predicates* '())
 (define *type-base-descriptors* '())
+(define *implicit-dereference-discriminants* '())
 (define *aggregate-choice-cache* #f)
 (define *object-address-counter* 0)
 (define *object-addresses* (make-hash-table eq? hash-by-identity))
@@ -4514,6 +4515,49 @@
          (assq suffix (record-value-fields value))
          #t)))
 
+(define (implicit-dereference-discriminant-for-type type)
+  (and (pair? type) (record-type? type)
+       (let ((entry (assq (type-name type)
+                          *implicit-dereference-discriminants*)))
+         (and entry (cdr entry)))))
+
+(define (record-implicit-dereference-location value)
+  (let* ((type (and (record-value? value) (record-value-type value)))
+         (dname (and type
+                     (implicit-dereference-discriminant-for-type type))))
+    (if (not dname)
+        #f
+        (let* ((entry (assq dname (record-value-fields value)))
+               (access (and entry (location-get (cdr entry)))))
+          (if (not (access-value? access))
+              (ada-internal-error
+               "implicit dereference discriminant is not an access value")
+              (if (null-access? access)
+                  (raise-constraint! "dereference of null access")
+                  (access-value-cell access)))))))
+
+(define (procedure-may-return-implicit-deref? proc)
+  (let ((procs (cond ((procedure-value? proc) (list proc))
+                     ((overload-set? proc) (overload-set-procs proc))
+                     (else '()))))
+    (any (lambda (p)
+           (and (procedure-value? p)
+                (let ((ret (procedure-return p)))
+                  (and ret
+                       (record-type? ret)
+                       (implicit-dereference-discriminant-for-type ret)
+                       #t))))
+         procs)))
+
+(define (select-base-with-implicit-deref base member)
+  (if (and (record-value? base)
+           (not (assq member (record-value-fields base)))
+           (implicit-dereference-discriminant-for-type
+            (record-value-type base)))
+      (let ((loc (record-implicit-dereference-location base)))
+        (location-get loc))
+      base))
+
 (define (eval-select expr env)
   (let ((full (dotted-name expr)))
     (if full
@@ -4524,8 +4568,12 @@
              (nullary-function-call (lookup-proc full env) env))
             ((lookup-type full env) (lookup-type full env))
             (else
-             (let ((base (guard (e (#t 'failed))
-                           (eval-expr (cadr expr) env))))
+             (let* ((raw-base (guard (e (#t 'failed))
+                                (eval-expr (cadr expr) env)))
+                    (base (if (record-value? raw-base)
+                              (select-base-with-implicit-deref
+                               raw-base (caddr expr))
+                              raw-base)))
                (if (or (eq? base 'failed)
                        (procedure-value? base)
                        (builtin? base)
@@ -4576,7 +4624,11 @@
                                             (symbol->string
                                              (caddr expr)))))))))))))
         (let* ((prefix-expr (cadr expr))
-               (base (eval-expr prefix-expr env))
+               (raw-base (eval-expr prefix-expr env))
+               (base (if (record-value? raw-base)
+                         (select-base-with-implicit-deref
+                          raw-base (caddr expr))
+                         raw-base))
                (prefixed
                 (and (pair? expr)
                      (eq? (car expr) 'select)
@@ -8592,7 +8644,9 @@
                   (make-location
                    (location-type field) mutable
                    (lambda () (location-get field))
-                   (lambda (v) (location-set! field v)))))
+                   (lambda (v) (location-set! field v))
+                   (list 'field (location-identity base-location)
+                         (caddr expr)))))
                ((and base-location
                      (access-value? (location-get base-location)))
                 #f)
@@ -8606,12 +8660,23 @@
                                     (record-field-location
                                      base (caddr expr))))))))))))))
     ((and (pair? expr) (eq? (car expr) 'apply))
-     (guard (e (#t #f))
-       (let* ((base-expr (cadr expr))
-              (args (caddr expr))
-              (base (eval-expr base-expr env))
-              (base-location (location-of-object base-expr env)))
-         (and base-location
+     (let* ((base-expr (cadr expr))
+            (args (caddr expr))
+            (full (and (pair? base-expr)
+                       (memq (car base-expr) '(name select))
+                       (dotted-name base-expr)))
+            (callable (and full
+                           (not (lookup-object full env))
+                           (procedure-may-return-implicit-deref?
+                            (lookup-proc full env)))))
+       (if callable
+           (let ((call-value (eval-expr expr env)))
+             (and (record-value? call-value)
+                  (record-implicit-dereference-location call-value)))
+           (guard (e (#t #f))
+             (let* ((base (eval-expr base-expr env))
+                    (base-location (location-of-object base-expr env)))
+               (and base-location
               (let ((values (eval-positional-values args env))
                     (mutable (location-mutable? base-location))
                     (nested? (and (pair? base-expr)
@@ -8633,7 +8698,9 @@
                                    (copy (copy-value current))
                                    (loc (array-lvalue copy values mutable)))
                               (location-set! loc v)
-                              (location-set! base-location copy))))
+                              (location-set! base-location copy)))
+                          (list 'index (location-identity base-location)
+                                values))
                          inner)))
                   ((string? base)
                    (if (not (= (length values) 1))
@@ -8656,9 +8723,12 @@
                                          (loc (string-lvalue copy index
                                                              mutable env)))
                                     (location-set! loc v)
-                                    (location-set! base-location copy))))
+                                    (location-set! base-location copy)))
+                                (list 'string-index
+                                      (location-identity base-location)
+                                      index))
                                inner)))))
-                  (else #f)))))))
+                  (else #f)))))))))
     (else #f)))
 
 (define (array-index-offset array indices where)
@@ -8915,10 +8985,14 @@
                                (select-lvalue-field-overload
                                 (cadr base-expr) (caddr expr)
                                 *assignment-rhs-expr* env)))
-                (base (if selected
-                          (eval-procedure-call
-                           selected (caddr base-expr) env)
-                          (eval-expr base-expr env))))
+                (raw-base (if selected
+                              (eval-procedure-call
+                               selected (caddr base-expr) env)
+                              (eval-expr base-expr env)))
+                (base (if (record-value? raw-base)
+                          (select-base-with-implicit-deref
+                           raw-base (caddr expr))
+                          raw-base)))
            (cond
              ((access-value? base)
               (if (eq? (caddr expr) 'all)
@@ -10174,10 +10248,18 @@
                ((task-type-decl)
                 (make-task-type name (cadr def)))
                ((null-record-def)
-                (make-record-type name '()))
+                (let ((discs (if (>= (length def) 2) (cadr def) '())))
+                  (if (null? discs)
+                      (make-record-type name '())
+                      (make-discriminated-record-type
+                       name '() discs #f))))
                ((null-tagged-record-def)
                 (mark-tagged-type! name #f)
-                (make-record-type name '()))
+                (let ((discs (if (>= (length def) 2) (cadr def) '())))
+                  (if (null? discs)
+                      (make-record-type name '())
+                      (make-discriminated-record-type
+                       name '() discs #f))))
                ((tagged-record-def)
                 (mark-tagged-type! name #f)
                 (let ((fields (cadr def))
@@ -10459,7 +10541,18 @@
          (let ((predicate-aspect (assq 'static_predicate aspects)))
            (when predicate-aspect
              (install-static-predicates! descriptor descriptor
-                                          aspects env name))))))
+                                          aspects env name)))
+         (let ((deref-aspect (assq 'implicit_dereference aspects)))
+           (when deref-aspect
+             (let* ((raw (cdr deref-aspect))
+                    (field (cond ((and (pair? raw) (eq? (car raw) 'name))
+                                  (cadr raw))
+                                 ((symbol? raw) raw)
+                                 (else #f))))
+               (when field
+                 (set! *implicit-dereference-discriminants*
+                       (cons (cons name field)
+                             *implicit-dereference-discriminants*)))))))))
     ((subtype-decl)
      (let* ((name (cadr decl))
             (base (resolve-type-spec (caddr decl) env))
@@ -11937,6 +12030,7 @@
   (set! *array-subtype-descriptors* '())
   (set! *static-predicates* '())
   (set! *type-base-descriptors* '())
+  (set! *implicit-dereference-discriminants* '())
   (set! *aggregate-choice-cache* #f)
   (set! *string-lower-bounds* (make-hash-table eq? hash-by-identity))
   (set! *string-upper-bounds* (make-hash-table eq? hash-by-identity))

@@ -65,6 +65,9 @@ documented below and in `docs/known-issues.md`.
   expressions.
 - Derived scalar, enumeration, array, record and access types via
   `type T is new Base;`.
+- Record types with `Implicit_Dereference` access discriminants, including
+  implicit component selection, generalized-reference assignment, and
+  canonical access-to-component equality.
 - Access types (`type P is access Integer;`), including constrained access
   subtypes, `null`, allocators (`new T'(...)`), `.all`, implicit
   dereference for record components/array indexing, and access equality.
