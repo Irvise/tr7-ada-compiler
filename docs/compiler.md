@@ -274,7 +274,11 @@ documented below and in `docs/known-issues.md`.
   ranges/slices, and preserved string bounds through slicing, concatenation
   and aggregates. Aggregates are accepted as subprogram actual parameters,
   object initialisers and function results.
-- Ranges `L .. R` in loops, slices, and case choices.
+- Ranges `L .. R` in loops, slices, and case choices, plus `A'Range`
+  index definitions/constraints for anonymous and named array types.
+- Default_Value/Default_Component_Value aspects propagate to constrained
+  subtypes and invalid scalar/composite default components raise
+  Constraint_Error during object/record/aggregate initialization.
 - Attributes:
   - `'Image`, `'Length`, `'First`, `'Last`, `'Range`
   - `'Pos`, `'Val`, `'Succ`, `'Pred`, `'Base`

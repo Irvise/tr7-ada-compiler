@@ -392,6 +392,17 @@
             (expect-value! ")")
             (reverse (cons constraint acc)))))))
 
+(define (expression-selected-name expr)
+  (cond
+    ((and (pair? expr) (eq? (car expr) 'name)) (cadr expr))
+    ((and (pair? expr) (eq? (car expr) 'select))
+     (let ((left (expression-selected-name (cadr expr))))
+       (and left
+            (string->symbol
+             (string-append (symbol->string left) "."
+                            (symbol->string (caddr expr)))))))
+    (else #f)))
+
 (define (parse-index-definition)
   (cond
     ((peek-keyword? 'range)
@@ -418,6 +429,14 @@
           (list 'index-range #f low (parse-expression)))
          ((and (pair? low) (eq? (car low) 'name))
           (list 'index-type (cadr low)))
+         ((and (pair? low)
+               (eq? (car low) 'attr)
+               (eq? (caddr low) 'range))
+          (list 'index-attribute-range low))
+         ((and (expression-selected-name low)
+               (or (eq? (car low) 'name)
+                   (eq? (car low) 'select)))
+          (list 'index-type (expression-selected-name low)))
          (else (parse-error "invalid index definition")))))))
 
 (define (parse-case-choices)

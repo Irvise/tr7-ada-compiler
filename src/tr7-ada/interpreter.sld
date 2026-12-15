@@ -848,6 +848,11 @@
   (cond
     ((eq? (car index) 'index-box)
      (list (or (cadr index) 'integer) #f #f))
+    ((eq? (car index) 'index-attribute-range)
+     (let ((value (eval-expr (cadr index) env)))
+       (if (and (pair? value) (eq? (car value) 'range))
+           (list 'integer (cadr value) (caddr value))
+           (ada-internal-error "invalid array index attribute range"))))
     ((eq? (car index) 'index-range)
      (let* ((name (or (cadr index) 'integer))
             (it (lookup-type name env))
@@ -948,15 +953,22 @@
                (and (scalar-high base) (number-value? high)
                     (> high (scalar-high base))))
            (raise-constraint! "subtype range is outside the base type"))
-       (if (eq? (scalar-base base) 'float)
-           (make-scalar-float-full
-            (symbol-append (type-name base) "-range")
-            low high base-low base-high
-            (scalar-digits base) (scalar-base-digits base)
-            (scalar-delta base) (scalar-base-delta base))
-           (make-scalar-type-constrained
-            (symbol-append (type-name base) "-range")
-            (scalar-base base) low high base-low base-high))))
+       (let ((result
+              (if (eq? (scalar-base base) 'float)
+                  (make-scalar-float-full
+                   (symbol-append (type-name base) "-range")
+                   low high base-low base-high
+                   (scalar-digits base) (scalar-base-digits base)
+                   (scalar-delta base) (scalar-base-delta base))
+                  (make-scalar-type-constrained
+                   (symbol-append (type-name base) "-range")
+                   (scalar-base base) low high base-low base-high))))
+         (let ((base-default (type-default-value (type-name base))))
+           (when base-default
+             (set! *type-default-values*
+                   (cons (cons (type-name result) base-default)
+                         *type-default-values*))))
+         result)))
     ((enum-type? base)
      (if (and (enum-value? low) (enum-value? high))
          (let ((li (enum-value-index low))
@@ -1201,11 +1213,19 @@
      (make-record-value
       type
       (map (lambda (field)
-             (cons (car field)
-                   (make-cell (cadr field) #t
-                              (if (>= (length field) 3)
-                                  (field-default-value field)
-                                  (default-value (cadr field))))))
+             (let ((value
+                    (if (>= (length field) 3)
+                        (field-default-value field)
+                        (default-value (cadr field)))))
+               (cons (car field)
+                     (make-cell
+                      (cadr field) #t
+                      (if (and (pair? (cadr field))
+                               (memq (type-tag (cadr field))
+                                     '(scalar enum string)))
+                          (require-type (cadr field) value
+                                        "record component")
+                          value)))))
            (record-fields type))))
     (else (ada-internal-error (string-append "cannot default this type: " (display-to-string type))))))
 
@@ -1739,10 +1759,11 @@
             (n (length fields))
             (cells (map (lambda (field)
                           (cons (car field)
-                                (make-cell (cadr field) #t
-                                           (if (>= (length field) 3)
-                                               (field-default-value field)
-                                               (default-value (cadr field))))))
+                                (make-cell
+                                 (cadr field) #t
+                                 (if (>= (length field) 3)
+                                     (field-default-value field)
+                                     (default-value (cadr field))))))
                         fields))
             (used (make-vector n #f))
             (next 0))
@@ -1937,6 +1958,15 @@
                        (loop (+ i 1)))))))
             (else (ada-internal-error "invalid record aggregate"))))
         assocs)
+       (for-each
+        (lambda (field cell)
+          (let ((field-type (cadr field))
+                (value (location-get (cdr cell))))
+            (when (and (pair? field-type)
+                       (memq (type-tag field-type)
+                             '(scalar enum string)))
+              (require-type field-type value "record component"))))
+        fields cells)
        (make-record-value type cells))))
     (else (ada-internal-error "aggregate requires an array or record type"))))
 
@@ -5969,7 +5999,11 @@
                        (make-access-type (type-name base)
                                          (access-type-designated base))
                        env))
-         (else (define-type! name base env)))))
+         (else (define-type! name base env)))
+       (let ((base-default (type-default-value (type-name base))))
+         (when (and base-default (not (type-default-value name)))
+           (set! *type-default-values*
+                 (cons (cons name base-default) *type-default-values*))))))
     ((subprogram-instantiation)
      (let* ((name (cadr decl))
             (target-name (cadddr decl))

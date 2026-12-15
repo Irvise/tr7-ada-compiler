@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-150 passed, 0 failed, 0 skipped
+152 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -41,6 +41,8 @@ Covered by the differential suite:
 | `extended_return_constant` | extended return statements with constant result objects |
 | `string_aggregate_bounds` | inferred bounds of string aggregates, null slices and concatenation bound preservation |
 | `unconstrained_array_aggregate` | inferred multidimensional unconstrained array aggregate bounds and choices |
+| `index_attribute_range` | array index constraints/definitions using `A'Range` and anonymous arrays |
+| `default_value_subtype` | Default_Value inheritance to constrained subtypes and Constraint_Error on invalid default initialization |
 | `forward_completion` | subprogram forward declaration completed by a body in the same declarative part |
 | `goto_labels` | Ada 83 labels (`<<label>>` and identifier labels), forward/backward `goto`, loops, and block exit |
 | `nested` | nested functions, captured variables, mutual recursion, forward declarations |
