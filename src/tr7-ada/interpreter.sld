@@ -4701,6 +4701,12 @@
                (cons (list 'subprogram (cadr decl) (caddr decl)
                            (cadddr decl) (car (cddddr decl)))
                      acc))))
+      ((eq? (caar rest) 'generic-package-decl)
+       (let ((decl (car rest)))
+         (loop (cdr rest)
+               (cons (list 'package (cadr decl) (caddr decl)
+                           (cadddr decl))
+                     acc))))
       (else (loop (cdr rest) acc)))))
 
 (define (generic-actual-expression spec)
@@ -5789,7 +5795,8 @@
      (define-type! (cadr decl) (make-private-type (cadr decl)) env))
     ((extension-private-def)
      (define-type! (cadr decl) (make-private-type (cadr decl)) env))
-    ((generic-object-decl generic-subprogram-decl) (if #f #f))
+    ((generic-object-decl generic-subprogram-decl generic-package-decl)
+     (if #f #f))
     ((task-type-decl)
      (let* ((progenitors (if (>= (length decl) 4) (cadddr decl) '()))
             (interfaces
@@ -5916,6 +5923,20 @@
              (let* ((expr (generic-actual-expression actual-spec))
                     (proc (resolve-generic-actual-subprogram expr env)))
                (define-proc! (cadr formal) proc (list formal-frame))))
+            ((package)
+             (let* ((expr (generic-actual-expression actual-spec))
+                    (pkg-name (generic-actual-subprogram-name expr))
+                    (resolved (and pkg-name (expand-package-alias pkg-name)))
+                    (pkg-name (or resolved pkg-name))
+                    (pkg-frame (and pkg-name (find-package-frame pkg-name))))
+               (if (not pkg-frame)
+                   (ada-internal-error
+                    (string-append "generic package actual not found: "
+                                   (if pkg-name
+                                       (symbol->string pkg-name)
+                                       "<invalid>")))
+                   (mirror-package! (cadr formal) pkg-frame
+                                    (list formal-frame)))))
             (else
              (let* ((name (cadr formal))
                     (mode (caddr formal))

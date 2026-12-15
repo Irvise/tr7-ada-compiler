@@ -143,6 +143,46 @@
       (expect-value! ";")
       (list 'generic-subprogram-decl name is-function params ret))))
 
+(define (parse-generic-formal-package)
+  (expect-keyword! 'with)
+  (expect-keyword! 'package)
+  (let ((name (expect-ident!)))
+    (expect-keyword! 'is)
+    (expect-keyword! 'new)
+    (let ((target (parse-selected-name)))
+      (expect-value! "(")
+      (let ((actuals
+             (cond
+               ((peek-op? "<>")
+                (advance-token!)
+                (expect-value! ")")
+                'box)
+               ((peek-value? ")")
+                (advance-token!)
+                '())
+               (else
+                (let loop ((acc '()))
+                  (let ((actual
+                         (cond
+                           ((and (peek-ident?)
+                                 (token-is-value? (peek-token-n 1) "=>"))
+                            (let ((n (expect-ident!)))
+                              (expect-value! "=>")
+                              (list 'generic-actual n (parse-expression))))
+                           ((or (peek-ident?) (peek-keyword? 'access)
+                                (peek-keyword? 'new))
+                            (parse-type-spec))
+                           (else
+                            (list 'generic-actual-value
+                                  (parse-expression))))))
+                    (if (accept-value! ",")
+                        (loop (cons actual acc))
+                        (begin
+                          (expect-value! ")")
+                          (reverse (cons actual acc))))))))))
+        (expect-value! ";")
+        (list 'generic-package-decl name target actuals)))))
+
 (define (parse-generic-object-declaration)
   (let ((names (let loop ((ns (list (expect-ident!))))
                  (if (accept-value! ",")
@@ -758,6 +798,9 @@
          (cond
            ((peek-keyword? 'type)
             (loop-formals (cons (parse-type-declaration) formals)))
+           ((and (peek-keyword? 'with)
+                 (token-is-keyword? (peek-token-n 1) 'package))
+            (loop-formals (cons (parse-generic-formal-package) formals)))
            ((peek-keyword? 'with)
             (loop-formals (cons (parse-generic-formal-subprogram) formals)))
            ((peek-ident?)

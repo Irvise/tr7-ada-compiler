@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-130 passed, 0 failed, 0 skipped
+131 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -62,6 +62,7 @@ Covered by the differential suite:
 | `generic_package` | generic package spec instantiation, formal scalar/enumeration types, dependent subtypes |
 | `generic_subprogram_formal` | generic package formal subprograms with named/positional procedure/function actuals |
 | `generic_formal_object` | generic formal object modes/values and formal scalar ranges |
+| `generic_formal_package` | generic package formal package (`with package P is new G (<>);`) with qualified package access |
 | `tagged_dispatch` | tagged records, type extensions, extension aggregates, class-wide values |
 | `array_defaults` | Default_Value/Default_Component_Value, box defaults and choice aggregates |
 | `task_entry` | task declarations/bodies, entries, accept statements and in-out parameters |

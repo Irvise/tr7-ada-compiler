@@ -33,7 +33,7 @@
     ((type-decl subtype-decl package-spec package-rename
       package-instantiation task-decl task-type-decl
       protected-decl protected-type-decl protected-type-stub
-      protected-stub generic-subprogram-decl)
+      protected-stub generic-subprogram-decl generic-package-decl)
      (list (cadr decl)))
     (else '())))
 
@@ -537,7 +537,7 @@
           subprogram-instantiation entry-decl task-decl task-type-decl
           task-body-decl protected-decl protected-type-decl
           protected-type-stub protected-stub protected-body-decl
-          protected-entry-body generic-subprogram-decl
+          protected-entry-body generic-subprogram-decl generic-package-decl
           package-spec package-body package-rename package-instantiation
           separate-body-stub separate-subprogram-stub)
          (if (and (>= (length decl) 2) (symbol? (cadr decl)))

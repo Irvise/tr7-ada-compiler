@@ -210,7 +210,9 @@ documented below and in `docs/known-issues.md`.
 - Generic support: formal scalar/enumeration types, formal objects with
   `in`/`out`/`in out` modes, generic package formal subprograms
   (`with function`/`with procedure` with named or positional actuals),
-  generic subprograms (`function "+" is new G (T);`) and generic packages
+  basic generic formal packages (`with package P is new G (<>);` with
+  qualified access to the actual package), generic subprograms
+  (`function "+" is new G (T);`) and generic packages
   (`package P is new G (T);`). Formal `in` objects are immutable at run time.
 - Overloads are resolved by argument count and by checking actual argument
   types against parameter types where they can be evaluated.
@@ -375,8 +377,8 @@ documented below and in `docs/known-issues.md`.
 - Package `private` sections are parsed; private declarations are hidden from
   `use` and package qualification, though full Ada visibility legality is not
   checked.
-- Generic formal packages, formal subprogram defaults/contracts, generic
-  child units and full generic contract checking.
+- Full generic formal-package actual contracts/defaults, formal subprogram
+  defaults/contracts, generic child units and full generic contract checking.
 - Genuinely concurrent tasking and protected-object execution; current
   tasking/protected semantics are cooperative and simulated.
 - Full controlled-type semantics (anonymous controlled results, complete
