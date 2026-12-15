@@ -577,6 +577,9 @@ documented below and in `docs/known-issues.md`.
   instantiation. Formatted Put supports width/base, Fore/Aft/Exp, and output
   to strings; numeric Get reads from a file, a source string, or the current
   input stream (`Set_Input`).
+- `Ada.Command_Line`: `Argument_Count` (currently zero arguments from the
+  host invocation), `Argument` with range checks, `Command_Name`,
+  `Exit_Status` (`Success`/`Failure`) and `Set_Exit_Status`.
 - `Ada.Numerics`: `Pi`, `e` (exact named-number values), and `Argument_Error`.
 - `Ada.Numerics.Elementary_Functions` and generic
   `Ada.Numerics.Generic_Elementary_Functions`: `Sqrt`, `Log`, `Exp`, `"**"`,

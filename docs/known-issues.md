@@ -119,7 +119,7 @@ authoritative feature matrix is `docs/compiler.md`.
 - Named multi-dimensional aggregate associations are not implemented;
   positional/nested aggregates and `others` are.
 - The predefined library is still partial. Implemented areas include
-  `Ada.Calendar`, `Ada.Tags`, `Ada.Characters.Latin_1`,
+  `Ada.Calendar`, `Ada.Command_Line`, `Ada.Tags`, `Ada.Characters.Latin_1`,
   `Ada.Characters.Handling`, `Ada.Strings.Fixed/Maps/Bounded/Unbounded`,
   wide/wide-wide string packages, `Ada.Text_IO.Editing` and basic
   host-backed `Ada.Text_IO` files, `Ada.Strings.Wide_Fixed`,
@@ -142,7 +142,7 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## ACATS
 
-One thousand twenty-four tests pass today (see `tests/acats/passing.txt`). Many tests still
+One thousand twenty-five tests pass today (see `tests/acats/passing.txt`). Many tests still
 fail at unsupported declarations such as advanced generic contracts,
 asynchronous tasking and remaining library packages. The harness is
 honest about this: `make acats` runs only the currently passing list.

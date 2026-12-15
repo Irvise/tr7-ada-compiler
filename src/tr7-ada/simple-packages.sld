@@ -2,6 +2,7 @@
 (define-library (tr7-ada simple-packages)
   (export install-calendar-package! install-exceptions-package!
           install-assertions-package!
+          install-command-line-package!
           install-task-identification-package!
           install-tags-package!
           make-tag tag-value? tag-value-name tag-type?
@@ -118,6 +119,41 @@
      (list frame))
     (register-package-frame! 'ada.assertions frame)
     (mirror-package! 'ada.assertions frame env)))
+
+(define (install-command-line-package! env)
+  (let* ((frame (make-frame))
+         (exit-status-type
+          (make-enum-type 'ada.command_line.exit_status
+                          '(success failure))))
+    (define-type! 'exit_status exit-status-type (list frame))
+    (define-object! 'success
+                    (make-cell exit-status-type #f
+                               (make-enum-value exit-status-type 0))
+                    (list frame))
+    (define-object! 'failure
+                    (make-cell exit-status-type #f
+                               (make-enum-value exit-status-type 1))
+                    (list frame))
+    (define-proc!
+     'argument_count
+     (builtin "ada.command_line.argument_count" (lambda (args) 0))
+     (list frame))
+    (define-proc!
+     'argument
+     (builtin "ada.command_line.argument"
+              (lambda (args)
+                (raise-constraint! "argument number out of range")))
+     (list frame))
+    (define-proc!
+     'command_name
+     (builtin "ada.command_line.command_name" (lambda (args) ""))
+     (list frame))
+    (define-proc!
+     'set_exit_status
+     (builtin "ada.command_line.set_exit_status" (lambda (args) #f))
+     (list frame))
+    (register-package-frame! 'ada.command_line frame)
+    (mirror-package! 'ada.command_line frame env)))
 
 (define (install-exceptions-package! env)
   (let* ((frame (make-frame))
