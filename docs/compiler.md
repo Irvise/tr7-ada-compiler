@@ -192,9 +192,10 @@ documented below and in `docs/known-issues.md`.
   objects, arrays and access values, and allocators for protected types.
   Entry barriers block and retry through cooperative task suspension.
 - Tasking support: task/task type declarations and bodies, entries and
-  entry families, `accept` statements, `select` alternatives with
-  `terminate`/delay branches, resumable cooperative task execution via
-  continuations, accept parameters in a child scope that shadows without
+  entry families, task activation running to the first blocking point,
+  `accept` statements, `select` alternatives with `else`/`terminate`/delay
+  branches, resumable cooperative task execution via continuations, accept
+  parameters in a child scope that shadows without
   clobbering task-local objects, entry-family index Constraint_Error checks,
   catchable Tasking_Error on calls to terminated tasks, nested task entry
   calls from within accept bodies with saved/restored task context, and

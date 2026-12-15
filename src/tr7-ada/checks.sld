@@ -1220,10 +1220,13 @@
         ((select-stmt)
          (for-each
           (lambda (alt)
-            (if (and (pair? alt) (eq? (car alt) 'accept-stmt))
-                (walk-scope-stmt alt scope)
-                (if (and (pair? alt) (eq? (car alt) 'delay-alt))
-                    (walk-scope (cadr alt) scope))))
+            (cond
+              ((and (pair? alt) (eq? (car alt) 'accept-stmt))
+               (walk-scope-stmt alt scope))
+              ((and (pair? alt) (eq? (car alt) 'else-alt))
+               (walk-scope-stmts (cadr alt) scope))
+              ((and (pair? alt) (eq? (car alt) 'delay-alt))
+               (walk-scope (cadr alt) scope))))
           (cadr stmt)))
         ((call-stmt) (walk-scope stmt scope))
         ((null-stmt) #t)
@@ -1834,6 +1837,16 @@
          (check-parameters params)
          (static-check-statements (list-ref stmt 4) labels body-constants
                                   loops 'procedure))))
+    ((select-stmt)
+     (for-each
+      (lambda (alt)
+        (cond
+          ((and (pair? alt) (eq? (car alt) 'accept-stmt))
+           (static-check-statement alt labels constants loops return-context))
+          ((and (pair? alt) (eq? (car alt) 'else-alt))
+           (static-check-statements (cadr alt) labels constants
+                                    loops return-context))))
+      (cadr stmt)))
     ((exception-handlers)
      (check-exception-handlers (cadr stmt))
      (for-each (lambda (handler)

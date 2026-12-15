@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-131 passed, 0 failed, 0 skipped
+132 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -67,6 +67,7 @@ Covered by the differential suite:
 | `array_defaults` | Default_Value/Default_Component_Value, box defaults and choice aggregates |
 | `task_entry` | task declarations/bodies, entries, accept statements and in-out parameters |
 | `select_family` | select alternatives, entry families, accept/terminate, task coroutine resumption |
+| `select_else` | task activation up to first blocking point and select `else` branch |
 | `task_completion` | task body continuation after rendezvous and master completion before program exit |
 | `task_accept_scope` | accept parameter child scope and shadowing of task-local objects |
 | `tasking_error` | catchable Tasking_Error on entry call to terminated task |

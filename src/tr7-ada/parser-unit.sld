@@ -346,39 +346,36 @@
 (define (parse-select-statement)
   (expect-keyword! 'select)
   (let loop ((alts '()))
-    (cond
-      ((peek-keyword? 'accept)
-       (let ((alt (parse-accept-statement)))
-         (if (accept-keyword! 'or)
-             (loop (cons alt alts))
-             (begin
-               (expect-keyword! 'end)
-               (expect-keyword! 'select)
+    (let* ((alt
+            (cond
+              ((peek-keyword? 'accept) (parse-accept-statement))
+              ((peek-keyword? 'terminate)
+               (advance-token!)
                (expect-value! ";")
-               (list 'select-stmt (reverse (cons alt alts)))))))
-      ((peek-keyword? 'terminate)
-       (advance-token!)
-       (expect-value! ";")
-       (if (accept-keyword! 'or)
-           (loop (cons (list 'terminate-alt) alts))
-           (begin
-             (expect-keyword! 'end)
-             (expect-keyword! 'select)
-             (expect-value! ";")
-             (list 'select-stmt
-                   (reverse (cons (list 'terminate-alt) alts))))))
-      ((peek-keyword? 'delay)
-       (advance-token!)
-       (let ((alt (list 'delay-alt (parse-expression))))
+               (list 'terminate-alt))
+              ((peek-keyword? 'delay)
+               (advance-token!)
+               (let ((expr (parse-expression)))
+                 (expect-value! ";")
+                 (list 'delay-alt expr)))
+              (else
+               (parse-error "expected accept/terminate/delay in select"))))
+           (alts (cons alt alts)))
+      (cond
+        ((accept-keyword! 'or)
+         (loop alts))
+        ((accept-keyword! 'else)
+         (let ((body (parse-statements '(end))))
+           (expect-keyword! 'end)
+           (expect-keyword! 'select)
+           (expect-value! ";")
+           (list 'select-stmt
+                 (reverse (cons (list 'else-alt body) alts)))))
+        (else
+         (expect-keyword! 'end)
+         (expect-keyword! 'select)
          (expect-value! ";")
-         (if (accept-keyword! 'or)
-             (loop (cons alt alts))
-             (begin
-               (expect-keyword! 'end)
-               (expect-keyword! 'select)
-               (expect-value! ";")
-               (list 'select-stmt (reverse (cons alt alts)))))))
-      (else (parse-error "expected accept/terminate/delay in select")))))
+         (list 'select-stmt (reverse alts)))))))
 
 (define (parse-accept-statement)
   (expect-keyword! 'accept)

@@ -2563,15 +2563,7 @@
         (let* ((type (task-value-type task))
                (body-entry (assq (type-name type) *task-bodies*)))
           (when body-entry
-            (let* ((info (cdr body-entry))
-                   (decls (vector-ref info 0))
-                   (body (vector-ref info 1))
-                   (env (vector-ref info 2)))
-              (when (not (ast-contains-task-wait? body))
-                (let ((task-env (cons (make-frame) env)))
-                  (exec-declarations decls task-env)
-                  (execute-body body task-env)
-                  (task-value-set-done! task #t)))))))))
+            (start-task! task))))))
 
 (define (activate-tasks-in-frame! frame)
   (for-each
@@ -2720,6 +2712,8 @@
            'normal))
       ((eq? (caar alts) 'delay-alt)
        (loop (cdr alts)))
+      ((eq? (caar alts) 'else-alt)
+       (execute-statements (cadr (car alts)) env))
       ((and (eq? (caar alts) 'accept-stmt)
             (task-accept-matches? (car alts) env
                                   (car *current-task-entry*)
