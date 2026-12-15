@@ -580,6 +580,11 @@ documented below and in `docs/known-issues.md`.
 - `Ada.Command_Line`: `Argument_Count` (currently zero arguments from the
   host invocation), `Argument` with range checks, `Command_Name`,
   `Exit_Status` (`Success`/`Failure`) and `Set_Exit_Status`.
+- `Ada.Environment_Variables`: `Exists`, one- and two-parameter `Value`
+  (raising `Constraint_Error` for missing variables unless a default is
+  supplied), `Set`, `Clear` (named and all variables), and `Iterate` calling
+  an Ada access-to-procedure callback; the environment is initialized from
+  the host `(scheme process-context)` view and mutated in-process.
 - `Ada.Numerics`: `Pi`, `e` (exact named-number values), and `Argument_Error`.
 - `Ada.Numerics.Elementary_Functions` and generic
   `Ada.Numerics.Generic_Elementary_Functions`: `Sqrt`, `Log`, `Exp`, `"**"`,

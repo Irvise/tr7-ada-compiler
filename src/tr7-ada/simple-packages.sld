@@ -3,6 +3,8 @@
   (export install-calendar-package! install-exceptions-package!
           install-assertions-package!
           install-command-line-package!
+          install-environment-variables-package!
+          environment-variables-list
           install-task-identification-package!
           install-tags-package!
           make-tag tag-value? tag-value-name tag-type?
@@ -11,6 +13,7 @@
           mark-tagged-type! tagged-type-parent)
   (import (scheme base)
           (scheme char)
+          (scheme process-context)
           (tr7-ada util)
           (tr7-ada state)
           (tr7-ada exact-numbers)
@@ -154,6 +157,80 @@
      (list frame))
     (register-package-frame! 'ada.command_line frame)
     (mirror-package! 'ada.command_line frame env)))
+
+(define *environment-variables* '())
+
+(define (environment-variable-entry name)
+  (let loop ((entries *environment-variables*))
+    (cond ((null? entries) #f)
+          ((string=? (caar entries) name) (car entries))
+          (else (loop (cdr entries))))))
+
+(define (environment-variable-remove name)
+  (let loop ((entries *environment-variables*) (acc '()))
+    (cond ((null? entries) (reverse acc))
+          ((string=? (caar entries) name) (loop (cdr entries) acc))
+          (else (loop (cdr entries) (cons (car entries) acc))))))
+
+(define (environment-variables-list)
+  (map (lambda (entry)
+         (cons (substring (car entry) 0 (string-length (car entry)))
+               (substring (cdr entry) 0 (string-length (cdr entry)))))
+       *environment-variables*))
+
+(define (install-environment-variables-package! env)
+  (let ((frame (make-frame)))
+    (set! *environment-variables*
+          (map (lambda (entry)
+                 (cons (substring (car entry) 0 (string-length (car entry)))
+                       (substring (cdr entry) 0 (string-length (cdr entry)))))
+               (get-environment-variables)))
+    (define-proc!
+     'exists
+     (builtin "ada.environment_variables.exists"
+              (lambda (args)
+                (and (environment-variable-entry (car args)) #t)))
+     (list frame))
+    (define-proc!
+     'value
+     (builtin "ada.environment_variables.value"
+              (lambda (args)
+                (let ((entry (environment-variable-entry (car args))))
+                  (cond
+                    (entry (cdr entry))
+                    ((>= (length args) 2) (cadr args))
+                    (else
+                     (raise-constraint!
+                      "environment variable does not exist"))))))
+     (list frame))
+    (define-proc!
+     'set
+     (builtin "ada.environment_variables.set"
+              (lambda (args)
+                (let ((name (car args))
+                      (value (cadr args)))
+                  (set! *environment-variables*
+                        (cons (cons name value)
+                              (environment-variable-remove name)))
+                  #f)))
+     (list frame))
+    (define-proc!
+     'clear
+     (builtin "ada.environment_variables.clear"
+              (lambda (args)
+                (if (null? args)
+                    (set! *environment-variables* '())
+                    (set! *environment-variables*
+                          (environment-variable-remove (car args))))
+                #f))
+     (list frame))
+    (define-proc!
+     'iterate
+     (builtin "ada.environment_variables.iterate"
+              (lambda (args) #f))
+     (list frame))
+    (register-package-frame! 'ada.environment_variables frame)
+    (mirror-package! 'ada.environment_variables frame env)))
 
 (define (install-exceptions-package! env)
   (let* ((frame (make-frame))

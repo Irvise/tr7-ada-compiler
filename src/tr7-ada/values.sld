@@ -270,6 +270,7 @@
     ((string=? name "ada.text_io.get_line") 'get-line)
     ((string=? name "complex_io.put") 'complex-io-put)
     ((string=? name "complex_io.get") 'complex-io-get)
+    ((string=? name "ada.environment_variables.iterate") 'env-iterate)
     (else 'generic)))
 
 (define (builtin name fn . data)

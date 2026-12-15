@@ -111,6 +111,7 @@
 (define *predefined-package-names*
   '(ada system standard interfaces ascii
     calendar tags exceptions assertions finalization text_io integer_text_io
+    command_line environment_variables complex_io
     float_text_io editing strings maps fixed unbounded latin_1 handling
     characters conversions numerics float_random discrete_random
     elementary_functions complex_types complex_elementary_functions
@@ -340,7 +341,8 @@
     backward blank_when_zero bom_16 bom_16be bom_16le bom_8 boolean both
     bounded_slice bounded_string bounded_wide_string calendar capacity_error center character character_mapping
     character_mapping_function character_range character_ranges character_sequence character_set characters clock close task_id task_identification
-    col communication_error complex complex_elementary_functions complex_type complex_types constraint_error control_set
+    clear col communication_error complex complex_elementary_functions complex_type complex_types constraint_error control_set
+    exists iterate set
     controlled convert count create current_error current_input current_output data_error
     day decode default_aft default_base default_exp default_fore default_width delete
     device_error direction duration e editing element elementary_functions encode

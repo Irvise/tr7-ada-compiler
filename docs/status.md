@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-265 passed, 0 failed, 0 skipped
+266 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -140,6 +140,7 @@ Covered by the differential suite:
 | `command_line` | `Ada.Command_Line` argument count/argument range checks, command name and exit status |
 | `unchecked_deallocation_test` | named generic actuals and controlled designated-object finalization for `Ada.Unchecked_Deallocation` |
 | `complex_io` | `Ada.Text_IO.Complex_IO` string/file `Put` and `Get`, `Layout_Error`, and `Data_Error` handling |
+| `environment_variables` | `Ada.Environment_Variables` existence/value/default queries, set/clear, and callback iteration |
 | `delta_aggregates` | Ada 2022 record, array and string delta aggregates |
 | `base_conversion` | `T'Base(X)` view conversions and predicate-aware membership after ignored assertion policy |
 | `controlled_return` | controlled function result adjustment before local finalization and returned access-valued components surviving finalization |
@@ -218,7 +219,7 @@ Covered by the differential suite:
 | Child units | child package specs/bodies, parent visibility, access-to-subprogram (ACATS `c3a0011`) |
 | Separate units | separate package/subprogram bodies, elaboration-time `Program_Error` (ACATS `c3a0012`) |
 | Protected objects | protected types/objects, discriminants, procedures, functions, entries and barriers (`protected_objects`, `protected_discriminants`) |
-| Predefined library | `Ada.Calendar`, `Ada.Tags`, `Ada.Characters.Latin_1`, `Ada.Characters.Handling`, `Ada.Strings.Fixed/Maps/Bounded/Unbounded`, `Ada.Strings.Wide_Maps/Wide_Fixed/Wide_Bounded/Wide_Unbounded` (partial), wide-wide maps and fixed, `Ada.Text_IO.Editing` pictures and `Decimal_Output`, plus host-backed `Ada.Text_IO` files, standard streams, page/line/column formatting, Integer_IO/Float_IO/Fixed_IO/Decimal_IO/Enumeration_IO, `Ada.Text_IO.Complex_IO`, `Ada.Numerics.Float_Random`/`Discrete_Random`, `Elementary_Functions`/`Generic_Elementary_Functions`, and `Complex_Types`/`Complex_Elementary_Functions` with generic forms |
+| Predefined library | `Ada.Calendar`, `Ada.Command_Line`, `Ada.Environment_Variables`, `Ada.Tags`, `Ada.Characters.Latin_1`, `Ada.Characters.Handling`, `Ada.Strings.Fixed/Maps/Bounded/Unbounded`, `Ada.Strings.Wide_Maps/Wide_Fixed/Wide_Bounded/Wide_Unbounded` (partial), wide-wide maps and fixed, `Ada.Text_IO.Editing` pictures and `Decimal_Output`, plus host-backed `Ada.Text_IO` files, standard streams, page/line/column formatting, Integer_IO/Float_IO/Fixed_IO/Decimal_IO/Enumeration_IO, `Ada.Text_IO.Complex_IO`, `Ada.Numerics.Float_Random`/`Discrete_Random`, `Elementary_Functions`/`Generic_Elementary_Functions`, and `Complex_Types`/`Complex_Elementary_Functions` with generic forms |
 | `fixed_semantics` | fixed-point `Delta`/`Small`, decimal default bounds, conversion quantization, truncation/range checks |
 | `fixed_arithmetic` | typed fixed-point arithmetic, nested expressions, converted operands, float conversion and fixed comparisons |
 | `errors/*` | constant components, character/float subtype violations, string length changes, uncaught `raise`, loop-variable and `in`-parameter assignment, undeclared names/types/use packages, duplicate declarations/subprogram profiles/parameters/record components/enum literals/case choices/exception choices, overlapping case ranges, undeclared or out-of-scope value/type names/package value and type members, access to private package members, obvious literal category mismatches in declarations/assignments, assignment to constants and generic `in` formal objects, generic formal-package actual/instance mismatches, and generic formal-subprogram profile mismatches, misplaced `others`, unresolved `goto`, `exit` outside a loop/unknown label, and illegal `return` forms must fail |
@@ -231,7 +232,7 @@ cases, broader standard file/device semantics and many predefined library
 packages are not implemented. See `docs/compiler.md`.
 
 ACATS is vendored as `third_party/acats`. `make acats` runs the expected-pass
-list in `tests/acats/passing.txt`; the current bootstrap passes 1026 official
+list in `tests/acats/passing.txt`; the current bootstrap passes 1029 official
 tests covering derived types, scalar/wide-character handling, string and
 editing packages, host-backed Text_IO, controlled/tagged/tasking/protected
 objects, generics, aggregates, access types, tasking, and predefined numerics.

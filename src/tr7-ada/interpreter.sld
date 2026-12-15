@@ -792,6 +792,25 @@
                  (image (complex-io-put-image re im fore aft exp)))
             (write-put-target! target image))))))
 
+(define (execute-environment-variables-iterate args env)
+  (when (not (= (length args) 1))
+    (ada-internal-error "Environment_Variables.Iterate needs one Process"))
+  (let* ((value (eval-expr (assoc-value-expr (car args)) env))
+         (proc (cond ((access-value? value)
+                      (when (null-access? value)
+                        (raise-constraint!
+                         "Environment_Variables.Iterate has null Process"))
+                      (location-get (access-value-cell value)))
+                     ((or (procedure-value? value) (builtin? value)) value)
+                     (else
+                      (ada-internal-error
+                       "Environment_Variables.Iterate needs a procedure")))))
+    (for-each
+     (lambda (entry)
+       (call-procedure-with-values proc (list (car entry) (cdr entry)) env))
+     (environment-variables-list))
+    #f))
+
 (define (execute-complex-io-get proc args env)
   (let* ((data (builtin-data proc))
          (complex-type (cadr data))
@@ -1011,6 +1030,7 @@
        data_error layout_error))
     (install-assertions-package! env)
     (install-command-line-package! env)
+    (install-environment-variables-package! env)
     (let ((text-frame (find-package-frame 'ada.text_io)))
       (when text-frame
         (mirror-package! 'ada.text_io text-frame env)
@@ -6954,6 +6974,11 @@
          ((eq? kind 'complex-io-get)
           (set! *statement-call* #f)
           (let ((result (execute-complex-io-get proc args env)))
+            (set! *statement-call* saved-statement-call)
+            result))
+         ((eq? kind 'env-iterate)
+          (set! *statement-call* #f)
+          (let ((result (execute-environment-variables-iterate args env)))
             (set! *statement-call* saved-statement-call)
             result))
          (else
