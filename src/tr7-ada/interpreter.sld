@@ -9804,10 +9804,13 @@
            (register-package-frame! name frame)
            (mirror-package! name frame env)))
         (else
-     (let* ((template (or (find-generic-package-template target)
-                          (ada-internal-error
-                           (string-append "unknown generic package "
-                                          (symbol->string target)))))
+     (let* ((template
+             (or (find-generic-package-template target)
+                 (let ((suffix (symbol-last-suffix target)))
+                   (and suffix (find-generic-package-template suffix)))
+                 (ada-internal-error
+                  (string-append "unknown generic package "
+                                 (symbol->string target)))))
             (formals (expand-generic-formals (vector-ref template 2)))
             (spec (vector-ref template 3))
             (body-decls (vector-ref template 4))
@@ -9901,11 +9904,18 @@
        (apply-use-clauses! (cadddr spec) frame env)
        (exec-declarations (caddr spec) penv)
        (when body-decls
-         (exec-declarations body-decls penv)
-         (let ((signal (execute-body body-stmts penv)))
-           (when (not (eq? signal 'normal))
-             (ada-internal-error
-              "invalid control signal in generic package body"))))
+         (let ((body-env
+                (let ((captured (vector-ref template 6)))
+                  (if captured
+                      (cons frame
+                            (cons formal-frame
+                                  (append captured env)))
+                      penv))))
+           (exec-declarations body-decls body-env)
+           (let ((signal (execute-body body-stmts body-env)))
+             (when (not (eq? signal 'normal))
+               (ada-internal-error
+                "invalid control signal in generic package body")))))
        (set! *package-instance-origins*
              (cons (cons name target) *package-instance-origins*))
        (mirror-package! name frame env))))))
@@ -9954,7 +9964,8 @@
        (if template
            (begin
              (vector-set! template 4 decls)
-             (vector-set! template 5 stmts))
+             (vector-set! template 5 stmts)
+             (vector-set! template 6 env))
            (let* ((frame (or (find-package-frame name)
                              (ada-internal-error "package body without spec")))
                   (penv (package-scope-env frame name env)))
