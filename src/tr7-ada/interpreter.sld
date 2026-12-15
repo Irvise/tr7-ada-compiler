@@ -4334,8 +4334,11 @@
                raw-params))
          (proc (make-procedure (list-ref stmt 1) params #f '() '() env))
          (accept-frame (make-frame)))
-    (bind-arguments! proc args caller-env accept-frame)
-    (execute-body (list-ref stmt 4) (cons accept-frame env))))
+    (let ((copy-outs (bind-arguments! proc args caller-env accept-frame)))
+      (let ((signal (execute-body (list-ref stmt 4)
+                                  (cons accept-frame env))))
+        (perform-argument-copy-outs! copy-outs)
+        signal))))
 
 (define (resume-pending-call pending)
   (let ((resume-call (list-ref pending 4))
@@ -7977,11 +7980,26 @@
           (lookup-type (dotted-name (cadr expr)) env))
      (let* ((type (lookup-type (dotted-name (cadr expr)) env))
             (arg-exprs (map cadr (caddr expr))))
-       (if (or (not (record-type? type)) (not (= (length arg-exprs) 1)))
+       (cond
+         ((and (= (length arg-exprs) 1)
+               (or (scalar-type? type) (enum-type? type)))
+          (let ((source (eval-lvalue (car arg-exprs) env)))
+            (make-location
+             type (location-mutable? source)
+             (lambda ()
+               (require-type type (location-get source) "view conversion"))
+             (lambda (value)
+               (let ((checked (require-type type value "view conversion")))
+                 (location-set! source
+                                (require-type (location-type source)
+                                              checked
+                                              "view conversion")))))))
+         ((or (not (record-type? type)) (not (= (length arg-exprs) 1)))
            (let ((value (eval-conversion type (caddr expr) env)))
              (ada-internal-error
               (string-append "conversion target is not assignable: "
-                             (display-to-string value))))
+                             (display-to-string value)))))
+         (else
            (let ((source (eval-lvalue (car arg-exprs) env)))
              (make-location
               type (location-mutable? source)
@@ -8004,7 +8022,7 @@
                                             (copy-value
                                              (location-get (cdr entry)))))))
                        (record-value-fields value))
-                      (location-set! source value)))))))))
+                      (location-set! source value))))))))))
     ((and (pair? expr) (eq? (car expr) 'apply))
      (or (location-of-object expr env)
          (let* ((base-expr (cadr expr))
@@ -8490,6 +8508,19 @@
            (list (car p) (cadr p) resolved (cadddr p))))
        params))
 
+(define (perform-argument-copy-outs! copy-outs)
+  (for-each
+   (lambda (entry)
+     (let ((location (car entry))
+           (actual-type (cadr entry))
+           (formal-cell (caddr entry))
+           (name (cadddr entry)))
+       (location-set! location
+                      (require-type actual-type
+                                    (location-get formal-cell)
+                                    "out parameter"))))
+   copy-outs))
+
 (define (bind-arguments! proc arg-asts caller-env frame)
   (let* ((params (procedure-params proc))
          (n (length params))
@@ -8517,8 +8548,9 @@
           (set! positional (+ positional 1)))
          (else (ada-internal-error (string-append "invalid argument association " (display-to-string assoc))))))
      arg-asts)
-    (let loop ((index 0))
-      (when (< index n)
+    (let loop ((index 0) (copy-outs '()))
+      (if (>= index n)
+          (reverse copy-outs)
         (let* ((param (list-ref params index))
                (name (car param))
                (mode (cadr param))
@@ -8541,9 +8573,27 @@
                   (list frame))
                  (ada-internal-error
                   (string-append "missing argument for "
-                                 (symbol->string name)))))
+                                 (symbol->string name))))
+             (loop (+ index 1) copy-outs))
             ((memq mode '(out in-out))
-             (define-object! name (eval-lvalue arg caller-env) (list frame)))
+             (let ((location (eval-lvalue arg caller-env)))
+               (if (or (scalar-type? type) (enum-type? type)
+                       (access-type? type))
+                   (let* ((formal-cell
+                           (make-cell
+                            type #t
+                            (if (eq? mode 'in-out)
+                                (require-type type (location-get location)
+                                              (symbol->string name))
+                                (default-value type)))))
+                     (define-object! name formal-cell (list frame))
+                     (loop (+ index 1)
+                           (cons (list location (location-type location)
+                                       formal-cell name)
+                                 copy-outs)))
+                   (begin
+                     (define-object! name location (list frame))
+                     (loop (+ index 1) copy-outs)))))
             (else
              (let ((value (copy-value
                            (require-type type
@@ -8553,8 +8603,8 @@
                  (record-value-set-constrained! value #t))
                (register-string-bound-for-type! type value)
                (define-object! name (make-cell type (if (eq? mode 'in) #f #t) value)
-                               (list frame))))))
-        (loop (+ index 1))))))
+                               (list frame))
+               (loop (+ index 1) copy-outs)))))))))
 
 (define (invoke-function-value proc value)
   (cond
@@ -8632,7 +8682,7 @@
     (when *trace?*
       (trace-line "CALL" (procedure-name proc) (length saved-stack)))
     (set! *call-stack* (cons (procedure-name proc) saved-stack))
-    (bind-arguments! proc arg-asts caller-env frame)
+    (let ((copy-outs (bind-arguments! proc arg-asts caller-env frame)))
     (let ((call-env (cons frame (procedure-env proc))))
       (exec-declarations (procedure-decls proc) call-env)
       (set! *return-type* (procedure-return proc))
@@ -8663,8 +8713,9 @@
                    (if #f #f)
                    (ada-internal-error "procedure returned a value"))))
           (else (ada-internal-error "invalid control signal in procedure")))))
+          (perform-argument-copy-outs! copy-outs)
           (finalize-controlled-in-frame! frame)
-          result))))))))))
+          result)))))))))))
 
 ;; ---------------------------------------------------------------------------
 ;;; Declarations
