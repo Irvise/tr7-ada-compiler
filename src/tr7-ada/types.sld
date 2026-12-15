@@ -114,6 +114,7 @@
     string->character-array
     coerce-value-to-type
     dim-count
+    integer-type-width
     array-value?
     array-value-type
     array-value-low
@@ -588,4 +589,11 @@
 (define (dim-count d)
   (max 0 (+ (- (discrete-position (caddr d))
                (discrete-position (cadr d))) 1)))
+
+(define (integer-type-width low high)
+  (if (and (number? low) (number? high) (> low high))
+      0
+      (max (string-length (ada-integer-image (or low 0)))
+           (string-length (ada-integer-image (or high 0))))))
+
 ))

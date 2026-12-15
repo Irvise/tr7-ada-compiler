@@ -207,7 +207,8 @@
     compose_from_polar conjugate sqrt log exp ** sin cos tan cot arcsin
     arccos arctan arccot sinh cosh tanh coth arcsinh arccosh arctanh
     arccoth argument to_unbounded_wide_string to_wide_string
-    null_unbounded_wide_string abs))
+    null_unbounded_wide_string abs min_int max_int storage_unit word_size
+    max_binary_modulus max_nonbinary_modulus))
 
 (define (collect-type-names tree acc)
   (cond

@@ -49,6 +49,9 @@ documented below and in `docs/known-issues.md`.
   - nested and `others` aggregates, row-major indexing, per-dimension
     attributes (`'First (N)`, `'Last (N)`, `'Length (N)`, `'Range (N)`);
   - anonymous `array (...)` types in object declarations.
+- `Ada.System`-style package constants (`Min_Int`, `Max_Int`, `Storage_Unit`,
+  modular maxima) and width/length attributes over derived/constrained/null
+  ranges and string subtypes.
 - Record types (including `limited record` and `limited null record`) and
   record components, including per-component default
   expressions.

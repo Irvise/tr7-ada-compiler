@@ -578,13 +578,29 @@
     (install-elementary-functions-package! env)
     (install-predefined-complex-packages! env)
     (install-float-random-package! env)
-    (let ((address-type (make-scalar-type 'address 'integer 0 2305843009213693951)))
+    (let ((address-type (make-scalar-type 'address 'integer 0 2305843009213693951))
+          (integer-type (lookup-type 'integer env))
+          (frame (make-frame)))
       (define-type! 'address address-type env)
-      (define-type! 'system.address address-type env)
       (define-object! 'null_address
                       (make-cell address-type #f 0) env)
-      (define-object! 'system.null_address
-                      (make-cell address-type #f 0) env))
+      (define-type! 'address address-type (list frame))
+      (define-object! 'null_address
+                      (make-cell address-type #f 0) (list frame))
+      (define-object! 'min_int
+                      (make-cell integer-type #f min-integer) (list frame))
+      (define-object! 'max_int
+                      (make-cell integer-type #f max-integer) (list frame))
+      (define-object! 'storage_unit
+                      (make-cell integer-type #f 8) (list frame))
+      (define-object! 'word_size
+                      (make-cell integer-type #f 64) (list frame))
+      (define-object! 'max_binary_modulus
+                      (make-cell integer-type #f 4294967296) (list frame))
+      (define-object! 'max_nonbinary_modulus
+                      (make-cell integer-type #f 4294967295) (list frame))
+      (register-package-frame! 'system frame)
+      (mirror-package! 'system frame env))
     (let ((builtins (make-builtins)))
       (for-each
        (lambda (entry) (define-proc! (car entry) (cdr entry) env))
@@ -913,8 +929,18 @@
 (define (constrain-range-type base low high)
   (cond
     ((scalar-type? base)
-     (let ((base-low (scalar-base-low base))
-           (base-high (scalar-base-high base)))
+     (let* ((low (if (and low (number? low)
+                          (eq? (scalar-base base) 'integer)
+                          (not (exact-integer? low)))
+                     (let ((v (exact low))) (if (integer? v) v low))
+                     low))
+            (high (if (and high (number? high)
+                           (eq? (scalar-base base) 'integer)
+                           (not (exact-integer-value? high)))
+                      (let ((v (exact high))) (if (integer? v) v high))
+                      high))
+            (base-low (scalar-base-low base))
+            (base-high (scalar-base-high base)))
        (if (or (and base-low (number-value? low) (< low base-low))
                (and base-high (number-value? high) (> high base-high))
                (and (scalar-low base) (number-value? low)
@@ -991,7 +1017,13 @@
                         (if (and (pair? v) (eq? (car v) 'range))
                             (list (cadr v) (caddr v))
                             (ada-internal-error "invalid string range"))))))
-            (make-string-type (type-name base) (car bounds) (cadr bounds))))
+            (let ((low (car bounds))
+                  (high (cadr bounds)))
+              (when (and (number? low) (number? high) (<= low high)
+                         (or (< low 1) (> high max-integer)))
+                (raise-constraint!
+                 "string index constraint is outside Positive"))
+              (make-string-type (type-name base) low high))))
          ((record-type? base)
           (specialize-record-type-with-constraints base constraints env))
          ((protected-type? base)
@@ -1643,10 +1675,7 @@
              (max (string-length (ada-image (scalar-low base) #f))
                   (string-length (ada-image (scalar-high base) #f))))
             ((integer)
-             (max (string-length (ada-integer-image
-                                  (or (scalar-low base) 0)))
-                  (string-length (ada-integer-image
-                                  (or (scalar-high base) 0)))))
+             (integer-type-width (scalar-low base) (scalar-high base)))
             ((character)
              (max (string-length (ada-character-image
                                   (or (scalar-low base) (integer->char 0))))
@@ -3021,10 +3050,7 @@
              (max (string-length (ada-image (scalar-low base) #f))
                   (string-length (ada-image (scalar-high base) #f))))
             ((integer)
-             (max (string-length (ada-integer-image
-                                  (or (scalar-low base) 0)))
-                  (string-length (ada-integer-image
-                                  (or (scalar-high base) 0)))))
+             (integer-type-width (scalar-low base) (scalar-high base)))
             ((character)
              (max (string-length (ada-character-image
                                   (or (scalar-low base) (integer->char 0))))
@@ -3754,6 +3780,12 @@
       ((length)
        (let ((dimension (attribute-dimension arg-exprs env)))
          (cond ((string? base) (string-length base))
+               ((string-type? base)
+                (if (string-high base)
+                    (max 0 (+ (- (string-high base)
+                                 (or (string-low base) 1)) 1))
+                    (ada-internal-error
+                     "'Length is not defined for this string type")))
                ((array-value? base)
                 (let ((dim (dimension-at (array-value-dims base) dimension)))
                   (max 0 (+ (- (caddr dim) (cadr dim)) 1))))
@@ -3909,10 +3941,7 @@
              (max (string-length (ada-image (scalar-low base) #f))
                   (string-length (ada-image (scalar-high base) #f))))
             ((integer)
-             (max (string-length (ada-integer-image
-                                  (or (scalar-low base) 0)))
-                  (string-length (ada-integer-image
-                                  (or (scalar-high base) 0)))))
+             (integer-type-width (scalar-low base) (scalar-high base)))
             ((character)
              (max (string-length (ada-character-image
                                   (or (scalar-low base) (integer->char 0))))
@@ -5560,7 +5589,21 @@
                        (low (and (car (cddddr def))
                                  (eval-expr (car (cddddr def)) env)))
                        (high (and (cadr (cddddr def))
-                                  (eval-expr (cadr (cddddr def)) env))))
+                                  (eval-expr (cadr (cddddr def)) env)))
+                       (low (if (and low (number? low)
+                                     (not (exact-integer? low))
+                                     (scalar-type? base)
+                                     (eq? (scalar-base base) 'integer))
+                                (let ((v (exact low)))
+                                  (if (integer? v) v low))
+                                low))
+                       (high (if (and high (number? high)
+                                      (not (exact-integer? high))
+                                      (scalar-type? base)
+                                      (eq? (scalar-base base) 'integer))
+                                 (let ((v (exact high)))
+                                   (if (integer? v) v high))
+                                 high)))
                   (case (type-tag base)
                     ((scalar)
                      (if (eq? (scalar-base base) 'float)

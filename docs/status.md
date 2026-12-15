@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-144 passed, 0 failed, 0 skipped
+146 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -35,6 +35,8 @@ Covered by the differential suite:
 | `case_ranges` | disjoint integer case choice ranges and alternatives |
 | `scoped_names` | nested subprogram/block lexical scopes, shadowing and parameter visibility |
 | `limited_record` | limited record and limited null record type definitions |
+| `attributes_width_length` | integer Width null/derived ranges and constrained/string-null subtype Length |
+| `system_constants` | System Min_Int/Max_Int/Storage_Unit package constants |
 | `forward_completion` | subprogram forward declaration completed by a body in the same declarative part |
 | `goto_labels` | Ada 83 labels (`<<label>>` and identifier labels), forward/backward `goto`, loops, and block exit |
 | `nested` | nested functions, captured variables, mutual recursion, forward declarations |
