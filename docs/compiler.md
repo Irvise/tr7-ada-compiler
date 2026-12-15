@@ -226,9 +226,10 @@ documented below and in `docs/known-issues.md`.
   selections and chained string-slice indexing. Operator-symbol calls and
   parameterless function results can be indexed or sliced, including string
   literal operators such as `"&" ("AB", "CD") (3)`. Null access prefixes on
-  task and array attributes raise catchable `Constraint_Error`, and
-  assignment through access-parameter components is permitted in static
-  checks.
+  task and array attributes raise catchable `Constraint_Error`, as do
+  indexing or slicing null access values and parameterless functions returning
+  null access values. Assignment through access-parameter components is
+  permitted in static checks.
 - Derived primitive subprograms are inherited for scalar, enumeration,
   array and record types, including nested-package and derived-array
   expanded names. Selecting an absent variant record component raises a
