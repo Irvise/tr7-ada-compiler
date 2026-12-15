@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-261 passed, 0 failed, 0 skipped
+262 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -136,6 +136,7 @@ Covered by the differential suite:
 | `target_name_scopes` | target name `@` stays scoped to the caller's assignment RHS and is rejected inside called subprograms |
 | `assertion_policies` | separate `Static_Predicate` and `Dynamic_Predicate` assertion policies |
 | `assertion_message` | `pragma Assert` message expression preserved as `Assertion_Error` message |
+| `task_entry_return` | simple `return` in accepted task entries and protected entry bodies completes that body |
 | `delta_aggregates` | Ada 2022 record, array and string delta aggregates |
 | `base_conversion` | `T'Base(X)` view conversions and predicate-aware membership after ignored assertion policy |
 | `controlled_return` | controlled function result adjustment before local finalization and returned access-valued components surviving finalization |
@@ -227,7 +228,7 @@ cases, broader standard file/device semantics and many predefined library
 packages are not implemented. See `docs/compiler.md`.
 
 ACATS is vendored as `third_party/acats`. `make acats` runs the expected-pass
-list in `tests/acats/passing.txt`; the current bootstrap passes 1023 official
+list in `tests/acats/passing.txt`; the current bootstrap passes 1024 official
 tests covering derived types, scalar/wide-character handling, string and
 editing packages, host-backed Text_IO, controlled/tagged/tasking/protected
 objects, generics, aggregates, access types, tasking, and predefined numerics.

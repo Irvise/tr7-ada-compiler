@@ -5060,7 +5060,10 @@
                         (exec-declarations decls task-env)
                         (let ((signal (execute-body body task-env)))
                           (task-value-set-done! task #t)
-                          (if (not (eq? signal 'normal))
+                          (if (not (or (eq? signal 'normal)
+                                       (and (pair? signal)
+                                            (eq? (car signal) 'return)
+                                            (eq? (cadr signal) 'no-value))))
                               (ada-internal-error
                                "invalid control signal in task body"))
                           ((*task-return*) 'done)))))))))
@@ -5160,7 +5163,10 @@
       (let ((signal (execute-body (list-ref stmt 4)
                                   (cons accept-frame env))))
         (perform-argument-copy-outs! copy-outs)
-        signal))))
+        (if (and (pair? signal) (eq? (car signal) 'return)
+                 (eq? (cadr signal) 'no-value))
+            'normal
+            signal)))))
 
 (define (resume-pending-call pending)
   (let ((resume-call (list-ref pending 4))
