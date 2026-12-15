@@ -307,7 +307,14 @@ documented below and in `docs/known-issues.md`.
   equality otherwise. `use all type` imports enumeration literals and matching
   primitive operators, `System.Fine_Delta`/`System.Tick` are provided, and
   expanded `Standard."op"` calls bypass user-defined operator overloads.
-  Positional extension aggregate associations fill extension components
+  Boolean-indexed array dimensions distinguish bounded False bounds from
+  unconstrained dimensions across subtype constraints, aggregates, and
+  assignments; top-level generic package specs and generic actual function
+  calls are supported. `Ada.Exceptions.Exception_Id` with `'Identity`,
+  `System.Address` stable object addresses, `Ada.Task_Identification`
+  (`Task_Id`, `Null_Task_Id`, task `'Identity`), `Ada.Strings.Wide_Maps` /
+  `Wide_Wide_Maps` range types and sets, and wide/wide-wide bounded and
+  unbounded string helper packages are implemented. Positional extension aggregate associations fill extension components
   after inherited ancestor components. Selected allocator, access-type and
   numeric package conformance tests are verified against GNAT.
 - Derived primitive subprograms are inherited for scalar, enumeration,

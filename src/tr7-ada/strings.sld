@@ -208,6 +208,22 @@
     (define-type! 'wide_character_mapping_function
                  (make-access-type 'wide_character_mapping_function #f)
                  (list wm-frame))
+    (let* ((range-type
+            (make-record-type
+             'wide_character_range
+             (list (list 'low (lookup-type 'wide_character env)
+                         (make-field-default #f env
+                                             (lookup-type 'wide_character env)))
+                   (list 'high (lookup-type 'wide_character env)
+                         (make-field-default #f env
+                                             (lookup-type 'wide_character env))))))
+           (ranges-dims (list (list 'wide_character_range #f #f)))
+           (ranges-type
+            (make-array-type-dims
+             'wide_character_ranges 'wide_character_range 1 #f range-type
+             'wide_character_ranges ranges-dims)))
+      (define-type! 'wide_character_range range-type (list wm-frame))
+      (define-type! 'wide_character_ranges ranges-type (list wm-frame)))
     (define-object! 'identity
                     (make-cell mapping-type #f
                                (identity-character-mapping mapping-type))
@@ -711,7 +727,7 @@
 (define (install-wide-wide-package! env)
   (define-type! 'wide_wide_character
                (make-scalar-type 'wide_wide_character 'character
-                                 (integer->char 0) (integer->char 65535))
+                                 (integer->char 0) (integer->char 1114111))
                env)
   (define-type! 'wide_wide_string (make-string-type 'wide_wide_string 1 #f)
                env)
@@ -729,13 +745,13 @@
          (boolean-type (lookup-type 'boolean env))
          (character-type (lookup-type 'character env))
          (sequence-type (make-string-type 'wide_wide_character_sequence 1 #f))
-         (set-dims (list (list 'wide_wide_character 0 65535)))
+         (set-dims (list (list 'wide_wide_character 0 1114111)))
          (set-type (make-array-type-dims
-                    'wide_wide_character_set 'wide_wide_character 0 65535
+                    'wide_wide_character_set 'wide_wide_character 0 1114111
                     boolean-type 'wide_wide_character_set set-dims))
          (mapping-type (make-array-type-dims
                         'wide_wide_character_mapping 'wide_wide_character
-                        0 65535 character-type
+                        0 1114111 character-type
                         'wide_wide_character_mapping set-dims)))
     (define-type! 'wide_wide_character_sequence sequence-type (list wm-frame))
     (define-type! 'wide_wide_character_set set-type (list wm-frame))
@@ -743,6 +759,22 @@
     (define-type! 'wide_wide_character_mapping_function
                  (make-access-type 'wide_wide_character_mapping_function #f)
                  (list wm-frame))
+    (let* ((range-type
+            (make-record-type
+             'wide_wide_character_range
+             (list (list 'low (lookup-type 'wide_wide_character env)
+                         (make-field-default #f env
+                                             (lookup-type 'wide_wide_character env)))
+                   (list 'high (lookup-type 'wide_wide_character env)
+                         (make-field-default #f env
+                                             (lookup-type 'wide_wide_character env))))))
+           (ranges-dims (list (list 'wide_wide_character_range #f #f)))
+           (ranges-type
+            (make-array-type-dims
+             'wide_wide_character_ranges 'wide_wide_character_range 1 #f range-type
+             'wide_wide_character_ranges ranges-dims)))
+      (define-type! 'wide_wide_character_range range-type (list wm-frame))
+      (define-type! 'wide_wide_character_ranges ranges-type (list wm-frame)))
     (define-object! 'identity
                     (make-cell mapping-type #f
                                (identity-character-mapping mapping-type))
@@ -1100,6 +1132,19 @@
 
 (define (character-set-from-value type value)
   (let ((set (make-empty-character-set type)))
+    (define (add-range! low high)
+      (let loop ((i (char->integer low)))
+        (when (<= i (char->integer high))
+          (vector-set! (array-value-elems set) i #t)
+          (loop (+ i 1)))))
+    (define (add-record! record)
+      (let ((low (location-get
+                  (record-field-location record 'low)))
+            (high (location-get
+                   (record-field-location record 'high))))
+        (if (and (char? low) (char? high))
+            (add-range! low high)
+            (ada-internal-error "To_Set range needs characters"))))
     (cond
       ((char? value) (character-set-add! set value))
       ((string? value)
@@ -1107,6 +1152,14 @@
          (when (< i (string-length value))
            (character-set-add! set (string-ref value i))
            (loop (+ i 1)))))
+      ((record-value? value) (add-record! value))
+      ((array-value? value)
+       (let* ((elems (array-value-elems value))
+              (n (vector-length elems)))
+         (let loop ((i 0))
+           (when (< i n)
+             (add-record! (vector-ref elems i))
+             (loop (+ i 1))))))
       (else (ada-internal-error "To_Set needs a character or string")))
     set))
 
@@ -1856,6 +1909,39 @@
        (reverse (frame-slot frame 2)))
       (register-package-frame! 'ada.strings.wide_unbounded wide-frame)
       (mirror-package! 'ada.strings.wide_unbounded wide-frame env))
+    (let ((wide-wide-frame (make-frame)))
+      (for-each
+       (lambda (entry)
+         (let ((name (car entry)))
+           (define-object!
+            (cond ((eq? name 'null_unbounded_string)
+                   'null_unbounded_wide_wide_string)
+                  (else name))
+            (cdr entry) (list wide-wide-frame))))
+       (reverse (frame-slot frame 0)))
+      (for-each
+       (lambda (entry)
+         (let ((name (car entry)))
+           (define-type!
+            (if (eq? name 'unbounded_string)
+                'unbounded_wide_wide_string
+                name)
+            (cdr entry) (list wide-wide-frame))))
+       (reverse (frame-slot frame 1)))
+      (for-each
+       (lambda (entry)
+         (let ((name (car entry)))
+           (define-proc!
+            (cond ((eq? name 'to_unbounded_string)
+                   'to_unbounded_wide_wide_string)
+                  ((eq? name 'to_string) 'to_wide_wide_string)
+                  (else name))
+            (cdr entry) (list wide-wide-frame))))
+       (reverse (frame-slot frame 2)))
+      (register-package-frame! 'ada.strings.wide_wide_unbounded
+                               wide-wide-frame)
+      (mirror-package! 'ada.strings.wide_wide_unbounded
+                       wide-wide-frame env))
     (register-package-frame! 'ada.strings.unbounded frame)
     (mirror-package! 'ada.strings.unbounded frame env)
     (register-package-frame! 'unbounded frame)

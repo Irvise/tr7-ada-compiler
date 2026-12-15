@@ -122,9 +122,11 @@ run_acats_test() {
   # Minimal Report support package shipped with this repository.
   cp "$ROOT"/tests/acats/support/report.ads "$out/" 2>/dev/null || true
   cp "$ROOT"/tests/acats/support/report.adb "$out/" 2>/dev/null || true
+  cp "$ROOT"/tests/acats/support/impdef.ada "$out/" 2>/dev/null || true
   case "$test" in
     c392d*) cp "$ROOT"/tests/acats/support/f392d00.a "$out/" 2>/dev/null || true ;;
     c433a*) cp "$ACATS_DIR"/support/f433a00.a "$out/" 2>/dev/null || true ;;
+    c452a*) cp "$ACATS_DIR"/support/f452a00.a "$out/" 2>/dev/null || true ;;
     cxf3a*) cp "$ROOT"/tests/acats/support/fxf3a00.a "$out/" 2>/dev/null || true ;;
     c350a*) cp "$ACATS_DIR"/support/f350a00.a "$out/" 2>/dev/null || true ;;
     c350b*) cp "$ACATS_DIR"/support/f350b00.a "$out/" 2>/dev/null || true ;;

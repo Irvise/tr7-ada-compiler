@@ -40,6 +40,19 @@
 
 (define *aggregate-base-dims* '())
 (define *aggregate-choice-cache* #f)
+(define *object-address-counter* 0)
+(define *object-addresses* (make-hash-table eq? hash-by-identity))
+
+(define (object-address-value location)
+  (if (not location)
+      0
+      (let ((existing
+             (hash-table-ref/default *object-addresses* location #f)))
+        (or existing
+            (let ((address (+ *object-address-counter* 1)))
+              (set! *object-address-counter* address)
+              (hash-table-set! *object-addresses* location address)
+              address)))))
 
 ;; ---------------------------------------------------------------------------
 ;;; Small helpers
@@ -571,6 +584,7 @@
     (install-calendar-package! env)
     (install-tags-package! env)
     (install-exceptions-package! env)
+    (install-task-identification-package! env)
     (install-strings-package! env)
     (install-unbounded-package! env)
     (install-editing-package! env)
@@ -893,7 +907,7 @@
     ((eq? (car index) 'index-attribute-range)
      (let ((value (eval-expr (cadr index) env)))
        (if (and (pair? value) (eq? (car value) 'range))
-           (list 'integer (cadr value) (caddr value))
+           (list 'integer (cadr value) (caddr value) #t)
            (ada-internal-error "invalid array index attribute range"))))
     ((eq? (car index) 'index-range)
      (let* ((name (or (cadr index) 'integer))
@@ -916,16 +930,16 @@
                       (raise-constraint!
                        "array index range is outside its subtype")))
                 (ada-internal-error "invalid enumeration index bounds")))))
-       (list name low high)))
+       (list name low high #t)))
     (else
      (let ((it (lookup-type (cadr index) env)))
        (cond
          ((and it (scalar-type? it))
-          (list (cadr index) (scalar-low it) (scalar-high it)))
+          (list (cadr index) (scalar-low it) (scalar-high it) #t))
          ((and it (enum-type? it))
           (list (cadr index)
                 (make-enum-value it (enum-low it))
-                (make-enum-value it (enum-high it))))
+                (make-enum-value it (enum-high it)) #t))
          (else (ada-internal-error "invalid array index type")))))))
 
 (define (specialize-record-type-with-constraints base constraints env)
@@ -1278,7 +1292,7 @@
                                                 (cadr bounds) index-type))))
                                 (raise-constraint!
                                  "array index constraint outside index subtype")))
-                            (list (car base-dim) (car bounds) (cadr bounds))))
+                            (list (car base-dim) (car bounds) (cadr bounds) #t)))
                         constraints (array-type-dims designated))))
               (if (access-type? base)
                   (make-access-type
@@ -1398,6 +1412,12 @@
     ((bounded-string) (make-bounded-value (caddr type) ""))
     ((unbounded-string) (make-unbounded ""))
     ((tag-type) (make-tag #f ""))
+    ((exception-id)
+     (let ((default (type-default-value (type-name type))))
+       (if default default (make-exception-object 'null_id))))
+    ((task-id)
+     (let ((default (type-default-value (type-name type))))
+       (if default default (make-task-value #f))))
     ((protected-type) (make-protected-object type))
     ((task-type) (make-task-value type))
     ((string)
@@ -1412,7 +1432,7 @@
          ""))
     ((array)
      (let ((dims (array-type-dims type)))
-       (if (any (lambda (d) (or (not (cadr d)) (not (caddr d)))) dims)
+       (if (any (lambda (d) (dim-unbounded? d)) dims)
            (ada-internal-error "unconstrained array requires a constraint"))
        (let* ((low (array-low type))
               (high (array-high type))
@@ -2049,7 +2069,7 @@
     ((and (number-value? bound)) (+ bound offset))
     ((and index-type (scalar-type? index-type)
           (boolean-value? bound))
-     bound)
+     (if (or bound (<= offset 0)) bound #t))
     (else bound)))
 
 (define (infer-assoc-bounds assoc env)
@@ -2097,10 +2117,11 @@
                                   rest))
                (existing-low (cadr dim))
                (existing-high (caddr dim))
+               (existing-bounded (dim-bounded? dim))
                (inferred
-                (if (and existing-low existing-high)
+                (if existing-bounded
                     (list existing-low existing-high)
-                    (let loop ((as assocs) (lo #f) (hi #f) (positions 0))
+                    (let loop ((as assocs) (lo 'none) (hi 'none) (positions 0))
                       (cond
                         ((null? as)
                          (if (> positions 0)
@@ -2111,17 +2132,25 @@
                                      (cond
                                        ((and index-type
                                              (scalar-type? index-type)
-                                             (scalar-low index-type))
+                                             (or (scalar-low index-type)
+                                                 (eq? (scalar-base index-type)
+                                                      'boolean)))
                                         (scalar-low index-type))
                                        ((and index-type (enum-type? index-type))
                                         (make-enum-value
                                          index-type (enum-low index-type)))
                                        (else 1)))
-                                    (low (or existing-low default-low))
-                                    (high (advance-dimension-bound
-                                           index-type low (- positions 1))))
+                                    (low (if (eq? lo 'none)
+                                             default-low
+                                             lo))
+                                    (high (if (eq? hi 'none)
+                                              (advance-dimension-bound
+                                               index-type low (- positions 1))
+                                              hi)))
                                (list low high))
-                             (if lo (list lo hi) #f)))
+                             (if (eq? lo 'none)
+                                 #f
+                                 (list lo (if (eq? hi 'none) lo hi)))))
                         (else
                          (let ((assoc (car as)))
                            (case (car assoc)
@@ -2129,24 +2158,28 @@
                               (loop (cdr as) lo hi (+ positions 1)))
                              ((named choices)
                               (let ((b (infer-assoc-bounds assoc env)))
-                                (if (and b (car b))
-                                    (let* ((lo (if (or (not lo)
-                                                       (< (comparison-value (car b))
+                                (if b
+                                    (let* ((blo (car b))
+                                           (bhi (cadr b))
+                                           (lo (if (or (eq? lo 'none)
+                                                       (< (comparison-value blo)
                                                           (comparison-value lo)))
-                                                   (car b) lo))
-                                           (hi (if (or (not hi)
-                                                       (> (comparison-value (cadr b))
+                                                   blo lo))
+                                           (hi (if (or (eq? hi 'none)
+                                                       (> (comparison-value bhi)
                                                           (comparison-value hi)))
-                                                   (cadr b) hi)))
-                                      (loop (cdr as) lo hi positions))
+                                                   bhi hi)))
+                                      (loop (cdr as) lo hi (+ positions 1)))
                                     (loop (cdr as) lo hi positions))))
                              (else (loop (cdr as) lo hi positions)))))))))
-               (low (if (and existing-low existing-high)
+               (low (if existing-bounded
                         existing-low
-                        (or (car inferred) existing-low)))
-               (high (if (and existing-low existing-high)
+                        (if inferred (car inferred) existing-low)))
+               (high (if existing-bounded
                          existing-high
-                         (or (cadr inferred) existing-high)))
+                         (if inferred (cadr inferred) existing-high)))
+               (result-bounded?
+                (or existing-bounded (and inferred #t)))
                (rest-dims
                 (if (null? rest)
                     '()
@@ -2166,9 +2199,11 @@
                         ((not nested) rest)
                         ((eq? (car nested) 'string)
                          (let* ((d (car rest))
-                                (low (or (cadr d) 1))
+                                (low (if (dim-bounded? d)
+                                         (cadr d)
+                                         (or (cadr d) 1)))
                                 (high (+ low (string-length (cadr nested)) -1)))
-                           (list (list (car d) low high))))
+                           (list (list (car d) low high #t))))
                         (else
                          (let ((nested-assocs (cadr nested)))
                            (if (and (any (lambda (assoc)
@@ -2187,12 +2222,16 @@
                                (infer-array-dimensions
                                 original-rest nested-assocs env
                                 original-rest)))))))))
-          (cons (list (car dim) low high)
-                rest-dims)))))(define (inferred-aggregate-array-type type assocs env)
+          (cons (if result-bounded?
+                    (list (car dim) low high #t)
+                    (list (car dim) low high))
+                rest-dims)))))
+
+(define (inferred-aggregate-array-type type assocs env)
   (let* ((base-dims (array-type-dims type))
          (probe-dims (map (lambda (d) (list (car d) #f #f)) base-dims))
          (dims (infer-array-dimensions probe-dims assocs env base-dims)))
-    (if (any (lambda (d) (or (not (cadr d)) (not (caddr d)))) dims)
+    (if (any (lambda (d) (dim-unbounded? d)) dims)
         type
         (begin
           (validate-array-dim-bounds! dims env)
@@ -2215,12 +2254,12 @@
     ((array-type? type)
      (let* ((base-dims (array-type-dims type))
             (unconstrained-dims?
-             (any (lambda (d) (or (not (cadr d)) (not (caddr d))))
+             (any (lambda (d) (dim-unbounded? d))
                   base-dims))
             (dims (if unconstrained-dims?
                       (infer-array-dimensions base-dims assocs env)
                       base-dims)))
-       (if (any (lambda (d) (or (not (cadr d)) (not (caddr d)))) dims)
+       (if (any (lambda (d) (dim-unbounded? d)) dims)
            (ada-internal-error
             (string-append "unconstrained array aggregate needs a constraint: "
                            (symbol->string (type-name type)) " "
@@ -2422,7 +2461,7 @@
        (cond
          ((record-value? base) (record-value-constrained? base))
          ((array-type? base)
-          (not (any (lambda (d) (or (not (cadr d)) (not (caddr d))))
+          (not (any (lambda (d) (dim-unbounded? d))
                     (array-type-dims base))))
          ((record-type? base)
           (or (not (discriminated-record-type? base))
@@ -2466,7 +2505,9 @@
                       (make-access-type (fresh-anonymous-type-name) #f)
                       (make-cell #f #t value))))))))
       ((address)
-       0)
+       (let ((location (guard (e (#t #f))
+                        (location-of-object base-expr env))))
+         (if location (object-address-value location) 0)))
       ((position)
        0)
       ((first_bit)
@@ -2803,7 +2844,7 @@
          (source-dims (array-value-dims value)))
     (unless (= (length target-dims) (length source-dims))
       (raise-constraint! "allocator array rank mismatch"))
-    (if (not (any (lambda (d) (or (not (cadr d)) (not (caddr d))))
+    (if (not (any (lambda (d) (dim-unbounded? d))
                   target-dims))
         (begin
           (for-each
@@ -2845,7 +2886,9 @@
           (array-membership-bounds-match? item value)
           (type-accepts? item value)))
     ((or (scalar-type? item) (enum-type? item)
-         (string-type? item) (record-type? item) (access-type? item))
+         (string-type? item) (record-type? item) (access-type? item)
+         (task-type? item) (protected-type? item)
+         (class-wide-type? item))
      (type-accepts? item value))
     (else (value-equal? value item))))
 
@@ -2854,6 +2897,7 @@
        (or (scalar-type? item) (enum-type? item)
            (string-type? item) (array-type? item)
            (record-type? item) (access-type? item)
+           (task-type? item) (protected-type? item)
            (class-wide-type? item))))
 
 (define (membership-primitive-equality-type? tested-type value tested-names)
@@ -2956,7 +3000,7 @@
                (type
                 (if (and (array-type? declared-type)
                          (any (lambda (d)
-                                (or (not (cadr d)) (not (caddr d))))
+                                (dim-unbounded? d))
                               (array-type-dims declared-type))
                          init
                          (aggregate-expression? init))
@@ -2964,7 +3008,7 @@
                            (dims (infer-array-dimensions
                                   base-dims (cadr init) env)))
                       (when (any (lambda (d)
-                                   (or (not (cadr d)) (not (caddr d))))
+                                   (dim-unbounded? d))
                                  dims)
                         (raise-constraint!
                          "allocator aggregate needs array bounds"))
@@ -3314,6 +3358,8 @@
 
 (define (nullary-function-call proc env)
   (cond
+    ((builtin? proc)
+     (eval-procedure-call proc '() env))
     ((procedure-callable-nullary? proc)
      (eval-procedure-call proc '() env))
     ((overload-set? proc)
@@ -4171,9 +4217,12 @@
 (define (activate-tasks-in-frame! frame)
   (for-each
    (lambda (entry)
-     (let ((location (cdr entry)))
-       (when (task-value? (location-get location))
-         (activate-task! (location-get location)))))
+     (let* ((location (cdr entry))
+            (value (location-get location)))
+       (when (and (task-value? value)
+                  (let ((type (task-value-type value)))
+                    (and (pair? type) (task-type? type))))
+         (activate-task! value))))
    (frame-slot frame 0)))
 
 (define (find-primitive-operation name type env)
@@ -4732,7 +4781,7 @@
        (cond
          ((record-value? base) (record-value-constrained? base))
          ((array-type? base)
-          (not (any (lambda (d) (or (not (cadr d)) (not (caddr d))))
+          (not (any (lambda (d) (dim-unbounded? d))
                     (array-type-dims base))))
          ((record-type? base)
           (or (not (discriminated-record-type? base))
@@ -4776,7 +4825,9 @@
                       (make-access-type (fresh-anonymous-type-name) #f)
                       (make-cell #f #t value))))))))
       ((address)
-       0)
+       (let ((location (guard (e (#t #f))
+                        (location-of-object base-expr env))))
+         (if location (object-address-value location) 0)))
       ((position)
        0)
       ((first_bit)
@@ -5655,6 +5706,7 @@
                    (dereference-access base0)
                    base0)))
     (case attr
+      ((identity) base)
       ((tag)
        (let ((type (cond ((record-value? base) (record-value-tag base))
                          ((task-value? base) (task-value-type base))
@@ -5871,7 +5923,7 @@
        (cond
          ((record-value? base) (record-value-constrained? base))
          ((array-type? base)
-          (not (any (lambda (d) (or (not (cadr d)) (not (caddr d))))
+          (not (any (lambda (d) (dim-unbounded? d))
                     (array-type-dims base))))
          ((record-type? base)
           (or (not (discriminated-record-type? base))
@@ -5915,7 +5967,9 @@
                       (make-access-type (fresh-anonymous-type-name) #f)
                       (make-cell #f #t value))))))))
       ((address)
-       0)
+       (let ((location (guard (e (#t #f))
+                        (location-of-object base-expr env))))
+         (if location (object-address-value location) 0)))
       ((position)
        0)
       ((first_bit)
@@ -6342,6 +6396,7 @@
          ((pos) (lookup-type 'integer env))
          ((length size) (lookup-type 'integer env))
          ((image) (lookup-type 'string env))
+         ((identity) (lookup-type 'ada.exceptions.exception_id env))
          (else #f))))
     ((and (pair? expr) (eq? (car expr) 'operator-call))
      (infer-expression-type (car (caddr expr)) env))
@@ -8507,7 +8562,10 @@
                       name (array-index-name base)
                       (array-low base) (array-high base)
                       (array-element-type base) name
-                      (map (lambda (d) (list name (cadr d) (caddr d)))
+                      (map (lambda (d)
+                             (if (dim-bounded? d)
+                                 (list name (cadr d) (caddr d) #t)
+                                 (list name (cadr d) (caddr d))))
                            (array-type-dims base))))
                     ((record)
                      (cond
@@ -8903,10 +8961,18 @@
         ((eq? (symbol-last-suffix resolved) 'generic_bounded_length)
          (let* ((frame (make-frame))
                 (max (bounded-length-actual actual-specs env))
-                (wide? (memq resolved
-                             '(ada.strings.wide_bounded.generic_bounded_length
-                               wide_bounded.generic_bounded_length))))
-           (install-bounded-package! name max frame env wide?)))
+                (wide-kind
+                 (cond
+                   ((memq resolved
+                          '(ada.strings.wide_wide_bounded.generic_bounded_length
+                            wide_wide_bounded.generic_bounded_length))
+                    'wide-wide)
+                   ((memq resolved
+                          '(ada.strings.wide_bounded.generic_bounded_length
+                            wide_bounded.generic_bounded_length))
+                    'wide)
+                   (else #f))))
+           (install-bounded-package! name max frame env wide-kind)))
         ((or (eq? target 'editing.decimal_output)
              (eq? target 'ada.text_io.editing.decimal_output)
              (eq? target 'decimal_output))
@@ -9036,7 +9102,8 @@
             (else
              (let* ((name (cadr formal))
                     (mode (caddr formal))
-                    (type (resolve-type-spec (cadddr formal) env))
+                    (type (resolve-type-spec (cadddr formal)
+                                             (cons formal-frame env)))
                     (actual-expr (generic-actual-expression actual-spec)))
                (if (memq mode '(out in-out))
                    (define-object! name (eval-lvalue actual-expr env)
@@ -9325,7 +9392,7 @@
         (cond
           ((not (= (length target-dims) (length source-dims)))
            (raise-constraint! "array assignment rank mismatch"))
-          ((any (lambda (d) (or (not (cadr d)) (not (caddr d))))
+          ((any (lambda (d) (dim-unbounded? d))
                 target-dims)
            value)
           ((= (length target-dims) 1)
@@ -9398,7 +9465,7 @@
 (define (effective-assignment-type type value)
   (cond
     ((and (array-type? type)
-          (any (lambda (d) (or (not (cadr d)) (not (caddr d))))
+          (any (lambda (d) (dim-unbounded? d))
                (array-type-dims type))
           (array-value? value)
           (= (length (array-type-dims type))
@@ -9761,20 +9828,26 @@
          (decls (caddr unit))
          (stmts (cadddr unit))
          (contexts (car (cddddr unit)))
-         (frame (or (find-package-frame name)
-                    (ada-internal-error
-                     (string-append "package body without spec: "
-                                    (symbol->string name)))))
-         (penv (package-scope-env frame name env)))
-    (apply-use-clauses! contexts frame env)
-    (let ((saved *private-scope*))
-      (set! *private-scope* #t)
-      (exec-declarations decls penv)
-      (set! *private-scope* saved))
-    (mirror-package! name frame env)
-    (let ((signal (execute-body stmts penv)))
-      (when (not (eq? signal 'normal))
-        (ada-internal-error "invalid control signal in package body")))))
+         (template (find-generic-package-template name)))
+    (if template
+        (begin
+          (vector-set! template 4 decls)
+          (vector-set! template 5 stmts))
+        (let* ((frame (or (find-package-frame name)
+                          (ada-internal-error
+                           (string-append "package body without spec: "
+                                          (symbol->string name)))))
+               (penv (package-scope-env frame name env)))
+          (apply-use-clauses! contexts frame env)
+          (let ((saved *private-scope*))
+            (set! *private-scope* #t)
+            (exec-declarations decls penv)
+            (set! *private-scope* saved))
+          (mirror-package! name frame env)
+          (let ((signal (execute-body stmts penv)))
+            (when (not (eq? signal 'normal))
+              (ada-internal-error
+               "invalid control signal in package body")))))))
 
 (define (activate-all-package-tasks!)
   (for-each (lambda (entry) (activate-tasks-in-frame! (cdr entry)))
@@ -9825,6 +9898,8 @@
   (set! *string-upper-bounds* (make-hash-table eq? hash-by-identity))
   (set! *dotted-name-cache* (make-hash-table eq? hash-by-identity))
   (set! *user-operator-defined?* #f)
+  (set! *object-address-counter* 0)
+  (set! *object-addresses* (make-hash-table eq? hash-by-identity))
   (set! *deferred-constrained-types* '())
   (set! *derived-type-parents* '())
   (set! *generic-formal-type-names* '())

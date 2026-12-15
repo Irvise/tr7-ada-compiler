@@ -433,7 +433,9 @@
 
 
 (define (install-bounded-package! name max frame env . wide-arg)
-  (let* ((wide (and (pair? wide-arg) (car wide-arg)))
+  (let* ((wide-kind (and (pair? wide-arg) (car wide-arg)))
+         (wide-wide (eq? wide-kind 'wide-wide))
+         (wide (and wide-kind #t))
          (type (list 'bounded-string 'bounded_string max))
          (integer-type (lookup-type 'integer env)))
     (define-type! 'bounded_string type (list frame))
@@ -850,7 +852,15 @@
          (make-cell bounded-type #f (location-get null-location))
          (list frame))
         (define-proc! 'to_bounded_wide_string to-bounded (list frame))
-        (define-proc! 'to_wide_string to-string (list frame))))
+        (define-proc! 'to_wide_string to-string (list frame))
+        (when wide-wide
+          (define-type! 'bounded_wide_wide_string bounded-type (list frame))
+          (define-object!
+           'null_bounded_wide_wide_string
+           (make-cell bounded-type #f (location-get null-location))
+           (list frame))
+          (define-proc! 'to_bounded_wide_wide_string to-bounded (list frame))
+          (define-proc! 'to_wide_wide_string to-string (list frame)))))
     (for-each
      (lambda (entry)
        (when (builtin? (cdr entry))

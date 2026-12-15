@@ -1,6 +1,7 @@
 ;;; Lightweight predefined packages: Ada.Calendar and Ada.Exceptions.
 (define-library (tr7-ada simple-packages)
   (export install-calendar-package! install-exceptions-package!
+          install-task-identification-package!
           install-tags-package!
           make-tag tag-value? tag-value-name tag-type?
           tag-origin-name tag-name-for-type make-registered-tag
@@ -85,8 +86,18 @@
 (define (install-exceptions-package! env)
   (let* ((frame (make-frame))
          (occurrence-type (list 'exception-occurrence
-                                'ada.exceptions.exception_occurrence)))
+                                'ada.exceptions.exception_occurrence))
+         (exception-id-type (list 'exception-id
+                                  'ada.exceptions.exception_id))
+         (null-id (make-exception-object 'null_id)))
     (define-type! 'exception_occurrence occurrence-type (list frame))
+    (define-type! 'exception_id exception-id-type (list frame))
+    (define-object! 'null_id
+                    (make-cell exception-id-type #f null-id)
+                    (list frame))
+    (set! *type-default-values*
+          (cons (cons 'ada.exceptions.exception_id null-id)
+                *type-default-values*))
     (define-proc!
      'exception_name
      (builtin "ada.exceptions.exception_name"
@@ -136,6 +147,35 @@
      (list frame))
     (register-package-frame! 'ada.exceptions frame)
     (mirror-package! 'ada.exceptions frame env)))
+
+(define (install-task-identification-package! env)
+  (let* ((frame (make-frame))
+         (task-id-type (list 'task-id 'ada.task_identification.task_id))
+         (null-task (make-task-value #f)))
+    (define-type! 'task_id task-id-type (list frame))
+    (define-object! 'null_task_id
+                    (make-cell task-id-type #f null-task)
+                    (list frame))
+    (set! *type-default-values*
+          (cons (cons 'ada.task_identification.task_id null-task)
+                *type-default-values*))
+    (define-proc!
+     'image
+     (builtin "ada.task_identification.image"
+              (lambda (args)
+                (let ((value (car args)))
+                  (if (eq? value null-task)
+                      "null task"
+                      (string-append "task:" (number->string (object-address-value (make-cell #f #f value))))))))
+     (list frame))
+    (define-proc!
+     'current_task
+     (builtin "ada.task_identification.current_task"
+              (lambda (args)
+                (if *current-task* *current-task* null-task)))
+     (list frame))
+    (register-package-frame! 'ada.task_identification frame)
+    (mirror-package! 'ada.task_identification frame env)))
 
 (define (install-tags-package! env)
   (let ((frame (make-frame))

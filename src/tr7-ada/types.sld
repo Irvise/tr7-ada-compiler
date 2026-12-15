@@ -118,6 +118,8 @@
     string->character-array
     coerce-value-to-type
     dim-count
+    dim-bounded?
+    dim-unbounded?
     integer-type-width
     array-value?
     array-value-type
@@ -331,7 +333,11 @@
               (hi (discrete-position (caddr (car dims)))))
           (loop (cdr dims) (* n (max 0 (+ (- hi lo) 1))))))))
 (define (dims->type-dims name dims)
-  (map (lambda (d) (list name (cadr d) (caddr d))) dims))
+  (map (lambda (d)
+         (if (dim-bounded? d)
+             (list name (cadr d) (caddr d) #t)
+             (list name (cadr d) (caddr d))))
+       dims))
 (define (record-fields t) (caddr t))
 (define (record-discriminants t)
   (if (>= (length t) 4) (cadddr t) '()))
@@ -375,6 +381,14 @@
 (define (make-array-value-dims type dims elems)
   (vector 'array type
           (cadr (car dims)) (caddr (car dims)) elems dims))
+(define (dim-bounded? d)
+  (and (pair? d)
+       (or (and (>= (length d) 4) (list-ref d 3) #t)
+           (and (cadr d) (caddr d) #t))))
+
+(define (dim-unbounded? d)
+  (not (dim-bounded? d)))
+
 (define (array-value-dims v)
   (if (>= (vector-length v) 6)
       (vector-ref v 5)
@@ -390,11 +404,11 @@
 (define (string->character-array type text)
   (let* ((dims (array-type-dims type))
          (n (string-length text))
-         (low (or (and (pair? dims) (cadr (car dims))) 1))
+         (low (if (and (pair? dims) (dim-bounded? (car dims)))
+                  (cadr (car dims))
+                  1))
          (usable-dims
-          (if (and (not (any (lambda (d)
-                               (or (not (cadr d)) (not (caddr d))))
-                             dims))
+          (if (and (not (any (lambda (d) (dim-unbounded? d)) dims))
                    (= (dims-length dims) n))
               dims
               (list (list (array-index-name type) low
