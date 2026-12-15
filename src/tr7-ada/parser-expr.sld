@@ -222,9 +222,13 @@
               (list 'new type-spec init))))
          (else (parse-error "expected an expression"))))
       ((delim)
-       (if (peek-value? "(")
-           (parse-parenthesized)
-           (parse-error "expected an expression")))
+       (cond
+         ((peek-value? "@")
+          (advance-token!)
+          (list 'target-name))
+         ((peek-value? "(")
+          (parse-parenthesized))
+         (else (parse-error "expected an expression"))))
       (else (parse-error "expected an expression")))))
 
 (define (parse-case-expression)

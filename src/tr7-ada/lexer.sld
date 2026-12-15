@@ -274,7 +274,7 @@
           (else
            (let ((c (bump!)))
              (cond
-               ((memv c '(#\( #\) #\, #\: #\; #\. #\[ #\]))
+               ((memv c '(#\( #\) #\, #\: #\; #\. #\[ #\] #\@))
                 (make-token 'delim (string c) start-line start-col))
                ((memv c '(#\+ #\- #\* #\/ #\= #\< #\> #\& #\|))
                 (make-token 'op (string c) start-line start-col))

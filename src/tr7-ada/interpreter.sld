@@ -135,6 +135,7 @@
 (define *expected-apply-type* #f)
 (define *expected-indexed-element-type* #f)
 (define *assignment-rhs-expr* #f)
+(define *assignment-target-location* #f)
 (define *deferred-constrained-types* '())
 
 (define (set-trace! value) (set! *trace?* value))
@@ -3618,6 +3619,10 @@
 
 (define (eval-expr-typed expr env expected)
   (cond
+    ((and (pair? expr) (eq? (car expr) 'target-name))
+     (if *assignment-target-location*
+         (location-get *assignment-target-location*)
+         (ada-internal-error "target name '@' outside an assignment")))
     ((and (pair? expr) (eq? (car expr) 'pref-location))
      (location-get (cadr expr)))
     ((and (pair? expr) (eq? (car expr) 'pref-access))
@@ -11821,7 +11826,16 @@
             (nominal-type (location-type target))
             (old-value (location-get target))
             (type (effective-assignment-type nominal-type old-value))
-            (value (eval-assignment-source type (caddr stmt) env))
+            (value
+             (let ((saved-target *assignment-target-location*))
+               (set! *assignment-target-location* target)
+               (guard (e (#t
+                          (set! *assignment-target-location* saved-target)
+                          (raise e)))
+                 (let ((result
+                        (eval-assignment-source type (caddr stmt) env)))
+                   (set! *assignment-target-location* saved-target)
+                   result))))
             (value (let ((entry (and (scalar-type? type)
                                      (assq (type-name type) *modular-types*))))
                      (if (and entry (exact-integer-value? value))
@@ -12423,6 +12437,7 @@
   (set! *task-pending-calls* '())
   (set! *expected-indexed-element-type* #f)
   (set! *assignment-rhs-expr* #f)
+  (set! *assignment-target-location* #f)
   (set! *controlled-objects* '())
   (set! *suspended-tasks* '())
   (set! *protected-bodies* '())
