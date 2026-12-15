@@ -1287,6 +1287,8 @@
                                    (and (symbol? (car base-dim))
                                         (lookup-type (car base-dim) env))))
                               (when (and index-type
+                                         (not (dim-null-range?
+                                               (car bounds) (cadr bounds)))
                                          (not (and
                                                (bound-in-index-subtype?
                                                 (car bounds) index-type)
