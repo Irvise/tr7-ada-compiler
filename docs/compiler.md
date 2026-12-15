@@ -215,9 +215,9 @@ documented below and in `docs/known-issues.md`.
   true parallel threads.
 - Derived subprograms are inherited with substituted profiles, including
   their original default expressions.
-- Subprogram parameters with `in`, `out`, `in out`, and defaults; calls may
-  omit trailing defaulted parameters. Renaming declarations
-  (`function F ... renames G;`) are supported.
+- Subprogram parameters with `in`, `out`, `in out`, optional `aliased`
+  qualifiers, and defaults; calls may omit trailing defaulted parameters.
+  Renaming declarations (`function F ... renames G;`) are supported.
 - Operator-symbol subprogram names (`function "+" ...`), unary and binary
   operator calls, and operator renaming.
 - Enumeration types may contain character literals; subtype ranges over

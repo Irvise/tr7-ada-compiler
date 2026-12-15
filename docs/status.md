@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-158 passed, 0 failed, 0 skipped
+159 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -32,6 +32,7 @@ Covered by the differential suite:
 | `loops` | `while`, plain `loop`/`exit`, `declare` blocks, constants, array element assignment |
 | `exit_labels` | named loop labels, `exit` of inner/outer loops, function returns |
 | `parameter_modes` | `in`/`out`/`in out` parameter copying and aliasing semantics |
+| `aliased_parameter` | `aliased` formal parameters on functions and procedures |
 | `case_ranges` | disjoint integer case choice ranges and alternatives |
 | `scoped_names` | nested subprogram/block lexical scopes, shadowing and parameter visibility |
 | `limited_record` | limited record and limited null record type definitions |

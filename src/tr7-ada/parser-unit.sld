@@ -22,6 +22,7 @@
                            (begin (advance-token!) (nloop (cons (expect-ident!) ns)))
                            (reverse ns)))))
           (expect-value! ":")
+          (accept-keyword! 'aliased)
           (let ((mode (cond
                         ((accept-keyword! 'in)
                          (if (accept-keyword! 'out) 'in-out 'in))
