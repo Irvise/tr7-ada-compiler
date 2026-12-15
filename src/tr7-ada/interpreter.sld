@@ -2416,7 +2416,7 @@
        64)
       ((storage_size)
        0)
-      ((access)
+      ((access unchecked_access)
        (let ((object-location
               (guard (e (#t #f))
                 (location-of-object base-expr env))))
@@ -2608,7 +2608,24 @@
                              (map (lambda (e) (list 'pos e)) operands)
                              env)
         (case (length values)
-          ((1) (eval-unary op (car values)))
+          ((1)
+           (let* ((operand-expr (car operands))
+                  (value (car values))
+                  (modulus
+                   (and (memq op '(+ - abs not))
+                        (or (modulus-for-type expected)
+                            (modulus-for-type
+                             (guard (e (#t #f))
+                               (infer-expression-type
+                                operand-expr env))))))
+                  (result
+                   (if (and (eq? op 'not) modulus
+                            (exact-integer-value? value))
+                       (modulo (- modulus 1 value) modulus)
+                       (eval-unary op value))))
+             (if (and modulus (exact-integer-value? result))
+                 (modulo result modulus)
+                 result)))
           (else (ada-internal-error "unknown operator"))))))
 
 (define (box-expression? value)
@@ -2788,6 +2805,10 @@
 
 (define (eval-expr-typed expr env expected)
   (cond
+    ((and (pair? expr) (eq? (car expr) 'pref-location))
+     (location-get (cadr expr)))
+    ((and (pair? expr) (eq? (car expr) 'pref-access))
+     (cadr expr))
     ((exact-integer-value? expr)
      (if (and expected (scalar-type? expected))
          (case (scalar-base expected)
@@ -3000,7 +3021,23 @@
        ((unary)
         (let ((op (cadr expr))
               (operand-expr (caddr expr)))
-          (if (eq? op 'not)
+          (cond
+            ((and (eq? op 'not)
+                  (or (modulus-for-type expected)
+                      (let ((inferred (guard (e (#t #f))
+                                       (infer-expression-type
+                                        operand-expr env))))
+                        (modulus-for-type inferred))))
+             (let* ((modulus (or (modulus-for-type expected)
+                                 (modulus-for-type
+                                  (infer-expression-type operand-expr env))))
+                    (operand (if expected
+                                 (eval-expr-typed operand-expr env expected)
+                                 (eval-expr operand-expr env))))
+               (if (exact-integer-value? operand)
+                   (modulo (- modulus 1 operand) modulus)
+                   (eval-unary 'not operand))))
+            ((eq? op 'not)
               (let* ((target (or expected (lookup-type 'boolean env)))
                      (operand (eval-expr-typed operand-expr env target))
                      (proc (lookup-proc 'not env))
@@ -3023,15 +3060,38 @@
                 (if chosen
                     (eval-procedure-call
                      chosen (list (list 'pos operand-expr)) env)
-                    (eval-unary 'not operand)))
-              (eval-unary op (eval-expr operand-expr env)))))
+                    (eval-unary 'not operand))))
+            (else
+             (let* ((value (eval-expr operand-expr env))
+                    (result (eval-unary op value))
+                    (modulus
+                     (or (and expected (modulus-for-type expected))
+                         (and (memq op '(+ - abs))
+                              (guard (e (#t #f))
+                                (modulus-for-type
+                                 (infer-expression-type
+                                  operand-expr env)))))))
+               (if (and modulus (exact-integer-value? result))
+                   (modulo result modulus)
+                   result))))))
        ((binary)
-        (let ((op (cadr expr)))
-          (if (and expected (fixed-scalar-type? expected)
-                   (memq op '(+ - * /)))
-              (eval-fixed-binary op (caddr expr) (cadddr expr)
-                                 env expected)
-              (eval-binary op (caddr expr) (cadddr expr) env expected))))
+        (let* ((op (cadr expr))
+               (result
+                (if (and expected (fixed-scalar-type? expected)
+                         (memq op '(+ - * /)))
+                    (eval-fixed-binary op (caddr expr) (cadddr expr)
+                                       env expected)
+                    (eval-binary op (caddr expr) (cadddr expr)
+                                 env expected)))
+               (modulus
+                (or (and expected (modulus-for-type expected))
+                    (and (memq op '(+ - * / ** mod rem))
+                         (guard (e (#t #f))
+                           (binary-modular-modulus
+                            #f (caddr expr) (cadddr expr) env))))))
+          (if (and modulus (exact-integer-value? result))
+              (modulo result modulus)
+              result)))
        ((membership)
         (let* ((choices (cadddr expr))
                (negated (caddr expr))
@@ -3199,6 +3259,315 @@
                                     " in " (display-to-string *current-stmt*))))))))))
 
 
+(define (prefixed-prefix-info prefix-value env . expr-arg)
+  (cond
+    ((record-value? prefix-value)
+     (let ((type (record-value-type prefix-value)))
+       (and (record-type? type)
+            (assq (type-name type) *tagged-type-parents*)
+            (list #f type))))
+    ((access-value? prefix-value)
+     (let* ((stored-access-type (access-value-type prefix-value))
+            (location-access-type
+             (and (pair? expr-arg)
+                  (let ((loc (and (location-of-object (car expr-arg) env))))
+                    (and loc (location-type loc)))))
+            (access-type
+             (or stored-access-type
+                 (and (access-type? location-access-type)
+                      location-access-type)))
+            (designated (and access-type
+                             (access-type-designated access-type)))
+            (value (if (null-access? prefix-value)
+                       #f
+                       (location-get (access-value-cell prefix-value))))
+            (type (cond
+                    ((and (record-value? value)
+                          (record-type? (record-value-type value)))
+                     (record-value-type value))
+                    ((record-type? designated) designated)
+                    ((class-wide-type? designated)
+                     (class-wide-base designated))
+                    ((access-type? location-access-type)
+                     (let ((ld (access-type-designated
+                                location-access-type)))
+                       (cond ((record-type? ld) ld)
+                             ((class-wide-type? ld)
+                              (class-wide-base ld))
+                             (else #f))))
+                    (else #f))))
+       (and type
+            (record-type? type)
+            (assq (type-name type) *tagged-type-parents*)
+            (list #t type))))
+    (else #f)))
+
+(define (prefixed-param-base-name param)
+  (let ((type (caddr param)))
+    (cond
+      ((access-type? type)
+       (let ((designated (access-type-designated type)))
+         (cond
+           ((class-wide-type? designated)
+            (type-name (class-wide-base designated)))
+           ((record-type? designated) (type-name designated))
+           (else #f))))
+      ((class-wide-type? type)
+       (type-name (class-wide-base type)))
+      ((record-type? type) (type-name type))
+      (else #f))))
+
+(define (prefixed-param-compatible? prefix-type param)
+  (let ((base (prefixed-param-base-name param)))
+    (and base
+         (record-is-covered? prefix-type base)
+         (tagged-distance prefix-type base))))
+
+(define (prefixed-same-remaining-profile? q p)
+  (let ((qp (procedure-params q))
+        (pp (procedure-params p)))
+    (and (= (length qp) (length pp))
+         (let loop ((qs (cdr qp)) (ps (cdr pp)))
+           (cond
+             ((null? qs) #t)
+             ((eq? (type-name (caddr (car qs)))
+                   (type-name (caddr (car ps))))
+              (loop (cdr qs) (cdr ps)))
+             (else #f)))
+         (let ((qr (procedure-return q))
+               (pr (procedure-return p)))
+           (or (and (not qr) (not pr))
+               (and qr pr (eq? (type-name qr) (type-name pr))))))))
+
+(define (prefixed-shadowed? candidate candidates prefix-type)
+  (let ((distance (prefixed-param-compatible? prefix-type
+                                              (car (procedure-params candidate)))))
+    (let loop ((ps candidates))
+      (cond
+        ((null? ps) #f)
+        ((eq? (car ps) candidate) (loop (cdr ps)))
+        ((and (prefixed-same-remaining-profile? (car ps) candidate)
+              (let ((other-distance
+                     (prefixed-param-compatible? prefix-type
+                                                 (car (procedure-params (car ps))))))
+                (and other-distance distance
+                     (< other-distance distance))))
+         #t)
+        (else (loop (cdr ps)))))))
+
+(define (prefixed-candidate-procedures suffix prefix-type env)
+  (let loop ((ps (all-procedures-named suffix env)) (acc '()))
+    (cond
+      ((null? ps) (reverse acc))
+      ((or (not (procedure-value? (car ps)))
+           (derived-procedure? (car ps))
+           (null? (procedure-params (car ps)))
+           (memq (car ps) acc)
+           (not (prefixed-param-compatible?
+                 prefix-type (car (procedure-params (car ps))))))
+       (loop (cdr ps) acc))
+      (else (loop (cdr ps) (cons (car ps) acc))))))
+
+(define (prefixed-record-location prefix-expr value env)
+  (or (location-of-object prefix-expr env)
+      (let ((current value))
+        (make-location
+         (record-value-type value) #t
+         (lambda () current)
+         (lambda (new-value) (set! current new-value))))))
+
+(define (prefixed-view-call prefix-expr prefix-value suffix args env)
+  (let ((info (prefixed-prefix-info prefix-value env prefix-expr)))
+    (and info
+         (let* ((is-access? (car info))
+                (prefix-type (cadr info))
+                (all-candidates
+                 (prefixed-candidate-procedures suffix prefix-type env)))
+           (and (pair? all-candidates)
+                (let* ((candidates
+                        (let loop ((ps all-candidates) (acc '()))
+                          (cond
+                            ((null? ps) (reverse acc))
+                            ((prefixed-shadowed? (car ps)
+                                                 all-candidates prefix-type)
+                             (loop (cdr ps) acc))
+                            (else (loop (cdr ps) (cons (car ps) acc))))))
+                       (first-kind
+                        (if (access-type?
+                             (caddr (car (procedure-params (car candidates)))))
+                            'access
+                            'object)))
+                  (when (and is-access? (null-access? prefix-value))
+                    (raise-constraint! "dereference of null access"))
+                  (let* ((prefix-node
+                          (if (eq? first-kind 'access)
+                              (if is-access?
+                                  (list 'pref-access prefix-value)
+                                  (list 'pref-access
+                                        (make-access-value
+                                         (make-access-type
+                                          (fresh-anonymous-type-name)
+                                          prefix-type)
+                                         (prefixed-record-location
+                                          prefix-expr prefix-value env))))
+                              (list 'pref-location
+                                    (if is-access?
+                                        (access-value-cell prefix-value)
+                                        (prefixed-record-location
+                                         prefix-expr prefix-value env)))))
+                         (full-args
+                          (cons (list 'pos prefix-node) args))
+                         (chosen
+                          (select-overload
+                           (make-overload-set candidates)
+                           full-args env)))
+                    (cons 'prefixed
+                          (eval-procedure-call chosen full-args env)))))))))
+
+(define (split-last-dotted-symbol name)
+  (let* ((text (symbol->string name))
+         (length (string-length text)))
+    (let loop ((i (- length 1)))
+      (cond
+        ((< i 0) #f)
+        ((char=? (string-ref text i) #\.)
+         (cons (string->symbol (substring text 0 i))
+               (string->symbol (substring text (+ i 1) length))))
+        (else (loop (- i 1)))))))
+
+(define (dotted-symbol-to-expression name)
+  (let ((text (symbol->string name)))
+    (let loop ((start 0) (parts '()))
+      (let ((dot (let scan ((i start))
+                   (cond ((>= i (string-length text)) #f)
+                         ((char=? (string-ref text i) #\.) i)
+                         (else (scan (+ i 1)))))))
+        (if dot
+            (loop (+ dot 1)
+                  (cons (string->symbol (substring text start dot)) parts))
+            (let ((all (reverse (cons (string->symbol
+                                       (substring text start
+                                                  (string-length text)))
+                                      parts))))
+              (let build ((ps all))
+                (if (null? (cdr ps))
+                    (list 'name (car ps))
+                    (list 'select (build (reverse (cdr (reverse ps))))
+                          (car (reverse ps)))))))))))
+
+(define (prefixed-view-bound-procedure target-name env . signature-arg)
+  (let ((parts (and (symbol? target-name)
+                    (split-last-dotted-symbol target-name))))
+    (and parts
+         (let* ((base-name (car parts))
+                (suffix (cdr parts))
+                (prefix-expr (dotted-symbol-to-expression base-name))
+                (prefix-value (guard (e (#t 'failed))
+                                (eval-expr prefix-expr env))))
+           (and (not (eq? prefix-value 'failed))
+                (let* ((info (prefixed-prefix-info prefix-value env prefix-expr))
+                       (is-access? (and info (car info)))
+                       (prefix-type (and info (cadr info)))
+                       (all-candidates
+                        (and info
+                             (prefixed-candidate-procedures
+                              suffix prefix-type env))))
+                  (and (pair? all-candidates)
+                       (let* ((candidates
+                               (let loop ((ps all-candidates) (acc '()))
+                                 (cond
+                                   ((null? ps) (reverse acc))
+                                   ((prefixed-shadowed? (car ps)
+                                                        all-candidates
+                                                        prefix-type)
+                                    (loop (cdr ps) acc))
+                                   (else (loop (cdr ps)
+                                               (cons (car ps) acc))))))
+                              (signature (and (pair? signature-arg)
+                                              (car signature-arg)))
+                              (matching
+                               (if signature
+                                   (let ((want-params (car signature))
+                                         (want-ret (cadr signature)))
+                                     (let loop ((ps candidates) (acc '()))
+                                       (cond
+                                         ((null? ps) (reverse acc))
+                                         (else
+                                          (let* ((proc (car ps))
+                                                 (params
+                                                  (procedure-params proc))
+                                                 (ret (procedure-return proc))
+                                                 (ok-len
+                                                  (= (length params)
+                                                     (+ 1 (length
+                                                           want-params))))
+                                                 (ok-ret
+                                                  (if want-ret
+                                                      (and ret
+                                                           (eq? (type-name ret)
+                                                                (type-name
+                                                                 want-ret)))
+                                                      (not ret))))
+                                            (if (and ok-len ok-ret)
+                                                (loop (cdr ps)
+                                                      (cons proc acc))
+                                                (loop (cdr ps) acc)))))))
+                                   candidates))
+                              (target (and (pair? matching)
+                                           (car matching))))
+                         (and target
+                              (begin
+                                (when (and is-access?
+                                           (null-access? prefix-value))
+                                  (raise-constraint!
+                                   "dereference of null access"))
+                              (let* ((first-param
+                                      (car (procedure-params target)))
+                                     (first-kind
+                                      (if (access-type? (caddr first-param))
+                                          'access 'object))
+                                     (record-location
+                                      (if is-access?
+                                          (access-value-cell prefix-value)
+                                          (prefixed-record-location
+                                           prefix-expr prefix-value env)))
+                                     (prefix-node
+                                      (if (eq? first-kind 'access)
+                                          (if is-access?
+                                              (list 'pref-access prefix-value)
+                                              (list 'pref-access
+                                                    (make-access-value
+                                                     (make-access-type
+                                                      (fresh-anonymous-type-name)
+                                                      prefix-type)
+                                                     record-location)))
+                                          (list 'pref-location
+                                                record-location)))
+                                     (wrapper-params
+                                      (if signature
+                                          (car signature)
+                                          (cdr (procedure-params target))))
+                                     (wrapper-ret
+                                      (if signature
+                                          (cadr signature)
+                                          (procedure-return target))))
+                                (make-procedure
+                                 suffix wrapper-params wrapper-ret '()
+                                 (list 'prefixed-view-bound
+                                       target prefix-node)
+                                 env))))))))))))
+
+(define (prefixed-suffix-field? prefix-value suffix)
+  (let ((value (cond
+                 ((record-value? prefix-value) prefix-value)
+                 ((and (access-value? prefix-value)
+                       (not (null-access? prefix-value)))
+                  (location-get (access-value-cell prefix-value)))
+                 (else #f))))
+    (and (record-value? value)
+         (assq suffix (record-value-fields value))
+         #t)))
+
 (define (eval-select expr env)
   (let ((full (dotted-name expr)))
     (if full
@@ -3228,48 +3597,68 @@
                         (ada-internal-error
                          (string-append "cannot resolve expanded name "
                                         (symbol->string full))))))
+                   (let ((prefixed
+                          (and (pair? expr)
+                               (eq? (car expr) 'select)
+                               (not (prefixed-suffix-field?
+                                     base (caddr expr)))
+                               (prefixed-view-call
+                                (cadr expr) base (caddr expr) '() env))))
+                     (if prefixed
+                         (cdr prefixed)
+                         (cond
+                           ((protected-value? base)
+                            (protected-select base (caddr expr) env))
+                           ((access-value? base)
+                            (let ((target (dereference-access base)))
+                              (cond
+                                ((eq? (caddr expr) 'all) target)
+                                ((protected-value? target)
+                                 (protected-select target (caddr expr) env))
+                                ((record-value? target)
+                                 (location-get
+                                  (record-field-location target (caddr expr))))
+                                (else
+                                 (ada-internal-error
+                                  "access target has no such component")))))
+                           ((record-value? base)
+                            (location-get
+                             (record-field-location base (caddr expr))))
+                           (else
+                            (ada-internal-error
+                             (string-append "cannot select component "
+                                            (symbol->string
+                                             (caddr expr)))))))))))))
+        (let* ((prefix-expr (cadr expr))
+               (base (eval-expr prefix-expr env))
+               (prefixed
+                (and (pair? expr)
+                     (eq? (car expr) 'select)
+                     (not (prefixed-suffix-field? base (caddr expr)))
+                     (prefixed-view-call
+                      prefix-expr base (caddr expr) '() env))))
+          (if prefixed
+              (cdr prefixed)
+              (cond
+                ((protected-value? base)
+                 (protected-select base (caddr expr) env))
+                ((access-value? base)
+                 (let ((target (dereference-access base)))
                    (cond
-                     ((protected-value? base)
-                      (protected-select base (caddr expr) env))
-                     ((access-value? base)
-                      (let ((target (dereference-access base)))
-                        (cond
-                          ((eq? (caddr expr) 'all) target)
-                          ((protected-value? target)
-                           (protected-select target (caddr expr) env))
-                          ((record-value? target)
-                           (location-get
-                            (record-field-location target (caddr expr))))
-                          (else
-                           (ada-internal-error
-                            "access target has no such component")))))
-                     ((record-value? base)
+                     ((eq? (caddr expr) 'all) target)
+                     ((protected-value? target)
+                      (protected-select target (caddr expr) env))
+                     ((record-value? target)
                       (location-get
-                       (record-field-location base (caddr expr))))
+                       (record-field-location target (caddr expr))))
                      (else
                       (ada-internal-error
-                       (string-append "cannot select component "
-                                      (symbol->string (caddr expr)))))))))))
-        (let ((base (eval-expr (cadr expr) env)))
-          (cond
-            ((protected-value? base)
-             (protected-select base (caddr expr) env))
-            ((access-value? base)
-             (let ((target (dereference-access base)))
-               (cond
-                 ((eq? (caddr expr) 'all) target)
-                 ((protected-value? target)
-                  (protected-select target (caddr expr) env))
-                 ((record-value? target)
-                  (location-get
-                   (record-field-location target (caddr expr))))
-                 (else
-                  (ada-internal-error
-                   "access target has no such component")))))
-            ((record-value? base)
-             (location-get (record-field-location base (caddr expr))))
-            (else
-             (ada-internal-error "selection requires a record value")))))))
+                       "access target has no such component")))))
+                ((record-value? base)
+                 (location-get (record-field-location base (caddr expr))))
+                (else
+                 (ada-internal-error
+                  "selection requires a record value"))))))))
 
 (define (task-accept-matches? stmt env entry-name call-index)
   (let ((accept-name (list-ref stmt 1))
@@ -3981,10 +4370,19 @@
                 (else
                  (call-object (eval-name name env))))))
            ((and (pair? base-expr) (eq? (car base-expr) 'select))
-            (let ((base-object (eval-expr (cadr base-expr) env)))
+            (let* ((prefix-expr (cadr base-expr))
+                   (base-object (eval-expr prefix-expr env))
+                   (prefixed
+                    (and (not (task-value? base-object))
+                         (not (prefixed-suffix-field?
+                               base-object (caddr base-expr)))
+                         (prefixed-view-call
+                          prefix-expr base-object (caddr base-expr)
+                          args env))))
               (cond
                 ((task-value? base-object)
                  (call-task-entry base-object (caddr base-expr) args env))
+                (prefixed (cdr prefixed))
                 (else
               (let ((base (eval-expr base-expr env)))
               (cond
@@ -4135,7 +4533,7 @@
        64)
       ((storage_size)
        0)
-      ((access)
+      ((access unchecked_access)
        (let ((object-location
               (guard (e (#t #f))
                 (location-of-object base-expr env))))
@@ -4491,6 +4889,12 @@
     ((and (enum-type? param) (enum-value? value)) 5)
     ((and (scalar-type? param) (boolean-value? value)
           (eq? (scalar-base param) 'boolean)) 5)
+    ((and (scalar-type? param)
+          (eq? (scalar-base param) 'integer)
+          (exact-integer-value? value)) 12)
+    ((and (scalar-type? param)
+          (eq? (scalar-base param) 'float)
+          (flonum-value? value)) 12)
     ((and (scalar-type? param) (number-value? value)) 4)
     ((and (string-type? param) (string? value)) 5)
     ((and (string-type? param) (char? value)) 1)
@@ -5234,7 +5638,7 @@
        64)
       ((storage_size)
        0)
-      ((access)
+      ((access unchecked_access)
        (let ((object-location
               (guard (e (#t #f))
                 (location-of-object base-expr env))))
@@ -5398,6 +5802,37 @@
                       (array-value-high a)
                       result)))
 
+(define (modulus-for-type type)
+  (and type
+       (scalar-type? type)
+       (let ((entry (assq (type-name type) *modular-types*)))
+         (and entry (cdr entry)))))
+
+(define (binary-modular-modulus expected left-expr right-expr env)
+  (or (modulus-for-type expected)
+      (let ((type (guard (e (#t #f))
+                    (infer-expression-type left-expr env))))
+        (modulus-for-type type))
+      (let ((type (guard (e (#t #f))
+                    (infer-expression-type right-expr env))))
+        (modulus-for-type type))))
+
+(define (bitwise-integer-op op a b)
+  (let loop ((x a) (y b) (place 1) (acc 0))
+    (if (and (= x 0) (= y 0))
+        acc
+        (let* ((xb (modulo x 2))
+               (yb (modulo y 2))
+               (bit
+                (case op
+                  ((and) (if (and (= xb 1) (= yb 1)) 1 0))
+                  ((or) (if (or (= xb 1) (= yb 1)) 1 0))
+                  ((xor) (if (not (= xb yb)) 1 0))
+                  (else 0))))
+          (loop (quotient x 2) (quotient y 2)
+                (* place 2)
+                (+ acc (* bit place)))))))
+
 (define (eval-unary op value)
   (if (and (memq op '(+ - abs))
            (or (complex-value? value) (imaginary-value? value)))
@@ -5557,6 +5992,13 @@
   (cond
     ((and (pair? expr) (eq? (car expr) 'int))
      (lookup-type 'integer env))
+    ((and (pair? expr) (eq? (car expr) 'real))
+     (or (lookup-type 'float env)
+         (make-scalar-type 'float 'float #f #f)))
+    ((and (pair? expr) (eq? (car expr) 'pref-location))
+     (location-type (cadr expr)))
+    ((and (pair? expr) (eq? (car expr) 'pref-access))
+     (access-value-type (cadr expr)))
     ((and (pair? expr) (eq? (car expr) 'name))
      (let ((loc (lookup-object (cadr expr) env)))
        (and loc (location-type loc))))
@@ -5570,11 +6012,50 @@
                  (let ((proc (lookup-proc name env)))
                    (cond ((procedure-value? proc) (procedure-return proc))
                          ((overload-set? proc)
-                          (let loop ((ps (overload-set-procs proc)))
-                            (cond ((null? ps) #f)
-                                  ((procedure-return (car ps))
-                                   (procedure-return (car ps)))
-                                  (else (loop (cdr ps))))))
+                          (let* ((args (caddr expr))
+                                 (arg-types
+                                  (map (lambda (assoc)
+                                         (let ((arg-expr
+                                                (case (car assoc)
+                                                  ((pos) (cadr assoc))
+                                                  ((named) (caddr assoc))
+                                                  (else #f))))
+                                           (and arg-expr
+                                                (guard (e (#t #f))
+                                                  (infer-expression-type
+                                                   arg-expr env)))))
+                                       args)))
+                            (let ((matched
+                                   (let loop ((ps (overload-set-procs proc)))
+                                     (cond
+                                       ((null? ps) #f)
+                                       ((and (procedure-value? (car ps))
+                                             (= (length
+                                                 (procedure-params (car ps)))
+                                                (length arg-types))
+                                             (let check ((params
+                                                          (procedure-params
+                                                           (car ps)))
+                                                         (types arg-types))
+                                               (cond
+                                                 ((null? params) #t)
+                                                 ((not (car types))
+                                                  (check (cdr params)
+                                                         (cdr types)))
+                                                 ((eq? (type-name
+                                                        (caddr (car params)))
+                                                       (type-name (car types)))
+                                                  (check (cdr params)
+                                                         (cdr types)))
+                                                 (else #f))))
+                                        (procedure-return (car ps)))
+                                       (else (loop (cdr ps)))))))
+                              (or matched
+                                  (let loop ((ps (overload-set-procs proc)))
+                                    (cond ((null? ps) #f)
+                                          ((procedure-return (car ps))
+                                           (procedure-return (car ps)))
+                                          (else (loop (cdr ps)))))))))
                          (else #f)))))
            #f)))
     ((and (pair? expr) (eq? (car expr) 'attr))
@@ -5586,6 +6067,8 @@
          (else #f))))
     ((and (pair? expr) (eq? (car expr) 'operator-call))
      (infer-expression-type (car (caddr expr)) env))
+    ((and (pair? expr) (eq? (car expr) 'unary))
+     (infer-expression-type (caddr expr) env))
     ((and (pair? expr) (eq? (car expr) 'binary))
      (infer-expression-type (caddr expr) env))
     ((and (pair? expr) (eq? (car expr) 'qualified))
@@ -5827,6 +6310,12 @@
               (compare-values left right <=)))
          ((>=) (compare-values left right >=))
          ((and)
+          (let ((mod (and (exact-integer-value? left)
+                          (exact-integer-value? right)
+                          (binary-modular-modulus
+                           expected left-expr right-expr env))))
+            (if mod
+                (modulo (bitwise-integer-op 'and left right) mod)
           (cond ((and (character-set-value? left)
                       (character-set-value? right))
                  (character-set-binary 'and left right))
@@ -5838,8 +6327,14 @@
                  (ada-internal-error
                   (string-append "and requires booleans: "
                                  (display-to-string left) " / "
-                                 (display-to-string right))))))
+                                 (display-to-string right))))))))
          ((or)
+          (let ((mod (and (exact-integer-value? left)
+                          (exact-integer-value? right)
+                          (binary-modular-modulus
+                           expected left-expr right-expr env))))
+            (if mod
+                (modulo (bitwise-integer-op 'or left right) mod)
           (cond ((and (character-set-value? left)
                       (character-set-value? right))
                  (character-set-binary 'or left right))
@@ -5851,16 +6346,23 @@
                  (ada-internal-error
                   (string-append "or requires booleans: "
                                  (display-to-string left) " / "
-                                 (display-to-string right))))))
+                                 (display-to-string right))))))))
          ((xor)
-          (cond ((and (character-set-value? left)
-                      (character-set-value? right))
-                 (character-set-binary 'xor left right))
-                ((and (boolean-value? left) (boolean-value? right))
-                 (if (eq? left right) #f #t))
-                ((and (boolean-array? left) (boolean-array? right))
-                 (boolean-array-map left right (lambda (a b) (if (eq? a b) #f #t))))
-                (else (ada-internal-error "xor requires booleans"))))
+          (let ((mod (and (exact-integer-value? left)
+                          (exact-integer-value? right)
+                          (binary-modular-modulus
+                           expected left-expr right-expr env))))
+            (if mod
+                (modulo (bitwise-integer-op 'xor left right) mod)
+                (cond ((and (character-set-value? left)
+                            (character-set-value? right))
+                       (character-set-binary 'xor left right))
+                      ((and (boolean-value? left) (boolean-value? right))
+                       (if (eq? left right) #f #t))
+                      ((and (boolean-array? left) (boolean-array? right))
+                       (boolean-array-map left right
+                                          (lambda (a b) (if (eq? a b) #f #t))))
+                      (else (ada-internal-error "xor requires booleans"))))))
          (else (ada-internal-error "unknown binary operator")))))))))))
 
 (define (inferred-fixed-type expr env)
@@ -6284,6 +6786,13 @@
 
 (define (eval-lvalue expr env)
   (cond
+    ((and (pair? expr) (eq? (car expr) 'pref-location))
+     (cadr expr))
+    ((and (pair? expr) (eq? (car expr) 'pref-access))
+     (let ((value (cadr expr)))
+       (make-location (access-value-type value) #t
+                      (lambda () value)
+                      (lambda (new-value) (set! value new-value)))))
     ((and (pair? expr) (eq? (car expr) 'name))
      (let ((location (lookup-object (cadr expr) env)))
        (or location
@@ -6423,8 +6932,11 @@
 
 (define (resolve-generic-actual-subprogram expr env)
   (let* ((name (generic-actual-subprogram-name expr))
-         (suffix (and name (symbol-last-suffix name))))
-    (or (and name (lookup-proc name env))
+         (suffix (and name (symbol-last-suffix name)))
+         (prefixed (and name
+                        (prefixed-view-bound-procedure name env))))
+    (or prefixed
+        (and name (lookup-proc name env))
         (and suffix (lookup-proc suffix env))
         (ada-internal-error
          (string-append "generic subprogram actual not found: "
@@ -6598,17 +7110,40 @@
       clone-env)
      env)))
 
+(define (type-mentions-base? type base-name)
+  (cond
+    ((not (pair? type)) #f)
+    ((eq? (type-name type) base-name) #t)
+    ((access-type? type)
+     (let ((designated (access-type-designated type)))
+       (and designated (type-mentions-base? designated base-name))))
+    (else #f)))
+
+(define (derive-type-mentioning type base-name descriptor)
+  (cond
+    ((not (pair? type)) type)
+    ((eq? (type-name type) base-name) descriptor)
+    ((access-type? type)
+     (let ((designated (access-type-designated type)))
+       (if (and designated (type-mentions-base? designated base-name))
+           (make-access-type
+            (type-name type)
+            (derive-type-mentioning designated base-name descriptor)
+            (access-type-null-excluding? type))
+           type)))
+    (else type)))
+
 (define (derive-subprogram proc base param-descriptor ret-descriptor)
   (if (not (procedure-value? proc))
       proc
       (let* ((params (procedure-params proc))
              (ret (procedure-return proc))
+             (base-name (type-name base))
              (mentions
-              (or (and ret (type-name-matches? ret (type-name base)))
+              (or (and ret (type-mentions-base? ret base-name))
                   (let loop ((ps params))
                     (cond ((null? ps) #f)
-                          ((type-name-matches? (caddr (car ps))
-                                               (type-name base)) #t)
+                          ((type-mentions-base? (caddr (car ps)) base-name) #t)
                           (else (loop (cdr ps))))))))
         (if (not mentions)
             #f
@@ -6616,13 +7151,12 @@
              (procedure-name proc)
              (map (lambda (p)
                     (list (car p) (cadr p)
-                          (if (type-name-matches? (caddr p) (type-name base))
-                              param-descriptor
-                              (caddr p))
+                          (derive-type-mentioning
+                           (caddr p) base-name param-descriptor)
                           (cadddr p)))
                   params)
-             (if (and ret (type-name-matches? ret (type-name base)))
-                 ret-descriptor
+             (if (and ret (type-mentions-base? ret base-name))
+                 (derive-type-mentioning ret base-name ret-descriptor)
                  ret)
              (procedure-decls proc)
              (procedure-body proc)
@@ -6829,7 +7363,34 @@
 
 (set! *invoke-mapping-function* invoke-function-value)
 
+(define (find-completed-derived-original proc)
+  (let* ((name (procedure-name proc))
+         (arity (length (procedure-params proc)))
+         (all (append
+               (let ((visible (lookup-proc name (procedure-env proc))))
+                 (cond ((overload-set? visible)
+                        (overload-set-procs visible))
+                       ((procedure-value? visible) (list visible))
+                       (else '())))
+               (all-procedures-named name (procedure-env proc)))))
+    (let loop ((ps all))
+      (cond
+        ((null? ps) #f)
+        ((and (procedure-value? (car ps))
+              (not (eq? (car ps) proc))
+              (not (procedure-forward? (car ps)))
+              (not (derived-procedure? (car ps)))
+              (= (length (procedure-params (car ps))) arity))
+         (car ps))
+        (else (loop (cdr ps)))))))
+
 (define (call-closure proc arg-asts caller-env)
+  (if (and (pair? (procedure-body proc))
+           (eq? (car (procedure-body proc)) 'prefixed-view-bound))
+      (let* ((target (cadr (procedure-body proc)))
+             (prefix-node (caddr (procedure-body proc)))
+             (full-args (cons (list 'pos prefix-node) arg-asts)))
+        (eval-procedure-call target full-args caller-env))
   (if (and (pair? (procedure-body proc))
            (eq? (car (procedure-body proc)) 'protected-operation-access))
       (call-protected-operation (cadr (procedure-body proc))
@@ -6837,9 +7398,13 @@
                                 arg-asts caller-env)
   (begin
   (when (procedure-forward? proc)
-    (raise-program-error!
-     (string-append "call of unelaborated subprogram "
-                    (symbol->string (procedure-name proc)))))
+    (let ((real (and (derived-procedure? proc)
+                     (find-completed-derived-original proc))))
+      (if real
+          (set! proc real)
+          (raise-program-error!
+           (string-append "call of unelaborated subprogram "
+                          (symbol->string (procedure-name proc)))))))
   (if (and (pair? (procedure-body proc))
            (eq? (car (procedure-body proc)) 'object-rename))
       (eval-name (cadr (procedure-body proc)) caller-env)
@@ -6896,7 +7461,7 @@
                    (ada-internal-error "procedure returned a value"))))
           (else (ada-internal-error "invalid control signal in procedure")))))
           (finalize-controlled-in-frame! frame)
-          result)))))))))
+          result))))))))))
 
 ;; ---------------------------------------------------------------------------
 ;;; Declarations
@@ -7563,9 +8128,7 @@
                   (target (or (lookup-proc target-name env)
                               (ada-internal-error
                                (string-append "generic subprogram not found: "
-                                              (symbol->string target-name)))))
-                  (actuals (map (lambda (spec) (resolve-type-spec spec env))
-                                type-specs)))
+                                              (symbol->string target-name))))))
        (if (overload-set? target)
            (let ((templates
                   (let loop ((ps (overload-set-procs target)) (acc '()))
@@ -7587,13 +8150,20 @@
        (if generic-formals
            (subprogram-instance-from-formals target generic-formals
                                              actual-specs env name)
-           (subprogram-instance target actuals env name object-bindings))))))
+           (subprogram-instance
+            target
+            (map (lambda (spec) (resolve-type-spec spec env)) type-specs)
+            env name object-bindings))))))
     ((subprogram-rename)
      (let* ((name (cadr decl))
             (params (resolve-params (cadddr decl) env))
             (ret (let ((r (car (cddddr decl))))
                    (if r (resolve-type-spec r env) #f)))
             (target-name (list-ref decl 5))
+            (prefixed
+             (and (symbol? target-name)
+                  (prefixed-view-bound-procedure
+                   target-name env (list params ret))))
             (target (or (lookup-proc target-name env)
                         (let ((suffix (symbol-last-suffix target-name)))
                           (and suffix (lookup-proc suffix env)))
@@ -7601,17 +8171,22 @@
                           (and op (list 'operator op)))
                         (and (lookup-object target-name env)
                              (list 'object-rename target-name))
-                        (ada-internal-error
-                         (string-append "renamed subprogram not found: "
-                                        (symbol->string target-name))))))
+                        (and (not prefixed)
+                             (ada-internal-error
+                              (string-append "renamed subprogram not found: "
+                                             (symbol->string target-name)))))))
        (define-proc! name
-                     (make-procedure
-                      name params ret '()
-                      (if (and (pair? target)
-                               (eq? (car target) 'object-rename))
-                          target
-                          (list 'rename target))
-                      env)
+                     (if prefixed
+                         (make-procedure
+                          name params ret '()
+                          (procedure-body prefixed) env)
+                         (make-procedure
+                          name params ret '()
+                          (if (and (pair? target)
+                                   (eq? (car target) 'object-rename))
+                              target
+                              (list 'rename target))
+                          env))
                      env)))
     ((subprogram)
      (let* ((name (cadr decl))

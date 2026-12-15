@@ -287,7 +287,12 @@ documented below and in `docs/known-issues.md`.
   character literals resolve against the expected enumeration type, record
   aggregate `others` can supply discriminants, and concatenation operands
   respect expected array/string result types without forcing unrelated
-  overloaded calls.
+  overloaded calls. Prefixed views are supported for tagged objects and access
+  values, including inherited/class-wide/access parameters, renames, and
+  generic subprogram actuals; modular types support bitwise and boolean-style
+  logical operators, wrapping arithmetic, and full-range loops. Derived
+  primitive subprogram profiles recognize access and class-wide parameter
+  types structurally.
   Positional extension aggregate associations fill extension components
   after inherited ancestor components. Selected allocator, access-type and
   numeric package conformance tests are verified against GNAT.
