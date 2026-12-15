@@ -99,8 +99,10 @@ documented below and in `docs/known-issues.md`.
   parameters, generic `in` formal objects, undeclared bare-name assignment
   targets, undeclared or out-of-scope bare value-name/type-name references
   and package-qualified value/type member references checked with lexical
-  block/subprogram/package scopes, package `use` visibility, package renames
-  and inherited primitive visibility from derived parent packages, duplicate or overlapping case choices, duplicate
+  block/subprogram/package scopes, package `use` visibility, private spec
+  parts hidden from clients while package bodies/child units retain private
+  visibility, package renames and inherited primitive visibility from derived
+  parent packages, duplicate or overlapping case choices, duplicate
   exception choices, misplaced/multiple `others` choices in case alternatives and
   exception handlers, `use`/`use type` clauses naming
   undeclared packages, and bare type references that name no declared/

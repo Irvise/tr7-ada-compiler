@@ -437,6 +437,7 @@
 ;;; Strict lexical and package-use scope resolution
 
 (define *package-exports* '())
+(define *package-body-exports* '())
 (define *package-spec-uses* '())
 (define *package-derived-parents* '())
 (define *package-spec-contexts* '())
@@ -465,15 +466,17 @@
                     (caddr frame))
               (cdr scope)))))
 
-(define (scope-add-package scope name exports)
+(define (scope-add-package scope name exports . full-arg)
   (if (not (symbol? name))
       scope
       (let* ((frame (car scope))
+             (full (if (pair? full-arg) (car full-arg) exports))
              (packages (caddr frame))
              (packages
               (if (assq name packages)
-                  (cons (cons name exports) (filter-package name packages))
-                  (cons (cons name exports) packages))))
+                  (cons (list name exports full)
+                        (filter-package name packages))
+                  (cons (list name exports full) packages))))
         (cons (list (car frame) (cadr frame) packages)
               (cdr scope)))))
 
@@ -513,7 +516,20 @@
        (let ((entry (and (symbol? name)
                          (assq name (caddr (car frames))))))
          (if entry
-             (cdr entry)
+             (cadr entry)
+             (loop (cdr frames))))))))
+
+(define (scope-lookup-body-package scope name)
+  (let loop ((frames scope))
+    (cond
+      ((null? frames)
+       (let ((entry (and (symbol? name) (assq name *package-body-exports*))))
+         (and entry (cdr entry))))
+      (else
+       (let ((entry (and (symbol? name)
+                         (assq name (caddr (car frames))))))
+         (if entry
+             (caddr entry)
              (loop (cdr frames))))))))
 
 (define (type-def-enum-literals def)
@@ -589,22 +605,55 @@
              (append (decl-direct-value-names (car ds)) vals)
              (append (decl-direct-type-names (car ds)) types))))))
 
-(define (collect-package-exports tree acc)
+(define (collect-private-subprogram-names decls)
+  (let loop ((ds decls) (vals '()))
+    (cond
+      ((null? ds) vals)
+      ((not (pair? (car ds))) (loop (cdr ds) vals))
+      ((eq? (caar ds) 'private-part)
+       (loop (cdr ds) (append (collect-private-subprogram-names
+                               (cadr (car ds))) vals)))
+      ((memq (caar ds)
+             '(subprogram subprogram-forward subprogram-rename
+               subprogram-instantiation entry-decl generic-subprogram-decl))
+       (loop (cdr ds)
+             (append (decl-direct-value-names (car ds)) vals)))
+      (else (loop (cdr ds) vals)))))
+
+(define (collect-decl-list-public-names decls)
+  (let loop ((ds decls) (vals '()) (types '()))
+    (cond
+      ((null? ds) (cons vals types))
+      ((and (pair? (car ds)) (eq? (caar ds) 'private-part))
+       (loop (cdr ds)
+             (append (collect-private-subprogram-names (cadr (car ds)))
+                     vals)
+             types))
+      (else
+       (loop (cdr ds)
+             (append (decl-direct-value-names (car ds)) vals)
+             (append (decl-direct-type-names (car ds)) types))))))
+
+(define (collect-package-exports-mode tree public? acc)
   (cond
     ((not (pair? tree)) acc)
     ((symbol? (car tree))
-     (let* ((tag (car tree)))
+     (let* ((tag (car tree))
+            (decl-names (if public?
+                            collect-decl-list-public-names
+                            collect-decl-list-names)))
        (if (eq? tag 'generic-declaration)
            (let* ((formals (if (>= (length tree) 2) (cadr tree) '()))
                   (unit (if (>= (length tree) 3) (caddr tree) #f))
-                  (rest-acc (collect-package-exports (cdr tree) acc)))
+                  (rest-acc
+                   (collect-package-exports-mode (cdr tree) public? acc)))
              (if (and (pair? unit)
                       (eq? (car unit) 'package-spec)
                       (>= (length unit) 3)
                       (symbol? (cadr unit))
                       (list? (caddr unit)))
                  (let* ((form-exp (collect-decl-list-names formals))
-                        (spec-exp (collect-decl-list-names (caddr unit)))
+                        (spec-exp (decl-names (caddr unit)))
                         (exports
                          (cons (append (car form-exp) (car spec-exp))
                                (append (cdr form-exp) (cdr spec-exp)))))
@@ -616,13 +665,20 @@
                             (symbol? (cadr tree))
                             (list? (caddr tree)))
                        (cons (cons (cadr tree)
-                                   (collect-decl-list-names (caddr tree)))
+                                   (decl-names (caddr tree)))
                              acc)
                        acc)))
-             (collect-package-exports (cdr tree) acc)))))
+             (collect-package-exports-mode (cdr tree) public? acc)))))
     (else
-     (collect-package-exports (car tree)
-                              (collect-package-exports (cdr tree) acc)))))
+     (collect-package-exports-mode
+      (car tree) public?
+      (collect-package-exports-mode (cdr tree) public? acc)))))
+
+(define (collect-package-exports tree acc)
+  (collect-package-exports-mode tree #t acc))
+
+(define (collect-package-body-exports tree acc)
+  (collect-package-exports-mode tree #f acc))
 
 (define (discriminant-names eqs)
   (let loop ((ds (if (list? eqs) eqs '())) (acc '()))
@@ -729,14 +785,14 @@
       (car tree)
       (collect-package-derived-parents (cdr tree) acc)))))
 
-(define (scope-package-exports-transitive scope name)
+(define (scope-package-exports-transitive-with scope name lookup)
   (let loop ((names (list name)) (seen '()) (vals '()) (types '()))
     (if (null? names)
         (cons vals types)
         (let ((n (car names)))
           (if (or (not (symbol? n)) (memq n seen))
               (loop (cdr names) seen vals types)
-              (let* ((exports (scope-lookup-package scope n))
+              (let* ((exports (lookup scope n))
                      (parents (let ((entry (assq n *package-derived-parents*)))
                                 (and entry (cdr entry))))
                      (vals (if exports (append (car exports) vals) vals))
@@ -744,6 +800,12 @@
                      (more (append (if (list? parents) parents '())
                                    (cdr names))))
                 (loop more (cons n seen) vals types)))))))
+
+(define (scope-package-exports-transitive scope name)
+  (scope-package-exports-transitive-with scope name scope-lookup-package))
+
+(define (scope-package-body-exports-transitive scope name)
+  (scope-package-exports-transitive-with scope name scope-lookup-body-package))
 
 (define (scope-import-package scope name)
   (let ((exports (scope-package-exports-transitive scope name)))
@@ -921,6 +983,7 @@
              (loop (cdr ds)
                    (scope-add-package
                     scope (cadr d)
+                    (collect-decl-list-public-names (caddr d))
                     (collect-decl-list-names (caddr d)))))
             ((eq? (car d) 'generic-declaration)
              (let ((formals (if (>= (length d) 2) (cadr d) '()))
@@ -931,12 +994,17 @@
                         (symbol? (cadr unit))
                         (list? (caddr unit)))
                    (let* ((form-exp (collect-decl-list-names formals))
-                          (spec-exp (collect-decl-list-names (caddr unit)))
+                          (spec-public (collect-decl-list-public-names (caddr unit)))
+                          (spec-full (collect-decl-list-names (caddr unit)))
                           (exports
-                           (cons (append (car form-exp) (car spec-exp))
-                                 (append (cdr form-exp) (cdr spec-exp)))))
+                           (cons (append (car form-exp) (car spec-public))
+                                 (append (cdr form-exp) (cdr spec-public))))
+                          (full-exports
+                           (cons (append (car form-exp) (car spec-full))
+                                 (append (cdr form-exp) (cdr spec-full)))))
                      (loop (cdr ds)
-                           (scope-add-package scope (cadr unit) exports)))
+                           (scope-add-package scope (cadr unit)
+                                              exports full-exports)))
                    (loop (cdr ds) scope))))
             ((and (eq? (car d) 'package-rename)
                   (>= (length d) 3)
@@ -1016,6 +1084,17 @@
                     scope)))
         scope)))
 
+(define (scope-add-ancestor-body-packages scope name)
+  (let loop ((parent (and (symbol? name) (package-parent-name name)))
+             (scope scope))
+    (if (and parent (symbol? parent))
+        (let ((exports (scope-lookup-body-package scope parent)))
+          (loop (package-parent-name parent)
+                (if exports
+                    (scope-add-exports scope exports)
+                    scope)))
+        scope)))
+
 (define (scope-package-body-contexts scope name contexts)
   (let* ((spec-contexts
           (let ((entry (and (symbol? name)
@@ -1023,7 +1102,7 @@
             (and entry (cdr entry))))
          (scope (scope-apply-contexts scope spec-contexts))
          (scope (scope-apply-contexts scope contexts)))
-    (scope-add-ancestor-packages scope name)))
+    (scope-add-ancestor-body-packages scope name)))
 
 (define (looks-like-record-field? x)
   (and (pair? x)
@@ -1112,7 +1191,7 @@
                 (contexts (if (>= (length decl) 5) (list-ref decl 4) '()))
                 (inner (scope-package-body-contexts scope name contexts))
                 (spec (and (symbol? name)
-                           (scope-package-exports-transitive inner name)))
+                           (scope-package-body-exports-transitive inner name)))
                 (inner (if spec (scope-add-exports inner spec) inner)))
            (let ((body-scope (walk-scope-decls decls inner)))
              (walk-scope-stmts stmts body-scope))))
@@ -1376,7 +1455,7 @@
               (scope (if (symbol? name)
                          (scope-add-values scope (list name))
                          scope))
-              (spec (scope-package-exports-transitive scope name))
+              (spec (scope-package-body-exports-transitive scope name))
               (scope (if spec
                          (scope-add-exports scope spec)
                          scope))
@@ -1427,6 +1506,12 @@
               acc
               (loop (cdr ts)
                     (collect-package-exports (car ts) acc)))))
+  (set! *package-body-exports*
+        (let loop ((ts units) (acc '()))
+          (if (null? ts)
+              acc
+              (loop (cdr ts)
+                    (collect-package-body-exports (car ts) acc)))))
   (set! *package-spec-uses*
         (let loop ((ts units) (acc '()))
           (if (null? ts)

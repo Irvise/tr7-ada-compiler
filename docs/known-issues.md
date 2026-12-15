@@ -57,7 +57,10 @@ authoritative feature matrix is `docs/compiler.md`.
   true separate compilation; passing several source files in one invocation
   is supported as a convenience.
 - Package `private` declarations are hidden from imports and qualified
-  package names; full Ada visibility/legality rules are still approximated.
+  package names in static checking while package bodies and child units keep
+  private visibility; private subprogram names remain externally visible as a
+  conservative approximation for overriding primitives. Full Ada
+  visibility/legality rules are still approximated.
 - Visibility rules for `use` are approximated (overloads are selected by
   argument count and by checking actual argument types; full ambiguity and
   legality checks and `use type` semantics remain partial).
