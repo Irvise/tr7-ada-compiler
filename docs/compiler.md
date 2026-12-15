@@ -219,10 +219,14 @@ documented below and in `docs/known-issues.md`.
   (`function F ... renames G;`) are supported.
 - Operator-symbol subprogram names (`function "+" ...`), unary and binary
   operator calls, and operator renaming.
+- Enumeration types may contain character literals; subtype ranges over
+  character literals and `'Succ`/`'Pred` base-bound Constraint_Error checks
+  are supported.
 - Generic support: formal scalar/enumeration types, formal objects with
   `in`/`out`/`in out` modes, generic package formal subprograms
   (`with function`/`with procedure` with named or positional actuals and
-  runtime profile conformance checking), basic generic formal packages (`with package P is new G (<>);` with
+  runtime profile conformance checking), generic subprogram instantiations
+  with ordered/named type and object actuals, basic generic formal packages (`with package P is new G (<>);` with
   qualified access to the actual package and runtime checking that the actual
   is an instance of the named generic), generic subprograms
   (`function "+" is new G (T);`) and generic packages

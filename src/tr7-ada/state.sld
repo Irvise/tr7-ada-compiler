@@ -66,6 +66,7 @@
     *separate-units*
     *generic-package-templates*
     *package-instance-origins*
+    *generic-subprogram-formals*
     *task-waits*
     *task-pending-calls*
     *invoke-mapping-function*)
@@ -137,6 +138,7 @@
     (define *separate-units* '())
     (define *generic-package-templates* '())
     (define *package-instance-origins* '())
+    (define *generic-subprogram-formals* '())
     (define *task-waits* '())
     (define *task-pending-calls* '())
     (define *invoke-mapping-function* #f)

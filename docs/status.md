@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-152 passed, 0 failed, 0 skipped
+154 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -43,6 +43,8 @@ Covered by the differential suite:
 | `unconstrained_array_aggregate` | inferred multidimensional unconstrained array aggregate bounds and choices |
 | `index_attribute_range` | array index constraints/definitions using `A'Range` and anonymous arrays |
 | `default_value_subtype` | Default_Value inheritance to constrained subtypes and Constraint_Error on invalid default initialization |
+| `generic_subprogram_named` | generic subprogram formal types/objects with positional and named actuals, enum char-literal ranges |
+| `enum_pred_bounds` | Constraint_Error for Succ/Pred beyond enumeration base bounds |
 | `forward_completion` | subprogram forward declaration completed by a body in the same declarative part |
 | `goto_labels` | Ada 83 labels (`<<label>>` and identifier labels), forward/backward `goto`, loops, and block exit |
 | `nested` | nested functions, captured variables, mutual recursion, forward declarations |
