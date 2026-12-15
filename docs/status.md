@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-263 passed, 0 failed, 0 skipped
+264 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -138,6 +138,7 @@ Covered by the differential suite:
 | `assertion_message` | `pragma Assert` message expression preserved as `Assertion_Error` message |
 | `task_entry_return` | simple `return` in accepted task entries and protected entry bodies completes that body |
 | `command_line` | `Ada.Command_Line` argument count/argument range checks, command name and exit status |
+| `unchecked_deallocation_test` | named generic actuals and controlled designated-object finalization for `Ada.Unchecked_Deallocation` |
 | `delta_aggregates` | Ada 2022 record, array and string delta aggregates |
 | `base_conversion` | `T'Base(X)` view conversions and predicate-aware membership after ignored assertion policy |
 | `controlled_return` | controlled function result adjustment before local finalization and returned access-valued components surviving finalization |

@@ -10082,8 +10082,20 @@
            (eq? (car (procedure-body proc)) 'unchecked-deallocate))
       (if (or (null? arg-asts) (not (eq? (caar arg-asts) 'pos)))
           (ada-internal-error "Unchecked_Deallocation needs an access object")
-          (location-set! (eval-lvalue (cadr (car arg-asts)) caller-env)
-                         (null-access)))
+          (let* ((body (procedure-body proc))
+                 (designated-type (and (pair? (cdr body)) (cadr body)))
+                 (location (eval-lvalue (cadr (car arg-asts)) caller-env))
+                 (value (location-get location)))
+            (unless (access-value? value)
+              (ada-internal-error
+               "Unchecked_Deallocation requires an access object"))
+            (when (not (null-access? value))
+              (let ((cell (access-value-cell value)))
+                (when (and designated-type
+                           (controlled-contains? designated-type))
+                  (controlled-tree-operation!
+                   'finalize designated-type cell caller-env))))
+            (location-set! location (null-access))))
   (if (and (pair? (procedure-body proc))
            (eq? (car (procedure-body proc)) 'prefixed-view-bound))
       (let* ((target (cadr (procedure-body proc)))
@@ -11024,19 +11036,43 @@
        (cond
         ((eq? suffix 'unchecked_deallocation)
          (let* ((actual-specs (car (cddddr decl)))
-                (access-spec (and (pair? actual-specs)
-                                  (pair? (cdr actual-specs))
-                                  (cadr actual-specs)))
-                (access-type (if access-spec
-                                 (resolve-type-spec access-spec env)
-                                 (make-access-type
-                                  (fresh-anonymous-type-name) #f))))
+                (find-named
+                 (lambda (wanted)
+                   (let loop ((as actual-specs))
+                     (cond ((null? as) #f)
+                           ((and (pair? (car as))
+                                 (eq? (car (car as)) 'generic-actual)
+                                 (eq? (cadr (car as)) wanted))
+                            (car as))
+                           (else (loop (cdr as)))))))
+                (object-spec
+                 (or (find-named 'object)
+                     (and (pair? actual-specs) (car actual-specs))))
+                (name-spec
+                 (or (find-named 'name)
+                     (and (pair? actual-specs)
+                          (pair? (cdr actual-specs))
+                          (cadr actual-specs))))
+                (access-type
+                 (if name-spec
+                     (resolve-type-spec
+                      (generic-type-actual-spec name-spec) env)
+                     (make-access-type
+                      (fresh-anonymous-type-name) #f)))
+                (designated-type
+                 (if object-spec
+                     (resolve-type-spec
+                      (generic-type-actual-spec object-spec) env)
+                     (access-type-designated access-type))))
+           (unless (access-type? access-type)
+             (ada-internal-error
+              "Unchecked_Deallocation Name actual must be an access type"))
            (define-proc!
             name
             (make-procedure
              name
              (list (list 'x 'in-out access-type #f))
-             #f '() (list 'unchecked-deallocate) env)
+             #f '() (list 'unchecked-deallocate designated-type) env)
             env)))
         ((memq suffix '(equal_case_insensitive less_case_insensitive))
            (define-proc!
