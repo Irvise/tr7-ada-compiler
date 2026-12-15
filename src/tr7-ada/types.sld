@@ -45,7 +45,10 @@
     make-access-type
     make-task-type
     task-type?
+    task-type-name
     task-type-entries
+    task-type-discriminants
+    task-type-constraints
     make-task-value
     task-value?
     task-value-type
@@ -212,9 +215,18 @@
       (list 'access name designated)))
 (define (access-type-null-excluding? t)
   (and (>= (length t) 4) (list-ref t 3)))
-(define (make-task-type name entries) (list 'task-type name entries))
+(define (make-task-type name entries . optional)
+  (list 'task-type name entries
+        (if (pair? optional) (car optional) '())
+        (if (and (pair? optional) (pair? (cdr optional)))
+            (cadr optional) '())))
 (define (task-type? t) (and (pair? t) (eq? (car t) 'task-type)))
+(define (task-type-name t) (cadr t))
 (define (task-type-entries t) (caddr t))
+(define (task-type-discriminants t)
+  (if (>= (length t) 4) (cadddr t) '()))
+(define (task-type-constraints t)
+  (if (>= (length t) 5) (car (cddddr t)) '()))
 (define (make-task-value type) (vector 'task type #f #f #f #f))
 (define (task-value? v) (and (vector? v) (eq? (vector-ref v 0) 'task)))
 (define (task-value-type v) (vector-ref v 1))
@@ -378,13 +390,15 @@
 (define (string->character-array type text)
   (let* ((dims (array-type-dims type))
          (n (string-length text))
+         (low (or (and (pair? dims) (cadr (car dims))) 1))
          (usable-dims
           (if (and (not (any (lambda (d)
                                (or (not (cadr d)) (not (caddr d))))
                              dims))
                    (= (dims-length dims) n))
               dims
-              (list (list (array-index-name type) 1 n))))
+              (list (list (array-index-name type) low
+                          (+ low n -1)))))
          (elems (make-vector n)))
     (let loop ((i 0))
       (when (< i n)

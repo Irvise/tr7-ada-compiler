@@ -302,9 +302,13 @@
   (expect-keyword! 'task)
   (cond
     ((accept-keyword! 'type)
-     (let ((name (expect-ident!)))
+     (let* ((name (expect-ident!))
+            (discriminants
+             (if (peek-value? "(")
+                 (parse-discriminant-list)
+                 '())))
        (if (accept-value! ";")
-           (list 'task-type-decl name '())
+           (list 'task-type-decl name '() '() discriminants)
            (begin
              (expect-keyword! 'is)
              (let ((progenitors '()))
@@ -316,7 +320,8 @@
                  (expect-keyword! 'end)
                  (accept-ident!)
                  (expect-value! ";")
-                 (list 'task-type-decl name entries progenitors)))))))
+                 (list 'task-type-decl name entries progenitors
+                       discriminants)))))))
     ((accept-keyword! 'body)
      (let ((name (expect-ident!)))
        (expect-keyword! 'is)
@@ -336,16 +341,20 @@
                    (append body
                            (list (list 'exception-handlers handlers))))))))
     (else
-     (let ((name (expect-ident!)))
+     (let* ((name (expect-ident!))
+            (discriminants
+             (if (peek-value? "(")
+                 (parse-discriminant-list)
+                 '())))
        (if (accept-value! ";")
-           (list 'task-decl name '())
+           (list 'task-decl name '() discriminants)
            (begin
              (expect-keyword! 'is)
              (let ((entries (parse-task-entries)))
                (expect-keyword! 'end)
                (accept-ident!)
                (expect-value! ";")
-               (list 'task-decl name entries))))))))
+               (list 'task-decl name entries discriminants))))))))
 
 (define (parse-select-statement)
   (expect-keyword! 'select)
@@ -603,9 +612,15 @@
                 (else (parse-error "expected record after tagged"))))
              ((and (peek-keyword? 'access)
                    (or (token-is-keyword? (peek-token-n 1) 'procedure)
-                       (token-is-keyword? (peek-token-n 1) 'function)))
+                       (token-is-keyword? (peek-token-n 1) 'function)
+                       (and (token-is-keyword? (peek-token-n 1) 'protected)
+                            (or (token-is-keyword? (peek-token-n 2) 'procedure)
+                                (token-is-keyword? (peek-token-n 2) 'function)))))
               (advance-token!)
-              (let ((kind (if (accept-keyword! 'procedure) 'procedure 'function)))
+              (accept-keyword! 'protected)
+              (let ((kind (if (accept-keyword! 'procedure)
+                              'procedure
+                              (begin (expect-keyword! 'function) 'function))))
                 (let ((params (if (peek-value? "(") (parse-parameter-list) '()))
                       (ret (if (and (eq? kind 'function)
                                     (accept-keyword! 'return))

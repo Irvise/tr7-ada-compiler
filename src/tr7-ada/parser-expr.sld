@@ -23,7 +23,9 @@
       (cond
         ((peek-value? ".")
          (advance-token!)
-         (loop (list 'select base (expect-selected-component-name!))))
+         (if (eq? (token-kind (peek-token)) 'char)
+             (list 'char (token-value (advance-token!)))
+             (loop (list 'select base (expect-selected-component-name!)))))
         ((peek-value? "(")
          (loop (list 'apply base (parse-argument-list))))
         ((eq? (token-kind (peek-token)) 'tick)

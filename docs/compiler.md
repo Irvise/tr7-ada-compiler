@@ -280,7 +280,14 @@ documented below and in `docs/known-issues.md`.
   checked for matching bounds, constrained string components receive subtype
   bounds in aggregates, enum index bounds are inferred without numeric
   coercion, and assignments to unconstrained array/string variables retain
-  their object bounds.
+  their object bounds. Access-to-subprogram types support default null,
+  dereference and implicit calls, null checks, and protected operation
+  `'Access`; task types support discriminants through constrained subtypes,
+  task objects, array/record components, and function returns. Package-selected
+  character literals resolve against the expected enumeration type, record
+  aggregate `others` can supply discriminants, and concatenation operands
+  respect expected array/string result types without forcing unrelated
+  overloaded calls.
   Positional extension aggregate associations fill extension components
   after inherited ancestor components. Selected allocator, access-type and
   numeric package conformance tests are verified against GNAT.

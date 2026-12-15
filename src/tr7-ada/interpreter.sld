@@ -39,6 +39,7 @@
   (begin
 
 (define *aggregate-base-dims* '())
+(define *aggregate-choice-cache* #f)
 
 ;; ---------------------------------------------------------------------------
 ;;; Small helpers
@@ -1063,6 +1064,77 @@
     (else
      (ada-internal-error "range constraints require a discrete type"))))
 
+(define (resolve-task-discriminants discriminants env)
+  (map (lambda (d)
+         (let* ((name (car d))
+                (dtype (resolve-type-spec (cadr d) env))
+                (default
+                 (and (>= (length d) 3) (caddr d)
+                      (eval-expr-typed (caddr d) env dtype))))
+           (list name dtype default)))
+       discriminants))
+
+(define (specialize-task-type-with-constraints base constraints env)
+  (let* ((discs (task-type-discriminants base))
+         (named-constraints
+          (let loop ((cs constraints) (acc '()))
+            (cond ((null? cs) (reverse acc))
+                  ((and (pair? (car cs))
+                        (eq? (caar cs) 'named-constraint))
+                   (loop (cdr cs) (cons (car cs) acc)))
+                  (else (loop (cdr cs) acc)))))
+         (positional-constraints
+          (let loop ((cs constraints) (acc '()))
+            (cond ((null? cs) (reverse acc))
+                  ((and (pair? (car cs))
+                        (eq? (caar cs) 'named-constraint))
+                   (loop (cdr cs) acc))
+                  (else (loop (cdr cs) (cons (car cs) acc)))))))
+    (if (> (length positional-constraints) (length discs))
+        (raise-constraint! "too many task discriminant constraints"))
+    (let loop ((ds discs) (pos-index 0) (bindings '()))
+      (if (null? ds)
+          (make-task-type
+           (task-type-name base) (task-type-entries base) discs
+           (reverse (map (lambda (b) (cons (car b) (caddr b)))
+                         bindings)))
+          (let* ((d (car ds))
+                 (name (car d))
+                 (dtype (cadr d))
+                 (named (let find ((cs named-constraints))
+                          (cond ((null? cs) #f)
+                                ((eq? (cadr (car cs)) name) (car cs))
+                                (else (find (cdr cs))))))
+                 (positional
+                  (and (< pos-index (length positional-constraints))
+                       (list-ref positional-constraints pos-index)))
+                 (constraint-expr (if named (caddr named) positional))
+                 (value
+                  (cond
+                    (constraint-expr
+                     (eval-expr-typed constraint-expr env dtype))
+                    ((caddr d) (caddr d))
+                    (else
+                     (raise-constraint!
+                      "task discriminants need values")))))
+            (loop (cdr ds)
+                  (if (and positional (not named))
+                      (+ pos-index 1)
+                      pos-index)
+                  (cons (list name dtype value) bindings)))))))
+
+(define (install-task-discriminants! task-type frame)
+  (let ((scope (list frame)))
+    (for-each
+     (lambda (entry)
+       (let* ((name (car entry))
+              (dtype (cadr entry))
+              (constraint (assq name (task-type-constraints task-type)))
+              (value (if constraint (cdr constraint) (caddr entry))))
+         (when (or constraint value)
+           (define-object! name (make-cell dtype #t value) scope))))
+     (task-type-discriminants task-type))))
+
 (define (resolve-type-spec spec env)
   (case (car spec)
     ((type-ref)
@@ -1124,6 +1196,8 @@
                 (raise-constraint!
                  "string index constraint is outside Positive"))
               (make-string-type (type-name base) low high))))
+         ((task-type? base)
+          (specialize-task-type-with-constraints base constraints env))
          ((record-type? base)
           (specialize-record-type-with-constraints base constraints env))
          ((protected-type? base)
@@ -1412,6 +1486,36 @@
           copy)
         value)))
 
+(define (eval-array-index-choice index-expr env)
+  (if (and *aggregate-choice-cache* (pair? index-expr))
+      (let ((entry (assq index-expr *aggregate-choice-cache*)))
+        (if entry
+            (cdr entry)
+            (let ((value (index-choice-value index-expr env)))
+              (set! *aggregate-choice-cache*
+                    (cons (cons index-expr value)
+                          *aggregate-choice-cache*))
+              value)))
+      (index-choice-value index-expr env)))
+
+(define (call-with-aggregate-choice-cache thunk)
+  (let ((saved *aggregate-choice-cache*))
+    (set! *aggregate-choice-cache* '())
+    (guard (e (#t (set! *aggregate-choice-cache* saved) (raise e)))
+      (let ((result (thunk)))
+        (set! *aggregate-choice-cache* saved)
+        result))))
+
+(define (precheck-row-bounds! value-expr env)
+  (when (aggregate-expression? value-expr)
+    (for-each
+     (lambda (assoc)
+       (when (eq? (car assoc) 'named)
+         (let ((index-expr (cadr assoc)))
+           (when (pair? index-expr)
+             (eval-array-index-choice index-expr env)))))
+     (cadr value-expr))))
+
 (define (eval-array-dim assocs dims elem-type env . origin-arg)
   (let* ((origin-dims (if (pair? origin-arg) (car origin-arg) dims))
          (dim (car dims))
@@ -1441,7 +1545,7 @@
                   (set! next (+ next 1))))
                ((named)
                 (let* ((index-expr (cadr assoc))
-                       (index (index-choice-value index-expr env)))
+                       (index (eval-array-index-choice index-expr env)))
                   (define (put-index! i)
                     (let* ((position (discrete-position i))
                            (offset (- position
@@ -1651,7 +1755,7 @@
                ((named)
                 (let* ((index-expr (cadr assoc))
                        (value-expr (caddr assoc))
-                       (index (index-choice-value index-expr env)))
+                       (index (eval-array-index-choice index-expr env)))
                   (when (and (pair? index) (eq? (car index) 'range)
                              (cadr dim) (caddr dim))
                     (when (or (< (comparison-value (cadr index))
@@ -1660,6 +1764,7 @@
                                  (comparison-value (caddr dim))))
                       (raise-constraint!
                        "array aggregate index range outside bounds")))
+                  (precheck-row-bounds! value-expr env)
                   (cond
                     ((and (pair? index) (eq? (car index) 'range))
                      (let loop ((i (discrete-position (cadr index))))
@@ -1745,6 +1850,12 @@
   (let* ((discs (record-discriminants type))
          (constraints (record-constraints type))
          (env2 (extend-env env))
+         (others-expr
+          (let loop ((as assocs))
+            (cond
+              ((null? as) #f)
+              ((eq? (car (car as)) 'others) (cadr (car as)))
+              (else (loop (cdr as))))))
          (entries
           (let loop ((ds discs) (index 0) (acc '()))
             (if (null? ds)
@@ -1762,6 +1873,8 @@
                           (constrained (cdr constrained))
                           ((caddr d)
                            (eval-expr-typed (caddr d) env2 dtype))
+                          (others-expr
+                           (eval-expr-typed others-expr env2 dtype))
                           (else
                            (raise-constraint!
                             "discriminated record needs discriminant values")))))
@@ -2100,13 +2213,15 @@
        (let ((saved *component-default-override*))
          (set! *component-default-override*
                (type-default-component-value (type-name type)))
-         (let* ((origin-entry (assq type *aggregate-base-dims*))
-                (origin-dims (if origin-entry (cdr origin-entry) base-dims))
-                (elems (eval-array-dim assocs dims
-                                       (array-element-type type) env
-                                       origin-dims)))
-           (set! *component-default-override* saved)
-           (make-array-value-dims type dims elems)))))
+         (call-with-aggregate-choice-cache
+          (lambda ()
+            (let* ((origin-entry (assq type *aggregate-base-dims*))
+                   (origin-dims (if origin-entry (cdr origin-entry) base-dims))
+                   (elems (eval-array-dim assocs dims
+                                          (array-element-type type) env
+                                          origin-dims)))
+              (set! *component-default-override* saved)
+              (make-array-value-dims type dims elems)))))))
     ((record-type? type)
      (if (discriminated-record-type? type)
          (eval-aggregate assocs
@@ -2307,13 +2422,32 @@
                 (location-of-object base-expr env))))
          (if object-location
              (make-access-value #f object-location)
-             (let* ((raw (eval-attribute-base base-expr env))
-                    (value (or (sole-procedure-value raw) raw)))
-               (if (not (or (procedure-value? value) (builtin? value)))
-                   (ada-internal-error "'Access requires a subprogram"))
-               (make-access-value
-                (make-access-type (fresh-anonymous-type-name) #f)
-                (make-cell #f #t value))))))
+             (let* ((raw (eval-attribute-base base-expr env)))
+               (if (and (pair? raw)
+                        (eq? (car raw) 'protected-operation-access))
+                   (let* ((obj (cadr raw))
+                          (op-name (caddr raw))
+                          (info (protected-operation-info
+                                 (type-name (protected-value-type obj))
+                                 op-name))
+                          (op-proc (and info (cadr info)))
+                          (wrapper
+                           (make-procedure
+                            op-name
+                            (and op-proc (procedure-params op-proc))
+                            (and op-proc (procedure-return op-proc))
+                            '()
+                            (list 'protected-operation-access obj op-name)
+                            env)))
+                     (make-access-value
+                      (make-access-type (fresh-anonymous-type-name) #f)
+                      (make-cell #f #t wrapper)))
+                   (let ((value (or (sole-procedure-value raw) raw)))
+                     (if (not (or (procedure-value? value) (builtin? value)))
+                         (ada-internal-error "'Access requires a subprogram"))
+                     (make-access-value
+                      (make-access-type (fresh-anonymous-type-name) #f)
+                      (make-cell #f #t value))))))))
       ((address)
        0)
       ((position)
@@ -2809,7 +2943,16 @@
                env))
              (else (eval-name name env)))))
        ((select)
-        (eval-select expr env))
+        (or (and expected (enum-type? expected)
+                 (symbol? (caddr expr))
+                 (let loop ((lits (enum-literals expected)) (i 0))
+                   (cond
+                     ((null? lits) #f)
+                     ((and (symbol? (car lits))
+                           (eq? (car lits) (caddr expr)))
+                      (make-enum-value expected i))
+                     (else (loop (cdr lits) (+ i 1))))))
+            (eval-select expr env)))
        ((apply)
         (let ((saved *expected-apply-type*))
           (set! *expected-apply-type* expected)
@@ -3012,9 +3155,9 @@
                                    (type-name expected)))))
                   (loop (cdr ps) (cons (car ps) acc)))
                  (else (loop (cdr ps) acc))))))
-        (if (null? matches)
-            proc
-            (choose-complete-procedure matches)))
+        (if (= (length matches) 1)
+            (car matches)
+            proc))
       proc))
 
 (define (nullary-function-call proc env)
@@ -3169,6 +3312,7 @@
                   (let* ((frame (make-frame))
                          (task-env (cons frame (vector-ref body-info 2))))
                     (task-value-set-frame! task frame)
+                    (install-task-discriminants! type frame)
                     (exec-declarations decls task-env)
                     (let ((signal (execute-body body task-env)))
                       (when (eq? signal 'normal)
@@ -3366,6 +3510,7 @@
                       (let* ((frame (make-frame))
                              (task-env (cons frame (vector-ref body-info 2))))
                         (task-value-set-frame! task frame)
+                        (install-task-discriminants! type frame)
                         (exec-declarations decls task-env)
                         (let ((signal (execute-body body task-env)))
                           (task-value-set-done! task #t)
@@ -3780,11 +3925,14 @@
                           (dotted-operator-suffix full))))
       (cond
         ((and full-proc (pair? args))
-         (if (and (procedure-value? full-proc)
-                  (null? (procedure-params full-proc)))
-             (call-object
-              (eval-procedure-call full-proc '() env))
-             (eval-procedure-call full-proc args env)))
+         (let ((selected
+                (select-overload-for-expected
+                 full-proc *expected-apply-type*)))
+           (if (and (procedure-value? selected)
+                    (null? (procedure-params selected)))
+               (call-object
+                (eval-procedure-call selected '() env))
+               (eval-procedure-call selected args env))))
         (location (call-object (location-get location)))
         (full-proc
          (eval-procedure-call
@@ -3993,13 +4141,32 @@
                 (location-of-object base-expr env))))
          (if object-location
              (make-access-value #f object-location)
-             (let* ((raw (eval-attribute-base base-expr env))
-                    (value (or (sole-procedure-value raw) raw)))
-               (if (not (or (procedure-value? value) (builtin? value)))
-                   (ada-internal-error "'Access requires a subprogram"))
-               (make-access-value
-                (make-access-type (fresh-anonymous-type-name) #f)
-                (make-cell #f #t value))))))
+             (let* ((raw (eval-attribute-base base-expr env)))
+               (if (and (pair? raw)
+                        (eq? (car raw) 'protected-operation-access))
+                   (let* ((obj (cadr raw))
+                          (op-name (caddr raw))
+                          (info (protected-operation-info
+                                 (type-name (protected-value-type obj))
+                                 op-name))
+                          (op-proc (and info (cadr info)))
+                          (wrapper
+                           (make-procedure
+                            op-name
+                            (and op-proc (procedure-params op-proc))
+                            (and op-proc (procedure-return op-proc))
+                            '()
+                            (list 'protected-operation-access obj op-name)
+                            env)))
+                     (make-access-value
+                      (make-access-type (fresh-anonymous-type-name) #f)
+                      (make-cell #f #t wrapper)))
+                   (let ((value (or (sole-procedure-value raw) raw)))
+                     (if (not (or (procedure-value? value) (builtin? value)))
+                         (ada-internal-error "'Access requires a subprogram"))
+                     (make-access-value
+                      (make-access-type (fresh-anonymous-type-name) #f)
+                      (make-cell #f #t value))))))))
       ((address)
        0)
       ((position)
@@ -5073,13 +5240,32 @@
                 (location-of-object base-expr env))))
          (if object-location
              (make-access-value #f object-location)
-             (let* ((raw (eval-attribute-base base-expr env))
-                    (value (or (sole-procedure-value raw) raw)))
-               (if (not (or (procedure-value? value) (builtin? value)))
-                   (ada-internal-error "'Access requires a subprogram"))
-               (make-access-value
-                (make-access-type (fresh-anonymous-type-name) #f)
-                (make-cell #f #t value))))))
+             (let* ((raw (eval-attribute-base base-expr env)))
+               (if (and (pair? raw)
+                        (eq? (car raw) 'protected-operation-access))
+                   (let* ((obj (cadr raw))
+                          (op-name (caddr raw))
+                          (info (protected-operation-info
+                                 (type-name (protected-value-type obj))
+                                 op-name))
+                          (op-proc (and info (cadr info)))
+                          (wrapper
+                           (make-procedure
+                            op-name
+                            (and op-proc (procedure-params op-proc))
+                            (and op-proc (procedure-return op-proc))
+                            '()
+                            (list 'protected-operation-access obj op-name)
+                            env)))
+                     (make-access-value
+                      (make-access-type (fresh-anonymous-type-name) #f)
+                      (make-cell #f #t wrapper)))
+                   (let ((value (or (sole-procedure-value raw) raw)))
+                     (if (not (or (procedure-value? value) (builtin? value)))
+                         (ada-internal-error "'Access requires a subprogram"))
+                     (make-access-value
+                      (make-access-type (fresh-anonymous-type-name) #f)
+                      (make-cell #f #t value))))))))
       ((address)
        0)
       ((position)
@@ -5157,10 +5343,22 @@
            (let ((type (lookup-type full env))
                  (proc (lookup-proc full env))
                  (location (lookup-object full env)))
-             (cond (location (location-get location))
-                   (proc proc)
-                   (type type)
-                   (else (eval-expr base-expr env))))
+             (cond
+               (location (location-get location))
+               (proc proc)
+               (type type)
+               (else
+                (let ((base (guard (e (#t 'failed))
+                              (eval-expr (cadr base-expr) env))))
+                  (if (and (not (eq? base 'failed))
+                           (protected-value? base)
+                           (symbol? (caddr base-expr))
+                           (protected-operation-info
+                            (type-name (protected-value-type base))
+                            (caddr base-expr)))
+                      (list 'protected-operation-access
+                            base (caddr base-expr))
+                      (eval-expr base-expr env))))))
            (eval-expr base-expr env))))
     (else (eval-expr base-expr env))))
 
@@ -5485,6 +5683,77 @@
                                     (list 'pos right-expr))
                               env))))))))))
 
+(define (expected-array-index-low type env)
+  (let* ((dims (array-type-dims type))
+         (d (car dims))
+         (low (cadr d))
+         (index-type (and (symbol? (car d))
+                          (lookup-type (car d) env))))
+    (cond
+      ((and low) low)
+      ((and index-type (scalar-type? index-type) (scalar-low index-type))
+       (scalar-low index-type))
+      ((and index-type (enum-type? index-type))
+       (make-enum-value index-type (enum-low index-type)))
+      (else 1))))
+
+(define (concat-operand-value expr expected env)
+  (cond
+    ((string-type? expected)
+     (if (aggregate-expression? expr)
+         (eval-expr-typed expr env expected)
+         (eval-expr expr env)))
+    ((array-type? expected)
+     (cond
+       ((aggregate-expression? expr)
+        (eval-expr-typed expr env expected))
+       ((and (pair? expr) (eq? (car expr) 'string))
+        (let ((value (eval-expr-typed expr env #f)))
+          (if (and (string? value) (character-array-type? expected))
+              (string->character-array expected value)
+              value)))
+       (else
+        (let ((value (eval-expr expr env)))
+          (if (and (string? value) (character-array-type? expected))
+              (string->character-array expected value)
+              value)))))
+    (else (eval-expr expr env))))
+
+(define (eval-concat-expected expected left-expr right-expr env)
+  (let ((left (concat-operand-value left-expr expected env))
+        (right (concat-operand-value right-expr expected env)))
+    (if (string-type? expected)
+        (concat-values left right)
+        (let* ((larr (array-value? left))
+               (rarr (array-value? right))
+               (lelems (if larr (array-value-elems left) #f))
+               (relems (if rarr (array-value-elems right) #f))
+               (lcount (if larr (vector-length lelems) 1))
+               (rcount (if rarr (vector-length relems) 1))
+               (total (+ lcount rcount))
+               (low (expected-array-index-low expected env))
+               (index-type (let ((d (car (array-type-dims expected))))
+                             (and (symbol? (car d))
+                                  (lookup-type (car d) env))))
+               (high (advance-dimension-bound index-type low (- total 1)))
+               (dims (list (list (array-index-name expected) low high)))
+               (result-type
+                (make-array-type-dims
+                 (type-name expected) (array-index-name expected)
+                 low high (array-element-type expected)
+                 (array-base-name expected) dims))
+               (result (make-vector total)))
+          (let loop ((i 0))
+            (when (< i lcount)
+              (vector-set! result i (if larr (vector-ref lelems i) left))
+              (loop (+ i 1))))
+          (let loop ((i 0))
+            (when (< i rcount)
+              (vector-set! result (+ lcount i)
+                           (if rarr (vector-ref relems i) right))
+              (loop (+ i 1))))
+          (make-array-value-dims result-type dims result)))))
+
 (define (eval-binary-default op left-expr right-expr env . expected-arg)
   (let ((expected (and (pair? expected-arg) (car expected-arg))))
   (case op
@@ -5503,6 +5772,9 @@
                                        expected)))
        (if user
            (cadr user)
+     (if (and (eq? op '&) expected
+              (or (array-type? expected) (string-type? expected)))
+         (eval-concat-expected expected left-expr right-expr env)
      (let* ((operands (binary-operands left-expr right-expr env))
             (left0 (car operands))
             (right0 (cadr operands))
@@ -5589,7 +5861,7 @@
                 ((and (boolean-array? left) (boolean-array? right))
                  (boolean-array-map left right (lambda (a b) (if (eq? a b) #f #t))))
                 (else (ada-internal-error "xor requires booleans"))))
-         (else (ada-internal-error "unknown binary operator"))))))))))
+         (else (ada-internal-error "unknown binary operator")))))))))))
 
 (define (inferred-fixed-type expr env)
   (let ((type (guard (e (#t #f))
@@ -5745,18 +6017,21 @@
          (na (string-length sa))
          (nb (string-length sb))
          (total (+ na nb))
-         (chosen (cond
-                   ((> na 0) a)
-                   ((and (string? b) (string-bounds-registered? b)) b)
-                   (else a)))
-         (low (cond ((string? chosen) (string-lower-bound chosen))
-                    ((char? chosen) 1)
-                    (else 1)))
+         (result (string-append sa sb))
+         (low (cond
+                ((> na 0)
+                 (if (string? a) (string-lower-bound a) 1))
+                ((> nb 0)
+                 (if (string? b) (string-lower-bound b) 1))
+                ((string? b) (string-lower-bound b))
+                ((string? a) (string-lower-bound a))
+                (else 1)))
          (high (if (= total 0)
-                   (cond ((string? chosen) (string-upper-bound chosen))
-                         (else (+ low -1)))
-                   (+ low total -1)))
-         (result (string-append sa sb)))
+                   (cond
+                     ((string? b) (string-upper-bound b))
+                     ((string? a) (string-upper-bound a))
+                     (else (+ low -1)))
+                   (+ low total -1))))
     (register-string-lower-bound! result low)
     (register-string-upper-bound! result high)
     result))
@@ -6555,6 +6830,12 @@
 (set! *invoke-mapping-function* invoke-function-value)
 
 (define (call-closure proc arg-asts caller-env)
+  (if (and (pair? (procedure-body proc))
+           (eq? (car (procedure-body proc)) 'protected-operation-access))
+      (call-protected-operation (cadr (procedure-body proc))
+                                (caddr (procedure-body proc))
+                                arg-asts caller-env)
+  (begin
   (when (procedure-forward? proc)
     (raise-program-error!
      (string-append "call of unelaborated subprogram "
@@ -6615,7 +6896,7 @@
                    (ada-internal-error "procedure returned a value"))))
           (else (ada-internal-error "invalid control signal in procedure")))))
           (finalize-controlled-in-frame! frame)
-          result)))))))
+          result)))))))))
 
 ;; ---------------------------------------------------------------------------
 ;;; Declarations
@@ -7381,6 +7662,8 @@
      (if #f #f))
     ((task-type-decl)
      (let* ((progenitors (if (>= (length decl) 4) (cadddr decl) '()))
+            (raw-discs (if (>= (length decl) 5) (list-ref decl 4) '()))
+            (discriminants (resolve-task-discriminants raw-discs env))
             (interfaces
              (apply append
                     (map (lambda (p)
@@ -7390,9 +7673,13 @@
                          progenitors))))
        (register-type-interfaces! (cadr decl) interfaces)
        (define-type! (cadr decl)
-                     (make-task-type (cadr decl) (caddr decl)) env)))
+                     (make-task-type (cadr decl) (caddr decl)
+                                     discriminants '()) env)))
     ((task-decl)
-     (let ((type (make-task-type (cadr decl) (caddr decl))))
+     (let* ((raw-discs (if (>= (length decl) 4) (cadddr decl) '()))
+            (discriminants (resolve-task-discriminants raw-discs env))
+            (type (make-task-type (cadr decl) (caddr decl)
+                                  discriminants '())))
        (define-object! (cadr decl)
                        (make-cell type #t (make-task-value type))
                        env)))
@@ -8277,6 +8564,7 @@
   (set! *record-specialized-from* '())
   (set! *tag-registry* '())
   (set! *aggregate-base-dims* '())
+  (set! *aggregate-choice-cache* #f)
   (set! *string-lower-bounds* (make-hash-table eq? hash-by-identity))
   (set! *string-upper-bounds* (make-hash-table eq? hash-by-identity))
   (set! *dotted-name-cache* (make-hash-table eq? hash-by-identity))
