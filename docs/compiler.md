@@ -356,8 +356,9 @@ documented below and in `docs/known-issues.md`.
   parsing trims surrounding whitespace; derived task types inherit their
   parent task body, and procedures can rename task entries. Generic
   subprogram instantiations find package-qualified templates including
-  declarations with empty formal parts, and renamed subprogram calls bind
-  through the rename declaration's own parameter defaults. Positional extension aggregate associations fill extension components
+  declarations with empty formal parts; renamed subprogram calls and generic
+  formal subprogram calls bind through their declaration's own parameter
+  defaults. Positional extension aggregate associations fill extension components
   after inherited ancestor components. Selected allocator, access-type and
   numeric package conformance tests are verified against GNAT.
 - Derived primitive subprograms are inherited for scalar, enumeration,

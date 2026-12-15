@@ -8244,8 +8244,23 @@
                                        clone-env)))))
               ((eq? tag 'subprogram)
                (let* ((expr (generic-actual-expression spec))
-                      (proc (resolve-generic-actual-subprogram expr env)))
-                 (define-proc! (cadr formal) proc clone-env)))
+                      (proc (resolve-generic-actual-subprogram expr env))
+                      (pname (cadr formal))
+                      (formal-params (and (>= (length formal) 4)
+                                          (list-ref formal 3)))
+                      (formal-ret (and (>= (length formal) 5)
+                                       (list-ref formal 4)))
+                      (resolved-params
+                       (if (list? formal-params)
+                           (resolve-params formal-params clone-env)
+                           '()))
+                      (resolved-ret
+                       (and formal-ret
+                            (resolve-type-spec formal-ret clone-env)))
+                      (wrapper
+                       (make-procedure pname resolved-params resolved-ret '()
+                                       (list 'rename proc) clone-env)))
+                 (define-proc! pname wrapper clone-env)))
               (else #t)))
           (loop (+ i 1))))
       (let* ((params (procedure-params target))
