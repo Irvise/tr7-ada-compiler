@@ -68,9 +68,11 @@ authoritative feature matrix is `docs/compiler.md`.
 - Basic access types, allocators, discriminated records, tagged records,
   type extensions, class-wide parameter matching and basic package-level
   controlled initialization/adjust/finalization, allocation and per-scope
-  finalization are implemented. Interfaces, multiple inheritance and
-  dispatching calls are implemented; some advanced controlled semantics and
-  edge-case tagged dispatch remain.
+  finalization are implemented. Class-wide conversions and tagged record
+  conversions enforce runtime tag coverage; full class-wide view conversion
+  and assignment lvalue semantics remain partial. Interfaces, multiple
+  inheritance and dispatching calls are implemented; some advanced controlled
+  semantics and edge-case tagged dispatch remain.
 - `separate` package and subprogram bodies are supported, but there is no
   true separate compilation; passing several source files in one invocation
   is supported as a convenience.
@@ -114,7 +116,7 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## ACATS
 
-Nine hundred ninety tests pass today (see `tests/acats/passing.txt`). Many tests still
+Nine hundred ninety-four tests pass today (see `tests/acats/passing.txt`). Many tests still
 fail at unsupported declarations such as advanced generic contracts,
 asynchronous tasking and remaining library packages. The harness is
 honest about this: `make acats` runs only the currently passing list.

@@ -611,6 +611,8 @@
                         (expect-keyword! 'end)
                         (expect-keyword! 'record)
                         (list 'record-extension-def base (car parts) extras)))
+                     ((accept-keyword! 'private)
+                      (list 'extension-private-def base))
                      (else (parse-error "expected record in abstract extension")))))
                 (else
                  (expect-keyword! 'tagged)

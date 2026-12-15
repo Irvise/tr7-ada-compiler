@@ -70,8 +70,10 @@ documented below and in `docs/known-issues.md`.
 - Private and limited-private type declarations with full record, scalar
   and array views in package private parts; deferred constant completion.
 - Tagged records, abstract tagged types, record extensions
-  (`new Parent with record`), null extensions, class-wide types
-  (`T'Class`), extension aggregates, `others => <>` defaults and
+  (`new Parent with record`), null extensions, private/abstract private
+  extensions (`new Parent with private`), class-wide types (`T'Class`),
+  extension aggregates including `(Ancestor with null record)`,
+  `others => <>` defaults, class-wide conversion tag checks and
   `Default_Value` aspects.
 - Abstract primitive subprogram declarations and overriding in derived
   tagged types.
@@ -453,6 +455,9 @@ documented below and in `docs/known-issues.md`.
 - Function calls, type conversions (`Integer (X)`, `Float (X)`, ...) and
   qualified expressions (`T'(X)`, `T'(...)`).
 - Arithmetic `+ - * / **`, `mod`, `rem`, unary `-`, `abs`.
+- Overloaded membership tests resolve values and choices to a consistent
+  enumeration type; qualified expressions, select `.all` and access-string
+  calls participate in lvalue/name and expected-type overload resolution.
 - Comparisons `= /= < <= > >=`, and membership tests `X in T`,
   `X not in T`, `X in L .. R`.
 - Boolean `and`, `or`, `xor`, `and then`, `or else`, `not`.

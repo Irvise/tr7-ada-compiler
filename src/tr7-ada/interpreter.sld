@@ -2926,7 +2926,13 @@
                 (eval-expr ancestor env)))
            (base-fields (and (record-value? ancestor-value)
                              (record-value-fields ancestor-value)))
-           (base-count (if base-fields (length base-fields) 0)))
+           (base-type (and (record-value? ancestor-value)
+                           (record-value-type ancestor-value)))
+           (base-count
+            (if (and (pair? base-type) (record-type? base-type)
+                     (pair? (record-fields base-type)))
+                (length (record-fields base-type))
+                (if base-fields (length base-fields) 0))))
       (when base-fields
         (for-each
          (lambda (entry)
@@ -3201,6 +3207,67 @@
             (if (predefined-equality? value item env) #t #f)))
       (if (predefined-equality? value item env) #t #f)))
 
+(define (overloaded-callable-proc expr env)
+  (let ((base (cond ((and (pair? expr) (eq? (car expr) 'apply))
+                     (cadr expr))
+                    ((and (pair? expr) (eq? (car expr) 'name))
+                     expr)
+                    (else #f))))
+    (and base
+         (let ((full (dotted-name base)))
+           (and full (lookup-proc full env))))))
+
+(define (overload-distinct-return-types proc)
+  (let loop ((ps (if (overload-set? proc)
+                     (overload-set-procs proc)
+                     '()))
+             (acc '()))
+    (if (null? ps)
+        (reverse acc)
+        (let ((p (car ps)))
+          (if (and (procedure-value? p)
+                   (not (builtin? p))
+                   (procedure-return p)
+                   (not (let scan ((a acc))
+                          (cond ((null? a) #f)
+                                ((eq? (type-name (car a))
+                                      (type-name (procedure-return p)))
+                                 #t)
+                                (else (scan (cdr a)))))))
+              (loop (cdr ps) (cons (procedure-return p) acc))
+              (loop (cdr ps) acc))))))
+
+(define (enum-choice-expression-compatible? choice type)
+  (and (enum-type? type)
+       (let ((lits (enum-literals type)))
+         (define (literal-ref? e)
+           (and (pair? e) (eq? (car e) 'name)
+                (symbol? (cadr e)) (memq (cadr e) lits)))
+         (cond
+           ((and (pair? choice) (eq? (car choice) 'range))
+            (and (literal-ref? (cadr choice))
+                 (literal-ref? (caddr choice))))
+           ((literal-ref? choice) #t)
+           (else #f)))))
+
+(define (resolve-overloaded-membership-type value-expr choices env)
+  (let* ((proc (overloaded-callable-proc value-expr env))
+         (types (and proc (overload-distinct-return-types proc))))
+    (and (pair? types)
+         (let ((matches
+                (let loop ((ts types) (acc '()))
+                  (cond ((null? ts) (reverse acc))
+                        ((and (enum-type? (car ts))
+                              (let check ((cs choices))
+                                (cond ((null? cs) #t)
+                                      ((enum-choice-expression-compatible?
+                                        (car cs) (car ts))
+                                       (check (cdr cs)))
+                                      (else #f))))
+                         (loop (cdr ts) (cons (car ts) acc)))
+                        (else (loop (cdr ts) acc))))))
+           (if (= (length matches) 1) (car matches) #f)))))
+
 (define (membership-item-match? value item tested-type tested-names env)
   (cond
     ((and (pair? item) (eq? (car item) 'range))
@@ -3263,6 +3330,56 @@
               *fortran-array-types*)
         (fortran-array-offsets (array-value-dims array))
         (iota (vector-length elems)))))
+
+(define (access-designated-compatible-with-type? designated expected)
+  (or (not expected)
+      (eq? (type-name designated) (type-name expected))
+      (and (string-type? designated) (string-type? expected))
+      (and (character-array-type? designated)
+           (character-array-type? expected))
+      (and (record-type? designated) (class-wide-type? expected)
+           (record-is-covered? designated
+                               (type-name (class-wide-base expected))))))
+
+(define (resolve-select-access-overload expr expected env)
+  (let* ((prefix (cadr expr))
+         (base (cond ((and (pair? prefix) (eq? (car prefix) 'apply))
+                      (cadr prefix))
+                     ((and (pair? prefix) (eq? (car prefix) 'name))
+                      prefix)
+                     (else #f)))
+         (full (and base (dotted-name base)))
+         (proc (and full (lookup-proc full env)))
+         (procs (cond ((overload-set? proc) (overload-set-procs proc))
+                      ((procedure-value? proc) (list proc))
+                      (else '()))))
+    (let ((eligible
+           (let loop ((ps procs) (acc '()))
+             (cond
+               ((null? ps) (reverse acc))
+               ((and (procedure-value? (car ps))
+                     (let ((ret (procedure-return (car ps))))
+                       (and ret (access-type? ret)
+                            (let ((d (access-type-designated ret)))
+                              (and d
+                                   (access-designated-compatible-with-type?
+                                    d expected))))))
+                (loop (cdr ps) (cons (car ps) acc)))
+               (else (loop (cdr ps) acc))))))
+      (let* ((explicit (let loop ((ps eligible) (acc '()))
+                         (cond ((null? ps) (reverse acc))
+                               ((derived-procedure? (car ps))
+                                (loop (cdr ps) acc))
+                               (else (loop (cdr ps) (cons (car ps) acc))))))
+             (chosen (cond ((not (null? explicit)) (car explicit))
+                           ((not (null? eligible)) (car eligible))
+                           (else #f))))
+        (if chosen
+            (cons chosen
+                  (if (and (pair? prefix) (eq? (car prefix) 'apply))
+                      (caddr prefix)
+                      '()))
+            #f)))))
 
 (define (eval-expr expr env) (eval-expr-typed expr env #f))
 
@@ -3474,7 +3591,17 @@
                            (eq? (car lits) (caddr expr)))
                       (make-enum-value expected i))
                      (else (loop (cdr lits) (+ i 1))))))
-            (eval-select expr env)))
+            (let ((resolved
+                   (and (eq? (caddr expr) 'all)
+                        (resolve-select-access-overload
+                         expr expected env))))
+              (if resolved
+                  (let ((value (eval-procedure-call
+                                (car resolved) (cdr resolved) env)))
+                    (if (access-value? value)
+                        (dereference-access value)
+                        (eval-select expr env)))
+                  (eval-select expr env)))))
        ((apply)
         (let ((saved *expected-apply-type*))
           (set! *expected-apply-type* expected)
@@ -3646,40 +3773,74 @@
                               value item tested-type tested-names env))
                            items)))
                 (if negated (if found #f #t) found))
-              (let* ((value (eval-expr value-expr env))
-                     (tested-type
-                      (or (guard (e (#t #f))
-                            (infer-expression-type value-expr env))
-                          (equality-value-dynamic-type value)))
-                     (tested-names (equality-type-names value-expr value env)))
-                (let loop ((cs choices))
-                  (cond
-                    ((null? cs) (if negated #t #f))
-                    (else
-                     (let* ((choice (car cs))
-                            (item
-                             (cond
-                               ((and (pair? choice)
-                                     (eq? (car choice) 'range)
-                                     (pair? tested-type)
-                                     (or (scalar-type? tested-type)
-                                         (enum-type? tested-type)))
-                                (if (exact-rational? value)
-                                    (list 'range
-                                          (eval-expr (cadr choice) env)
-                                          (eval-expr (caddr choice) env))
-                                    (let ((choice-type
-                                           (case-choice-expected-type tested-type)))
-                                      (list 'range
-                                            (eval-expr-typed (cadr choice)
-                                                             env choice-type)
-                                            (eval-expr-typed (caddr choice)
-                                                             env choice-type)))))
-                               (else (eval-expr choice env)))))
-                       (if (membership-item-match?
-                            value item tested-type tested-names env)
-                           (if negated #f #t)
-                           (loop (cdr cs)))))))))))
+              (let ((resolved-type
+                     (resolve-overloaded-membership-type
+                      value-expr choices env)))
+                (if resolved-type
+                    (let* ((value (eval-expr-typed value-expr env
+                                                   resolved-type))
+                           (tested-type resolved-type)
+                           (tested-names
+                            (equality-type-names value-expr value env))
+                           (choice-type
+                            (case-choice-expected-type resolved-type)))
+                      (let loop ((cs choices))
+                        (cond
+                          ((null? cs) (if negated #t #f))
+                          (else
+                           (let* ((choice (car cs))
+                                  (item
+                                   (if (and (pair? choice)
+                                            (eq? (car choice) 'range))
+                                       (list 'range
+                                             (eval-expr-typed (cadr choice)
+                                                              env choice-type)
+                                             (eval-expr-typed (caddr choice)
+                                                              env choice-type))
+                                       (eval-expr-typed choice env
+                                                        choice-type))))
+                             (if (membership-item-match?
+                                  value item tested-type tested-names env)
+                                 (if negated #f #t)
+                                 (loop (cdr cs))))))))
+                    (let* ((value (eval-expr value-expr env))
+                           (tested-type
+                            (or (guard (e (#t #f))
+                                  (infer-expression-type value-expr env))
+                                (equality-value-dynamic-type value)))
+                           (tested-names
+                            (equality-type-names value-expr value env)))
+                      (let loop ((cs choices))
+                        (cond
+                          ((null? cs) (if negated #t #f))
+                          (else
+                           (let* ((choice (car cs))
+                                  (item
+                                   (cond
+                                     ((and (pair? choice)
+                                           (eq? (car choice) 'range)
+                                           (pair? tested-type)
+                                           (or (scalar-type? tested-type)
+                                               (enum-type? tested-type)))
+                                      (if (exact-rational? value)
+                                          (list 'range
+                                                (eval-expr (cadr choice) env)
+                                                (eval-expr (caddr choice) env))
+                                          (let ((choice-type
+                                                 (case-choice-expected-type
+                                                  tested-type)))
+                                            (list 'range
+                                                  (eval-expr-typed
+                                                   (cadr choice)
+                                                   env choice-type)
+                                                  (eval-expr-typed
+                                                   (caddr choice)
+                                                   env choice-type)))))
+                                     (else (eval-expr choice env)))))
+                             (if (membership-item-match?
+                                  value item tested-type tested-names env)
+                                 (if negated #f #t)
+                                 (loop (cdr cs)))))))))))))
        ((raise-expr)
         (let ((value (eval-expr (cadr expr) env))
               (message (and (caddr expr) (eval-expr (caddr expr) env))))
@@ -5395,6 +5556,7 @@
               (cond
                 ((array-value? base) (eval-index base args env))
                 ((string? base) (eval-string-index base args env))
+                ((access-value? base) (call-object base))
                 ((record-value? base)
                  (ada-internal-error "record indexing is not supported"))
                 ((or (vector? base) (builtin? base))
@@ -5779,6 +5941,26 @@
                       converted)))
                (else
                 (ada-internal-error "cannot convert to enumeration type"))))
+        ((class-wide-type? type)
+         (let ((base (class-wide-base type)))
+           (cond
+             ((record-value? value)
+              (if (record-is-covered? (record-value-tag value)
+                                      (type-name base))
+                  value
+                  (raise-constraint!
+                   "class-wide conversion tag not covered by target type")))
+             ((task-value? value)
+              (if (record-is-covered? (task-value-type value)
+                                      (type-name base))
+                  value
+                  (raise-constraint!
+                   "class-wide conversion tag not covered by target type")))
+             (else
+              (if (type-accepts? type value)
+                  value
+                  (raise-constraint!
+                   "class-wide conversion value mismatch"))))))
         ((record-type? type)
          (if (not (record-value? value))
              (ada-internal-error "cannot convert to record type")
@@ -5791,6 +5973,12 @@
                                              (location-get (cdr entry)))))
                           (record-value-fields value)))))
                (record-value-set-tag! result (record-value-tag value))
+               (when (and (assq (type-name type) *tagged-type-parents*)
+                          (not (record-descendant-of?
+                                (record-value-tag value)
+                                (type-name type))))
+                 (raise-constraint!
+                  "tagged conversion tag not covered by target type"))
                (if (not (type-accepts? type result))
                    (raise-constraint!
                     "record conversion constraint mismatch")
@@ -6291,7 +6479,11 @@
              (if (null? all)
                  proc
                  (make-overload-set
-                  (let loop ((ps all) (acc '()))
+                  (let loop ((ps (append (if (overload-set? proc)
+                                             (overload-set-procs proc)
+                                             (list proc))
+                                         all))
+                             (acc '()))
                     (cond ((null? ps) (reverse acc))
                           ((memq (car ps) acc) (loop (cdr ps) acc))
                           ((procedure-value? (car ps))
@@ -6467,6 +6659,26 @@
                    (dereference-access base0)
                    base0)))
     (case attr
+      ((class)
+       (let* ((base-type
+               (cond
+                 ((class-wide-type? base0) base0)
+                 ((and (pair? base0)
+                       (or (record-type? base0) (task-type? base0)
+                           (private-type? base0)))
+                  (make-class-wide-type
+                   (symbol-append (type-name base0) "-class")
+                   base0))
+                 (else base0))))
+         (if (null? arg-exprs)
+             base-type
+             (if (class-wide-type? base-type)
+                 (convert-value
+                  base-type
+                  (eval-expr (cadr (car arg-exprs)) env)
+                  env #f)
+                 (ada-internal-error
+                  "'Class prefix is not a tagged type")))))
       ((identity) base)
       ((valid)
        (let ((location (guard (e (#t #f))
@@ -8319,6 +8531,32 @@
            (ada-internal-error
             (string-append "assignment to undeclared "
                            (symbol->string (cadr expr)))))))
+    ((and (pair? expr) (eq? (car expr) 'qualified))
+     (let* ((mark (cadr expr))
+            (type (eval-attribute-base mark env))
+            (inner (caddr expr))
+            (inner-location
+             (and (pair? inner)
+                  (memq (car inner) '(name select))
+                  (guard (e (#t #f)) (eval-lvalue inner env)))))
+       (if inner-location
+           (make-location
+            type (location-mutable? inner-location)
+            (lambda ()
+              (require-type type (location-get inner-location)
+                            "qualified expression"))
+            (lambda (value)
+              (let ((checked
+                     (require-type type value "qualified expression")))
+                (location-set! inner-location
+                               (require-type (location-type inner-location)
+                                             checked
+                                             "qualified expression")))))
+           (let ((value (copy-value (eval-expr-typed inner env type))))
+             (make-location type #t
+                            (lambda () value)
+                            (lambda (new-value)
+                              (set! value new-value)))))))
     ((and (pair? expr) (eq? (car expr) 'select))
      (or (location-of-object expr env)
          (let* ((base-expr (cadr expr))

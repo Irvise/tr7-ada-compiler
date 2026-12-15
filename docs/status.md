@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-230 passed, 0 failed, 0 skipped
+235 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -118,6 +118,11 @@ Covered by the differential suite:
 | `generic_toplevel_spec` | generic formal subprogram defaults (`is <>`) and generic package declaration/body parsing in local scopes |
 | `aggregate_named_bounds_slide` | named array aggregates whose inferred bounds slide to a constrained target subtype |
 | `qualified_constrained_array_bounds` | strict bounds checks for qualified aggregates of constrained array subtypes |
+| `classwide_conversion` | class-wide conversions preserving tags and rejecting uncovered tags with Constraint_Error |
+| `membership_overloaded_choices` | overloaded membership values and choice sets resolved by consistent enumeration type |
+| `overloaded_distinct_record_extensions` | overload resolution between distinct record extensions with identical component layouts |
+| `qualified_expr_as_name` | qualified expressions as selectable/indexable names and lvalue/object-renaming targets |
+| `extension_aggregate_null_and_abstract` | null-record extension aggregates and abstract private type extensions |
 | `return_exception` | return subtype conversion errors caught by local exception handlers |
 | `select_goto_flow` | select accept/delay alternative trailing statements, `goto` out of select, entry `'Count`, and nested block task activation/completion |
 | `variant_others_null` | discriminated record variant `when others => null` alternatives |
@@ -198,40 +203,9 @@ generic contracts, true separate compilation, full controlled/tagged edge
 cases, broader standard file/device semantics and many predefined library
 packages are not implemented. See `docs/compiler.md`.
 
-ACATS is vendored as `third_party/acats`. The current bootstrap passes a
-first small set of official tests (run `make acats`):
-
-```
-c34001a  c34001c  c34001d  c34001f  c34002a  c34002c
-c34003a  c34003c  c34004a  c34004c  c34005a  c34005c
-c34005d  c34005f  c34005g  c34005i  c34005j  c34005l
-c34005m  c34005o  c34005p  c34005r  c34005s  c34005u
-c34005v  c34006a  c34007a  c34007d  c34007f  c34007g
-c34007i  c34007j  c34007m  c34007p  c34007r  c34007s
-c34007u  c34007v  c34009d  c34009f  c34009g  c34009j
-c34009l  c34012a  c34014a  c34014c  c34014e  c34014g
-c34014h  c34014n  c34014p  c34014r  c34014t  c34014u
-c34018a  c35003a  c35003b  c35003d  c37402a  c37403a
-c38102d  c38108d  c390001  c390002  c390003  c39006c
-c392005  c392d02  c392d03  c393007  c394001  c394002
-c394003  c3a0011  c3a0012  c431001  c431002  c433002
-c433003  c433004  c433005  c433006  c760002  c761001
-c940002  c940006  c940011  c940012  c940015  cxa3001
-cxa3002  cxa3003  cxa3004  cxa3005  cxa3006  cxa3007
-cxa3008  cxa4001  cxa4002  cxa4003  cxa4004  cxa4005
-cxa4006  cxa4007  cxa4008  cxa4009  cxa4010  cxa4011
-cxa4012  cxa4013  cxa4014  cxa4015  cxa4016  cxa4017
-cxa4018  cxa4019  cxa4020  cxa4021  cxa4022  cxa4023
-cxa4024  cxa4025  cxa4026  cxa4027  cxa4028  cxa4029
-cxa4030  cxa4031  cxa4032  cxa4033  cxa4035  cxa4036
-cxa4037  cxa4038  cxa4039  cxa5016  cxaa001  cxaa002
-cxaa003  cxaa004  cxaa005  cxaa006  cxaa007  cxaa008
-cxaa009  cxaa010  cxf3a01  cxf3a02  cxf3a03  cxf3a04
-cxf3a05  cxf3a06  cxf3a07  cxf3a08  cxg1001  cxg1004
-```
-
-These cover derived types and ranges, scalar and wide-character handling,
-string packages, editing, UTF encoding, host-backed Text_IO, controlled,
-tagged, tasking and protected-object tests, plus the remaining scalar
-attribute and qualification/membership cases. `tests/acats/passing.txt` is the expected-pass list; see
-`tests/acats/README.md` for the workflow.
+ACATS is vendored as `third_party/acats`. `make acats` runs the expected-pass
+list in `tests/acats/passing.txt`; the current bootstrap passes 994 official
+tests covering derived types, scalar/wide-character handling, string and
+editing packages, host-backed Text_IO, controlled/tagged/tasking/protected
+objects, generics, aggregates, access types, tasking, and predefined numerics.
+See `tests/acats/README.md` for the workflow.
