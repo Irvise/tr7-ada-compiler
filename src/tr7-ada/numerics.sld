@@ -836,13 +836,19 @@
   3.14159265358979323846264338327950288419716939937511)
 (define math-e
   2.71828182845904523536028747135266249775724709369996)
+(define math-pi-exact
+  (parse-exact-real
+   "3.14159265358979323846264338327950288419716939937511"))
+(define math-e-exact
+  (parse-exact-real
+   "2.71828182845904523536028747135266249775724709369996"))
 (define math-two-pi (* 2.0 math-pi))
 
 (define (install-numerics-package! env)
   (let ((frame (make-frame))
         (float-type (lookup-type 'float env)))
-    (define-object! 'pi (make-cell float-type #f math-pi) (list frame))
-    (define-object! 'e (make-cell float-type #f math-e) (list frame))
+    (define-object! 'pi (make-cell float-type #f math-pi-exact) (list frame))
+    (define-object! 'e (make-cell float-type #f math-e-exact) (list frame))
     (let ((error (make-exception-object 'ada.numerics.argument_error)))
       (set! *argument-error* error)
       (define-object! 'argument_error (make-cell #f #f error)

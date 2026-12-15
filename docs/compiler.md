@@ -51,7 +51,9 @@ documented below and in `docs/known-issues.md`.
   - anonymous `array (...)` types in object declarations.
 - `Ada.System`-style package constants (`Min_Int`, `Max_Int`, `Storage_Unit`,
   modular maxima) and width/length attributes over derived/constrained/null
-  ranges and string subtypes.
+  ranges and string subtypes. Scalar `'Min`/`'Max` attributes are supported,
+  and `'First`/`'Last`/`'Range` report bounded surrogate values for floating
+  types without explicit ranges.
 - Record types (including `limited record` and `limited null record`) and
   record components (including `aliased` components), including per-component default
   expressions.
@@ -142,7 +144,7 @@ documented below and in `docs/known-issues.md`.
 - `Ada.Characters.Latin_1` constants and `Ada.Characters.Handling`
   classification, case conversion, basic-letter mapping and ISO-646
   conversion for Character/String and Wide_Character/Wide_String.
-- `Ada.Numerics` constants (`Pi`, `e`) and `Argument_Error`.
+- `Ada.Numerics` constants (`Pi`, `e`) and `Argument_Error`; `Pi` and `e` retain exact universal-real named-number values until converted to a floating type.
 - `Ada.Numerics.Elementary_Functions` and generic
   `Ada.Numerics.Generic_Elementary_Functions`: `Sqrt`, `Log` (natural and
   explicit base), `Exp`, `"**"`, `Sin`, `Cos`, `Tan`, `Cot`, `Arcsin`,
@@ -455,13 +457,17 @@ documented below and in `docs/known-issues.md`.
   Constraint_Error during object/record/aggregate initialization.
 - Attributes:
   - `'Image`, `'Length`, `'First`, `'Last`, `'Range`
-  - `'Pos`, `'Val`, `'Succ`, `'Pred`, `'Base`
+  - `'Pos`, `'Val`, `'Succ`, `'Pred`, `'Base`, `'Min`, `'Max`
   - `'Size`, `'Alignment`, `'Component_Size`, `'Address`,
     `'Position`, `'First_Bit`, `'Last_Bit` (approximate values)
   - `'Digits`, `'Machine_Emax`, `'Machine_Emin`, `'Machine_Mantissa`,
     `'Machine_Overflows`, `'Machine_Radix`, `'Machine_Rounds`,
     `'Machine_Rounding`
   - `'Tag`, `'External_Tag`, `'Access`, `'Value`, `'Width`
+  - Real-to-integer conversions round to nearest with ties away from zero
+    and raise catchable `Constraint_Error` when the operand is outside the
+    target range. Case statements/expressions with no matching alternative
+    and no `others` choice raise catchable `Constraint_Error`.
 - Predefined exceptions: `Constraint_Error`, `Program_Error`,
   `Storage_Error`, `Tasking_Error`, `Status_Error`, `Mode_Error`,
   `Name_Error`, `Use_Error`, `Device_Error`, `End_Error`, `Data_Error`,
@@ -489,7 +495,7 @@ documented below and in `docs/known-issues.md`.
   instantiation. Formatted Put supports width/base, Fore/Aft/Exp, and output
   to strings; numeric Get reads from a file, a source string, or the current
   input stream (`Set_Input`).
-- `Ada.Numerics`: `Pi`, `e`, and `Argument_Error`.
+- `Ada.Numerics`: `Pi`, `e` (exact named-number values), and `Argument_Error`.
 - `Ada.Numerics.Elementary_Functions` and generic
   `Ada.Numerics.Generic_Elementary_Functions`: `Sqrt`, `Log`, `Exp`, `"**"`,
   `Sin`, `Cos`, `Tan`, `Cot`, `Arcsin`, `Arccos`, `Arctan`, `Arccot`,

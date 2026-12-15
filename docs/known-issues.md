@@ -31,7 +31,9 @@ authoritative feature matrix is `docs/compiler.md`.
 - `Character` values above 127 are emitted as TR7 UTF-8 characters, while
   GNAT emits Latin-1 bytes for `Character'Image`. ASCII behaviour matches.
 - `'Address`, `'Size`, `'Alignment`, `'Position`, `'First_Bit` and
-  `'Last_Bit` are approximations, not a real target layout.
+  `'Last_Bit` are approximations, not a real target layout. Default floating
+  type bounds and `Duration`'s range use bounded surrogate values rather than
+  a specific target floating/fixed representation.
 - Fixed-point conversion/assignment, typed arithmetic in
   assignment/initialisation/parameter/return contexts, and comparisons
   between matching fixed expressions quantize to `Small` (inherited from the
@@ -104,7 +106,7 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## ACATS
 
-Nine hundred seventy-three tests pass today (see `tests/acats/passing.txt`). Many tests still
+Nine hundred eighty-two tests pass today (see `tests/acats/passing.txt`). Many tests still
 fail at unsupported declarations such as advanced generic contracts,
 asynchronous tasking and remaining library packages. The harness is
 honest about this: `make acats` runs only the currently passing list.
