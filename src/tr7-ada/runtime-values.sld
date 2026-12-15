@@ -6,6 +6,7 @@
     record-same-components?
     record-has-components?
     type-accepts?
+    designated-subtype-accepts?
     require-type
     coerce-record-assignment
     copy-value
@@ -70,6 +71,33 @@
       (cond ((null? fields) #t)
             ((memq (caar fields) names) (loop (cdr fields)))
             (else #f)))))
+
+(define (designated-subtype-accepts? type value)
+  (cond
+    ((string-type? type)
+     (and (string? value)
+          (type-accepts? type value)
+          (or (not (string-high type))
+              (and (= (or (string-low type) 1)
+                      (string-lower-bound value))
+                   (= (string-high type)
+                      (string-upper-bound value))))))
+    ((array-type? type)
+     (and (array-value? value)
+          (type-accepts? type value)
+          (let loop ((td (array-type-dims type))
+                     (vd (array-value-dims value)))
+            (cond
+              ((or (null? td) (null? vd))
+               (and (null? td) (null? vd)))
+              ((dim-unbounded? (car td))
+               (loop (cdr td) (cdr vd)))
+              ((not (value-equal? (cadr (car td)) (cadr (car vd))))
+               #f)
+              ((not (value-equal? (caddr (car td)) (caddr (car vd))))
+               #f)
+              (else (loop (cdr td) (cdr vd)))))))
+    (else (type-accepts? type value))))
 
 (define (type-accepts? type value)
   (case (type-tag type)
@@ -151,9 +179,9 @@
                   (let ((designated (access-type-designated type)))
                     (or (procedure-value?
                          (location-get (access-value-cell value)))
-                        (type-accepts? designated
-                                       (location-get
-                                        (access-value-cell value)))))))))
+                        (designated-subtype-accepts?
+                         designated
+                         (location-get (access-value-cell value)))))))))
     ((imaginary-type)
      (and (imaginary-value? value)
           (eq? (type-name (imaginary-value-type value))

@@ -5405,37 +5405,11 @@
                        (cons (list name slow shigh) acc)))))))))
 
 (define (access-conversion-ok? designated-type value env)
-  (let ((designated-value (location-get (access-value-cell value))))
-    (cond
-      ((record-type? designated-type)
-       (type-accepts? designated-type designated-value))
-      ((array-type? designated-type)
-       (and (array-value? designated-value)
-            (let ((tdims (array-type-dims designated-type))
-                  (sdims (array-value-dims designated-value)))
-              (and (= (length tdims) (length sdims))
-                   (let loop ((ts tdims) (ss sdims))
-                     (cond
-                       ((null? ts) #t)
-                       ((and (cadr (car ts)) (caddr (car ts)))
-                        (and (= (comparison-value (cadr (car ts)))
-                                (comparison-value (cadr (car ss))))
-                             (= (comparison-value (caddr (car ts)))
-                                (comparison-value (caddr (car ss))))
-                             (loop (cdr ts) (cdr ss))))
-                       (else
-                        (let* ((td (car ts))
-                               (sd (car ss))
-                               (name (car td))
-                               (index-type (and (symbol? name)
-                                                (lookup-type name env))))
-                          (and (or (not index-type)
-                                   (and (bound-in-index-subtype?
-                                         (cadr sd) index-type)
-                                        (bound-in-index-subtype?
-                                         (caddr sd) index-type)))
-                               (loop (cdr ts) (cdr ss)))))))))))
-      (else #t))))
+  (if (or (not designated-type) (null-access? value))
+      #t
+      (let ((designated-value (location-get (access-value-cell value))))
+        (or (procedure-value? designated-value)
+            (designated-subtype-accepts? designated-type designated-value)))))
 
 (define (convert-value type value env strict)
       (cond
@@ -8015,6 +7989,18 @@
                                               "view conversion")))))))
          ((and (= (length arg-exprs) 1)
                (or (array-type? type) (string-type? type)))
+          (let ((source (eval-lvalue (car arg-exprs) env)))
+            (make-location
+             type (location-mutable? source)
+             (lambda ()
+               (convert-value type (location-get source) env #f))
+             (lambda (value)
+               (let ((converted (convert-value type value env #f)))
+                 (location-set! source
+                                (convert-value (location-type source)
+                                               converted env #f)))))))
+         ((and (= (length arg-exprs) 1)
+               (access-type? type))
           (let ((source (eval-lvalue (car arg-exprs) env)))
             (make-location
              type (location-mutable? source)
