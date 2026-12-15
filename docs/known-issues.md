@@ -89,10 +89,12 @@ authoritative feature matrix is `docs/compiler.md`.
   raising `Program_Error` on incompatible conversions; broader
   access-type accessibility/visibility rules, including all anonymous/generic
   and named-access-object edge cases, remain partial.
-- Static predicate expressions are enforced for membership tests and for-loop
-  iteration with subtype predicates and inherited range constraints, and
-  `T'Base` removes subtype constraints; full static-predicate legality and
-  enforcement across all operations remain partial.
+- Static and dynamic predicate expressions are enforced for membership tests,
+  for-loop iteration, assignment, parameter passing, returns, conversions and
+  qualified expressions with subtype predicates and inherited range
+  constraints, and `T'Base` removes subtype constraints. `pragma
+  Assertion_Policy` is tracked in elaboration order rather than with full
+  lexical-region scoping; broader static-predicate legality remains partial.
 - `separate` package and subprogram bodies are supported, but there is no
   true separate compilation; passing several source files in one invocation
   is supported as a convenience.
@@ -136,7 +138,7 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## ACATS
 
-One thousand five tests pass today (see `tests/acats/passing.txt`). Many tests still
+One thousand thirteen tests pass today (see `tests/acats/passing.txt`). Many tests still
 fail at unsupported declarations such as advanced generic contracts,
 asynchronous tasking and remaining library packages. The harness is
 honest about this: `make acats` runs only the currently passing list.

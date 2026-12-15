@@ -1219,7 +1219,12 @@
         (let ((template (make-vector size #\nul)))
           (let loop ((i 0))
             (when (< i size)
-              (vector-set! template i (integer->char i))
+              ;; Surrogate code points are not Unicode scalar values and
+              ;; implementations such as Guile reject integer->char on them.
+              (vector-set! template i
+                           (if (and (>= i #xD800) (<= i #xDFFF))
+                               #\nul
+                               (integer->char i)))
               (loop (+ i 1))))
           (set! *identity-mapping-templates*
                 (cons (cons size template) *identity-mapping-templates*))

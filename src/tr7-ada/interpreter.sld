@@ -43,6 +43,7 @@
 (define *fortran-array-types* '())
 (define *array-subtype-descriptors* '())
 (define *static-predicates* '())
+(define *private-subtype-copies* '())
 (define *type-base-descriptors* '())
 (define *implicit-dereference-discriminants* '())
 (define *access-type-levels* '())
@@ -562,7 +563,7 @@
                         (* modulus (sin angle))))))))))))
       ((conjugate)
        (complex-conjugate-value (math-param entries 'x 0 #f)))
-      ((+ - abs)
+      ((+ -)
        (if (= (length args) 1)
            (complex-unary-op op (math-param entries 'right 0 #f))
            (complex-binary-op op
@@ -690,6 +691,8 @@
     (install-calendar-package! env)
     (install-tags-package! env)
     (install-exceptions-package! env)
+    ;; Ada.Assertions is installed after the predefined exception objects
+    ;; are created below.
     (install-task-identification-package! env)
     (install-strings-package! env)
     (install-unbounded-package! env)
@@ -765,8 +768,10 @@
            (define-object! name (make-cell #f #f object)
                            (list text-frame)))))
      '(constraint_error program_error storage_error tasking_error
+       assertion_error
        status_error mode_error name_error use_error device_error end_error
        data_error layout_error))
+    (install-assertions-package! env)
     (let ((text-frame (find-package-frame 'ada.text_io)))
       (when text-frame
         (mirror-package! 'ada.text_io text-frame env)
@@ -1334,6 +1339,10 @@
           (cons (cons desc (subtype-ultimate-base base))
                 *type-base-descriptors*))))
 
+(define *assertion-policy* 'ignore)
+(define *assert-check-policy* 'ignore)
+(define *suppress-predicate-checks* #f)
+
 (define (static-predicates-for type)
   (let ((entry (type-assoc-eq type *static-predicates*)))
     (and entry (cdr entry))))
@@ -1366,7 +1375,8 @@
     (record-subtype-base! desc base))
   (when desc
     (let* ((inherited (or (static-predicates-for base) '()))
-           (own-aspect (assq 'static_predicate aspects))
+           (own-aspect (or (assq 'static_predicate aspects)
+                           (assq 'dynamic_predicate aspects)))
            (preds (append inherited
                           (if own-aspect
                               (list (make-static-predicate
@@ -1378,6 +1388,17 @@
               (set-cdr! existing preds)
               (set! *static-predicates*
                     (cons (cons desc preds) *static-predicates*))))))))
+
+(define (check-runtime-predicates! type value where)
+  (when (and (not *suppress-predicate-checks*)
+             (eq? *assertion-policy* 'check)
+             (pair? (static-predicates-for type)))
+    (unless (value-satisfies-static-predicates? type value)
+      (raise-assertion!
+       (string-append where ": subtype predicate failed for "
+                      (symbol->string (type-name type)))))))
+
+(set-runtime-predicate-checker! check-runtime-predicates!)
 
 (define (resolve-type-spec spec env)
   (case (car spec)
@@ -1589,8 +1610,19 @@
          (let ((resolved (resolve-type-spec spec env)))
            (unless (private-type? resolved)
              (set-car! placeholder (car resolved))
-             (set-cdr! placeholder (cdr resolved)))))))
+             (set-cdr! placeholder (cdr resolved))
+             (for-each
+              (lambda (copy-entry)
+                (when (eq? (cdr copy-entry) placeholder)
+                  (set-car! (car copy-entry) (car resolved))
+                  (set-cdr! (car copy-entry) (cdr resolved))))
+              *private-subtype-copies*))))))
    *deferred-constrained-types*))
+
+(define (field-default-marker? field)
+  (and (>= (length field) 3)
+       (vector? (caddr field))
+       (eq? (vector-ref (caddr field) 0) 'field-default)))
 
 (define (field-default-value field)
   (let ((default
@@ -1795,6 +1827,22 @@
               value)))
       (index-choice-value index-expr env)))
 
+(define (eval-aggregate-assoc-expression expr env type)
+  ;; Association expressions consumed while elaborating a discriminated
+  ;; record aggregate's discriminants are visibly evaluated once, then reused
+  ;; when the remaining record components are elaborated (RM 4.3.3).
+  (if (and *aggregate-choice-cache* (pair? expr))
+      (let ((entry (assq expr *aggregate-choice-cache*)))
+        (if entry
+            (cdr entry)
+            (let ((value (eval-expr-typed expr env type)))
+              (set! *aggregate-choice-cache*
+                    (cons (cons expr value) *aggregate-choice-cache*))
+              value)))
+      (eval-expr-typed expr env type)))
+
+(define *share-next-aggregate-cache* #f)
+
 (define (call-with-aggregate-choice-cache thunk)
   (let ((saved *aggregate-choice-cache*))
     (set! *aggregate-choice-cache* '())
@@ -1802,6 +1850,20 @@
       (let ((result (thunk)))
         (set! *aggregate-choice-cache* saved)
         result))))
+
+(define (call-with-shared-aggregate-choice-cache thunk)
+  ;; Bound inference and the subsequent top-level aggregate evaluation share
+  ;; one cache so choice expressions with side effects are evaluated only once.
+  (if *aggregate-choice-cache*
+      (thunk)
+      (call-with-aggregate-choice-cache thunk)))
+
+(define (call-with-current-aggregate-cache thunk)
+  (if *share-next-aggregate-cache*
+      (begin
+        (set! *share-next-aggregate-cache* #f)
+        (call-with-shared-aggregate-choice-cache thunk))
+      (call-with-aggregate-choice-cache thunk)))
 
 (define (precheck-row-bounds! value-expr env)
   (when (aggregate-expression? value-expr)
@@ -2176,8 +2238,10 @@
                        (constrained (assq name constraints))
                        (value
                         (cond
-                          (named (eval-expr-typed named env2 dtype))
-                          (pos (eval-expr-typed pos env2 dtype))
+                          (named (eval-aggregate-assoc-expression
+                                  named env2 dtype))
+                          (pos (eval-aggregate-assoc-expression
+                                pos env2 dtype))
                           (constrained (cdr constrained))
                           ((caddr d)
                            (eval-expr-typed (caddr d) env2 dtype))
@@ -2523,7 +2587,7 @@
     ((string-type? type)
      (eval-string-aggregate assocs type env))
     ((array-type? type)
-     (call-with-aggregate-choice-cache
+     (call-with-current-aggregate-cache
       (lambda ()
         (let* ((base-dims (array-type-dims type))
                (unconstrained-dims?
@@ -2578,9 +2642,20 @@
               (make-array-value-dims type dims elems)))))))
     ((record-type? type)
      (if (discriminated-record-type? type)
-         (eval-aggregate assocs
-                         (concrete-record-type-for-aggregate type assocs env)
-                         env)
+         (call-with-current-aggregate-cache
+          (lambda ()
+            (let ((concrete
+                   (concrete-record-type-for-aggregate type assocs env))
+                  (saved-share *share-next-aggregate-cache*))
+              (set! *share-next-aggregate-cache* #t)
+              (guard (e (#t
+                         (set! *share-next-aggregate-cache* saved-share)
+                         (raise e)))
+                (let ((result (eval-aggregate assocs concrete env)))
+                  (set! *share-next-aggregate-cache* saved-share)
+                  result)))))
+     (call-with-current-aggregate-cache
+      (lambda ()
      (let* ((fields (record-fields type))
             (n (length fields))
             (provided (make-vector n #f))
@@ -2722,6 +2797,10 @@
          (cond
            ((exact-integer-value? value) value)
            (else (exact (truncate (asan-flonum value)))))))
+      ((modulus)
+       (let ((modulus (modulus-for-type base)))
+         (if modulus modulus
+             (ada-internal-error "'Modulus requires a modular type"))))
       ((delta) (asan-flonum-if-number (or (scalar-delta base) 0.0)))
       ((small) (asan-flonum-if-number (or (scalar-small-delta base) 0.0)))
       ((fore) (if (scalar-type? base)
@@ -2844,7 +2923,11 @@
              (if (>= next n)
                  (ada-internal-error "too many record aggregate components"))
              (let* ((field (list-ref fields next))
-                    (value (eval-expr-typed (cadr assoc) env (cadr field))))
+                    (value
+                     (if (field-default-marker? field)
+                         (eval-expr-typed (cadr assoc) env (cadr field))
+                         (eval-aggregate-assoc-expression
+                          (cadr assoc) env (cadr field)))))
                (if (box-expression? value)
                    (location-set!
                     (cdr (list-ref cells next))
@@ -2868,8 +2951,11 @@
                                    (symbol->string name))))
                (let* ((field (list-ref fields index))
                       (cell (list-ref cells index))
-                      (value (eval-expr-typed (caddr assoc) env
-                                              (cadr field))))
+                      (value
+                       (if (field-default-marker? field)
+                           (eval-expr-typed (caddr assoc) env (cadr field))
+                           (eval-aggregate-assoc-expression
+                            (caddr assoc) env (cadr field)))))
                  (if (box-expression? value)
                      (location-set!
                       (cdr cell)
@@ -2894,8 +2980,12 @@
                         ((eq? (caar fs) name)
                          (let* ((field (list-ref fields i))
                                 (cell (list-ref cells i))
-                                (value (eval-expr-typed
-                                        (caddr assoc) env (cadr field))))
+                                (value
+                                 (if (field-default-marker? field)
+                                     (eval-expr-typed
+                                      (caddr assoc) env (cadr field))
+                                     (eval-aggregate-assoc-expression
+                                      (caddr assoc) env (cadr field)))))
                            (if (box-expression? value)
                                (location-set!
                                 (cdr cell)
@@ -2941,7 +3031,7 @@
                       (location-set! (cdr cell) copy))
                     (location-set! (cdr cell) checked))))))
         fields cells)
-       (make-record-value type cells)))))
+       (make-record-value type cells)))))))
     (else (ada-internal-error "aggregate requires an array or record type"))))
 
 ;; ---------------------------------------------------------------------------
@@ -3586,6 +3676,8 @@
         (cadr expr))
        ((null-literal) (null-access))
        ((new)
+        (call-with-shared-aggregate-choice-cache
+         (lambda ()
         (let* ((declared-type (resolve-type-spec (cadr expr) env))
                (init (caddr expr))
                (expected-designated
@@ -3596,7 +3688,8 @@
                          (or (private-type? declared-type)
                              (and (not (record-type? declared-type))
                                   (not (protected-type? declared-type))
-                                  (not (array-type? declared-type)))))
+                                  (not (array-type? declared-type))
+                                  (not (string-type? declared-type)))))
                     expected-designated
                     declared-type))
                (type
@@ -3641,9 +3734,20 @@
                                             declared-constraints)))
                       (raise-constraint!
                        "allocator result subtype constraint mismatch")))))
-               (raw-value (if init
-                              (copy-value (eval-expr-typed init env type))
-                              (default-value type)))
+               (raw-value
+                (if init
+                    (let ((saved-share *share-next-aggregate-cache*))
+                      (set! *share-next-aggregate-cache*
+                            (and (aggregate-expression? init) #t))
+                      (guard (e (#t
+                                 (set! *share-next-aggregate-cache*
+                                       saved-share)
+                                 (raise e)))
+                        (let ((result
+                               (copy-value (eval-expr-typed init env type))))
+                          (set! *share-next-aggregate-cache* saved-share)
+                          result)))
+                    (default-value type)))
                (_allocator-bounds-check
                 (when (and (array-type? declared-type)
                            (aggregate-expression? init)
@@ -3692,7 +3796,7 @@
                           access-type cell allocation-level)))
             (when (task-type? type)
               (start-task! value))
-            result)))
+            result)))))
        ((name)
         (let* ((name (cadr expr))
                (location (lookup-object name env))
@@ -4600,7 +4704,9 @@
              (nullary-function-call (lookup-proc full env) env))
             ((lookup-type full env) (lookup-type full env))
             (else
-             (let* ((raw-base (guard (e (#t 'failed))
+             (let* ((raw-base (guard (e ((ada-exception-condition? e)
+                                        (raise e))
+                                       (#t 'failed))
                                 (eval-expr (cadr expr) env)))
                     (base (if (record-value? raw-base)
                               (select-base-with-implicit-deref
@@ -5851,6 +5957,10 @@
       ((machine_rounding)
        (asan-flonum (round (asan-flonum
                             (attribute-argument base arg-exprs env)))))
+      ((modulus)
+       (let ((modulus (modulus-for-type base)))
+         (if modulus modulus
+             (ada-internal-error "'Modulus requires a modular type"))))
       ((delta) (asan-flonum-if-number (or (scalar-delta base) 0.0)))
       ((small) (asan-flonum-if-number (or (scalar-small-delta base) 0.0)))
       ((fore) (if (scalar-type? base)
@@ -7118,7 +7228,11 @@
        (let ((location (guard (e (#t #f))
                         (location-of-object base-expr env))))
          (if location
-             (if (type-accepts? (location-type location) base) #t #f)
+             (let ((value (location-get location)))
+               (if (and (type-accepts? (location-type location) base)
+                        (value-satisfies-static-predicates?
+                         (location-type location) value))
+                   #t #f))
              #t)))
       ((tag)
        (let ((type (cond ((record-value? base) (record-value-tag base))
@@ -7312,6 +7426,10 @@
          (cond
            ((exact-integer-value? value) value)
            (else (exact (truncate (asan-flonum value)))))))
+      ((modulus)
+       (let ((modulus (modulus-for-type base)))
+         (if modulus modulus
+             (ada-internal-error "'Modulus requires a modular type"))))
       ((delta) (asan-flonum-if-number (or (scalar-delta base) 0.0)))
       ((small) (asan-flonum-if-number (or (scalar-small-delta base) 0.0)))
       ((fore) (if (scalar-type? base)
@@ -9899,6 +10017,12 @@
 
 (define (call-closure proc arg-asts caller-env)
   (if (and (pair? (procedure-body proc))
+           (eq? (car (procedure-body proc)) 'unchecked-deallocate))
+      (if (or (null? arg-asts) (not (eq? (caar arg-asts) 'pos)))
+          (ada-internal-error "Unchecked_Deallocation needs an access object")
+          (location-set! (eval-lvalue (cadr (car arg-asts)) caller-env)
+                         (null-access)))
+  (if (and (pair? (procedure-body proc))
            (eq? (car (procedure-body proc)) 'prefixed-view-bound))
       (let* ((target (cadr (procedure-body proc)))
              (prefix-node (caddr (procedure-body proc)))
@@ -10009,7 +10133,7 @@
           (else (ada-internal-error "invalid control signal in procedure")))))
           (perform-argument-copy-outs! copy-outs)
           (finalize-controlled-in-frame! frame)
-          result)))))))))))
+          result))))))))))))
 
 ;; ---------------------------------------------------------------------------
 ;;; Declarations
@@ -10021,15 +10145,40 @@
     (register-string-upper-bound! value (string-high type)))
   value)
 
+(define (record-type-has-explicit-defaults? type)
+  (and (record-type? type)
+       (let loop ((fields (record-fields type)))
+         (cond ((null? fields) #f)
+               ((and (>= (length (car fields)) 3)
+                     (let ((d (caddr (car fields))))
+                       (or (not (vector? d))
+                           (vector-ref d 1))))
+                #t)
+               (else (loop (cdr fields)))))))
+
 (define (eval-object-init init type env name)
   (let ((value (if init
                    (copy-value (eval-expr-typed init env type))
                    (default-value type))))
-    (require-type type
-                  (coerce-record-assignment
-                   type
-                   (coerce-array-assignment type value env))
-                  (symbol->string name))))
+    ;; Predicate checks are not performed on default initialization except
+    ;; when the type has explicit component default expressions.
+    (if (or init (record-type-has-explicit-defaults? type))
+        (require-type type
+                      (coerce-record-assignment
+                       type
+                       (coerce-array-assignment type value env))
+                      (symbol->string name))
+        (let ((saved *suppress-predicate-checks*))
+          (set! *suppress-predicate-checks* #t)
+          (guard (e (#t (set! *suppress-predicate-checks* saved) (raise e)))
+            (let ((result
+                   (require-type type
+                                 (coerce-record-assignment
+                                  type
+                                  (coerce-array-assignment type value env))
+                                 (symbol->string name))))
+              (set! *suppress-predicate-checks* saved)
+              result))))))
 
 (define (value-declared-type value)
   (cond ((exact-integer-value? value) (make-scalar-type 'integer 'integer min-integer max-integer))
@@ -10216,7 +10365,6 @@
      (let* ((names (cadr decl))
             (constant (caddr decl))
             (type-spec (cadddr decl))
-            (type (if type-spec (resolve-type-spec type-spec env) #f))
             (init (car (cddddr decl))))
        (if (and (pair? init) (eq? (car init) 'renames))
            (let ((target (eval-lvalue (cadr init) env)))
@@ -10225,18 +10373,23 @@
                        names))
        (for-each
         (lambda (name)
-          (let* ((raw-value
-                  (if (and constant (not init) type)
+          ;; Each named object re-elaborates its subtype indication and
+          ;; initialization expression (RM 3.3.1).
+          (let* ((declared-type
+                  (if type-spec (resolve-type-spec type-spec env) #f))
+                 (raw-value
+                  (if (and constant (not init) declared-type)
                       #f
-                      (if type
-                          (eval-object-init init type env name)
+                      (if declared-type
+                          (eval-object-init init declared-type env name)
                           (if init
                               (eval-expr init env)
                               (ada-internal-error
                                "named number needs an initial value")))))
-                 (type (if (and constant (not init) type)
-                           type
-                           (or type (value-declared-type raw-value))))
+                 (type (if (and constant (not init) declared-type)
+                           declared-type
+                           (or declared-type
+                               (value-declared-type raw-value))))
                  (value (if (and (record-value? raw-value)
                                  (or constant
                                      (record-type-constrained? type)))
@@ -10562,6 +10715,12 @@
              (begin
                (set-car! existing (car descriptor))
                (set-cdr! existing (cdr descriptor))
+               (for-each
+                (lambda (entry)
+                  (when (eq? (cdr entry) existing)
+                    (set-car! (car entry) (car descriptor))
+                    (set-cdr! (car entry) (cdr descriptor))))
+                *private-subtype-copies*)
                (set! descriptor existing)
                (finalize-deferred-constrained-types! existing))
              (define-type! name descriptor env)))
@@ -10666,7 +10825,8 @@
                    (cons (cons name
                                (eval-expr (cdr component-aspect) env))
                          *type-default-component-values*))))
-         (let ((predicate-aspect (assq 'static_predicate aspects)))
+         (let ((predicate-aspect (or (assq 'static_predicate aspects)
+                                     (assq 'dynamic_predicate aspects))))
            (when predicate-aspect
              (install-static-predicates! descriptor descriptor
                                           aspects env name)))
@@ -10768,7 +10928,18 @@
                        (make-access-type (type-name base)
                                          (access-type-designated base))
                        env))
-         (else (define-type! name base env)))
+         (else
+          ;; Only keep a distinct descriptor when this subtype adds its own
+          ;; predicate; otherwise preserve the base descriptor identity (which
+          ;; carries tagged/specialized record mappings).
+          (if (or (assq 'static_predicate aspects)
+                  (assq 'dynamic_predicate aspects))
+              (let ((copy (append base '())))
+                (when (private-type? base)
+                  (set! *private-subtype-copies*
+                        (cons (cons copy base) *private-subtype-copies*)))
+                (define-type! name copy env))
+              (define-type! name base env))))
        (let ((desc (guard (e (#t #f)) (lookup-type name env))))
          (when desc
            (install-static-predicates! desc base aspects env name)
@@ -10782,7 +10953,24 @@
      (let* ((name (cadr decl))
             (target-name (cadddr decl))
             (suffix (symbol-last-suffix target-name)))
-       (if (memq suffix '(equal_case_insensitive less_case_insensitive))
+       (cond
+        ((eq? suffix 'unchecked_deallocation)
+         (let* ((actual-specs (car (cddddr decl)))
+                (access-spec (and (pair? actual-specs)
+                                  (pair? (cdr actual-specs))
+                                  (cadr actual-specs)))
+                (access-type (if access-spec
+                                 (resolve-type-spec access-spec env)
+                                 (make-access-type
+                                  (fresh-anonymous-type-name) #f))))
+           (define-proc!
+            name
+            (make-procedure
+             name
+             (list (list 'x 'in-out access-type #f))
+             #f '() (list 'unchecked-deallocate) env)
+            env)))
+        ((memq suffix '(equal_case_insensitive less_case_insensitive))
            (define-proc!
             name
             (builtin (string-append "case_insensitive."
@@ -10791,7 +10979,8 @@
                        (if (eq? suffix 'equal_case_insensitive)
                            (equal-case-insensitive (car args) (cadr args))
                            (less-case-insensitive (car args) (cadr args)))))
-            env)
+            env))
+        (else
            (let* ((actual-specs (car (cddddr decl)))
                   (generic-formals
                    (let ((entry (or (assq target-name *generic-subprogram-formals*)
@@ -10858,7 +11047,7 @@
            (subprogram-instance
             target
             (map (lambda (spec) (resolve-type-spec spec env)) type-specs)
-            env name object-bindings))))))
+            env name object-bindings)))))))
     ((subprogram-rename)
      (let* ((name (cadr decl))
             (params (resolve-params (cadddr decl) env))
@@ -10952,6 +11141,21 @@
        (set! *private-scope* #t)
        (exec-declarations (cadr decl) env)
        (set! *private-scope* saved)))
+    ((assertion-policy-decl)
+     (for-each
+      (lambda (entry)
+        (let ((key (car entry))
+              (value (cdr entry)))
+          (case key
+            ((all)
+             (set! *assertion-policy* value)
+             (set! *assert-check-policy* value))
+            ((assert)
+             (set! *assert-check-policy* value))
+            ((static_predicate dynamic_predicate predicate)
+             (set! *assertion-policy* value))
+            (else #f))))
+      (cadr decl)))
     ((incomplete-type-decl)
      (define-type! (cadr decl) (make-private-type (cadr decl)) env))
     ((extension-private-def)
@@ -11483,10 +11687,17 @@
                   (not (any (lambda (assoc)
                               (eq? (car assoc) 'others))
                             assocs)))))
-      (eval-aggregate
-       (cadr expr)
-       (inferred-aggregate-array-type type (cadr expr) env)
-       env)
+      (call-with-shared-aggregate-choice-cache
+       (lambda ()
+         (let* ((inferred (inferred-aggregate-array-type type (cadr expr) env))
+                (saved-share *share-next-aggregate-cache*))
+           (set! *share-next-aggregate-cache* #t)
+           (guard (e (#t
+                      (set! *share-next-aggregate-cache* saved-share)
+                      (raise e)))
+             (let ((result (eval-aggregate (cadr expr) inferred env)))
+               (set! *share-next-aggregate-cache* saved-share)
+               result)))))
       (eval-expr-typed expr env type)))
 
 (define (coerce-array-assignment type value env)
@@ -11919,6 +12130,14 @@
     ((goto)
      (list 'goto (cadr stmt)))
     ((null-stmt) 'normal)
+    ((pragma-assert)
+     (when (eq? *assert-check-policy* 'check)
+       (let ((condition (eval-expr (cadr stmt) env)))
+         (unless (boolean-value? condition)
+           (ada-internal-error "Assert condition is not Boolean"))
+         (unless condition
+           (raise-assertion! "Assertion failed"))))
+     'normal)
     ((raise-stmt)
      (let ((exception (cadr stmt))
            (message (caddr stmt)))
@@ -12173,6 +12392,7 @@
   (set! *fortran-array-types* '())
   (set! *array-subtype-descriptors* '())
   (set! *static-predicates* '())
+  (set! *private-subtype-copies* '())
   (set! *type-base-descriptors* '())
   (set! *implicit-dereference-discriminants* '())
   (set! *access-type-levels* '())

@@ -56,6 +56,7 @@
     raise-constraint!
     raise-program-error!
     raise-argument-error!
+    raise-assertion!
     make-exception-object
     exception-object?
     exception-object-name
@@ -92,6 +93,11 @@
 (define (raise-argument-error! message)
   (raise (list 'ada-exception
                *argument-error*
+               message)))
+
+(define (raise-assertion! message)
+  (raise (list 'ada-exception
+               (predefined-exception 'assertion_error)
                message)))
 
 (define (make-exception-object name) (vector 'exception name))

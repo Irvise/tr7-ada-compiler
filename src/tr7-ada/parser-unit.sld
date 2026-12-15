@@ -878,6 +878,36 @@
         (advance-token!)
         (begin (advance-token!) (loop)))))
 
+(define (parse-pragma-declaration)
+  (expect-keyword! 'pragma)
+  (let ((pname (expect-ident!)))
+    (if (eq? pname 'assertion_policy)
+        (begin
+          (expect-value! "(")
+          (let loop ((entries '()))
+            (let ((name (expect-ident!)))
+              (if (accept-value! "=>")
+                  (let ((value (expect-ident!)))
+                    (if (accept-value! ",")
+                        (loop (cons (cons name value) entries))
+                        (begin
+                          (expect-value! ")")
+                          (expect-value! ";")
+                          (list 'assertion-policy-decl
+                                (reverse (cons (cons name value)
+                                               entries))))))
+                  (begin
+                    (expect-value! ")")
+                    (expect-value! ";")
+                    (list 'assertion-policy-decl
+                          (list (cons 'all name))))))))
+        (begin
+          (let skip ()
+            (if (peek-value? ";")
+                (advance-token!)
+                (begin (advance-token!) (skip))))
+          #f))))
+
 (define (parse-declarations)
   (let loop ((acc '()))
     (cond
@@ -939,7 +969,9 @@
       ((peek-keyword? 'type) (loop (cons (parse-type-declaration) acc)))
       ((peek-keyword? 'subtype) (loop (cons (parse-subtype-declaration) acc)))
       ((peek-keyword? 'package) (loop (cons (parse-package-unit) acc)))
-      ((peek-keyword? 'pragma) (skip-pragma!) (loop acc))
+      ((peek-keyword? 'pragma)
+       (let ((decl (parse-pragma-declaration)))
+         (loop (if decl (cons decl acc) acc))))
       ((peek-keyword? 'for)
        (advance-token!)
        (let skip-use ()
@@ -1039,6 +1071,24 @@
      (let ((e (parse-expression))) (expect-value! ";")
        (list 'delay-stmt e)))
     ((peek-keyword? 'null) (advance-token!) (expect-value! ";") (list 'null-stmt))
+    ((peek-keyword? 'pragma)
+     (advance-token!)
+     (let ((pname (expect-ident!)))
+       (if (eq? pname 'assert)
+           (begin
+             (expect-value! "(")
+             (let ((condition (parse-expression)))
+               (if (accept-value! ",")
+                   (parse-expression))
+               (expect-value! ")")
+               (expect-value! ";")
+               (list 'pragma-assert condition)))
+           (begin
+             (let skip ()
+               (if (peek-value? ";")
+                   (advance-token!)
+                   (begin (advance-token!) (skip))))
+             (list 'null-stmt)))))
     ((peek-keyword? 'declare) (parse-declare-block))
     ((peek-keyword? 'begin)
      (parse-block-body '()))

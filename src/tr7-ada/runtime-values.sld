@@ -8,6 +8,7 @@
     type-accepts?
     designated-subtype-accepts?
     require-type
+    set-runtime-predicate-checker!
     coerce-record-assignment
     copy-value
     comparison-value
@@ -230,10 +231,17 @@
        (else #f)))
     (else #f)))
 
+(define *runtime-predicate-checker* #f)
+(define (set-runtime-predicate-checker! proc)
+  (set! *runtime-predicate-checker* proc))
+
 (define (require-type type value where)
   (let ((value (coerce-value-to-type type value)))
   (if (type-accepts? type value)
-      value
+      (begin
+        (when *runtime-predicate-checker*
+          (*runtime-predicate-checker* type value where))
+        value)
       (raise-constraint!
        (string-append where ": value does not match declared type "
                       (symbol->string (type-name type)))))))

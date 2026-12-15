@@ -90,7 +90,7 @@
 (define *known-package-names* '())
 (define *predefined-package-names*
   '(ada system standard interfaces ascii
-    calendar tags exceptions finalization text_io integer_text_io
+    calendar tags exceptions assertions finalization text_io integer_text_io
     float_text_io editing strings maps fixed unbounded latin_1 handling
     characters conversions numerics float_random discrete_random
     elementary_functions complex_types complex_elementary_functions
@@ -315,7 +315,7 @@
 (define *predefined-value-names*
   '(
     * ** & *generic-instance* + - / /= < <= =
-    > >= abs ada ascii address and append append_file argument_error max_digits
+    > >= abs ada ascii address and append append_file argument_error assert assertion_error max_digits
     max_mantissa max_int min_int storage_unit word_size mod not rem
     backward blank_when_zero bom_16 bom_16be bom_16le bom_8 boolean both
     bounded_slice bounded_string bounded_wide_string calendar capacity_error center character character_mapping
@@ -477,6 +477,9 @@
 
 (define (make-scope values types)
   (list (list values types '() '())))
+
+(define (scope-push-value-frame scope names bindings)
+  (cons (list names '() '() bindings) scope))
 
 (define (scope-add-values scope names)
   (if (null? names)
@@ -648,6 +651,25 @@
            (if entry
                (cadr entry)
                (loop (cdr frames)))))))
+
+(define (scope-lookup-visible-package scope name)
+  ;; In Ada, a local object or type declaration hides an outer package of
+  ;; the same name, so `P.Component` denotes a selected component rather
+  ;; than a package member in that shadowing scope.
+  (let loop ((frames scope))
+    (cond
+      ((null? frames)
+       (let ((entry (and (symbol? name) (assq name *package-exports*))))
+         (and entry (cdr entry))))
+      (else
+       (let ((frame (car frames)))
+         (cond
+           ((and (symbol? name) (assq name (caddr frame)))
+            => cadr)
+           ((or (memq name (car frame))
+                (memq name (cadr frame)))
+            #f)
+           (else (loop (cdr frames)))))))))
 
 (define (scope-lookup-body-package scope name)
   (let loop ((frames scope))
@@ -1063,10 +1085,8 @@
      (let* ((base-name (cadr (cadr tree)))
             (member (caddr tree))
             (exports
-             (if (scope-lookup-package-local scope base-name)
-                 (scope-package-exports-transitive scope base-name)
-                 (and (not (scope-visible-name? scope base-name))
-                      (scope-package-exports-transitive scope base-name)))))
+             (and (scope-lookup-visible-package scope base-name)
+                  (scope-package-exports-transitive scope base-name))))
        (walk-scope-mode (cadr tree) scope generic-actual?)
        (when (and exports (symbol? member))
          (let ((full (string->symbol
@@ -1363,10 +1383,10 @@
                 (body (if (>= (length decl) 7) (list-ref decl 6) '())))
            (walk-param-decls params scope)
            (when ret (walk-scope ret scope))
-           (let* ((inner (scope-add-values
-                          scope (parameter-list-names params)))
-                  (inner (scope-add-value-types
-                          inner (parameter-value-types params)))
+           (let* ((inner (scope-push-value-frame
+                          scope
+                          (parameter-list-names params)
+                          (parameter-value-types params)))
                   (inner (if (>= (length decl) 2)
                              (scope-add-values inner (list (cadr decl)))
                              inner))
@@ -1492,15 +1512,15 @@
                 (body (if (>= (length decl) 7) (list-ref decl 6) '())))
            (walk-param-decls params scope)
            (when cond-expr (walk-scope cond-expr scope))
-           (let* ((inner (scope-add-values
-                          scope (parameter-list-names params)))
-                  (inner (scope-add-value-types
-                          inner (parameter-value-types params)))
+           (let* ((inner (scope-push-value-frame
+                          scope
+                          (parameter-list-names params)
+                          (parameter-value-types params)))
                   (inner (walk-scope-decls decls inner)))
              (walk-scope-stmts body inner))))
         ((package-instantiation subprogram-instantiation)
          (walk-scope decl scope))
-        ((package-rename subprogram-rename separate-body-stub
+        ((package-rename separate-body-stub
           separate-subprogram-stub)
          (walk-scope (cdr decl) scope))
         (else

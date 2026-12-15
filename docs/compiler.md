@@ -52,9 +52,19 @@ documented below and in `docs/known-issues.md`.
 - Floating and fixed-point attributes: `'Machine`, `'Truncation`,
   `'Succ`/`'Pred`, `'Small`, `'Delta`, and `'Machine_Rounds` (false for
   ordinary fixed point and true for floating point).
-- Subtype static predicates (`with Static_Predicate => ...`) with inherited
-  predicates through range subtypes; predicate-aware membership tests and
-  forward/reverse `for` loop iteration; `T'Base` base-type specifications.
+- Subtype static and dynamic predicates (`with Static_Predicate => ...`,
+  `with Dynamic_Predicate => ...`) with inherited predicates through subtypes;
+  runtime predicate checks on assignment, initialization, parameter passing,
+  returns, conversions and qualified expressions raising `Assertion_Error`;
+  predicate-aware membership tests and forward/reverse `for` loop iteration;
+  `T'Base` base-type specifications. Declarative `pragma Assertion_Policy`
+  (`Check`/`Ignore`, and specific `Static_Predicate`/`Dynamic_Predicate`/
+  `Assert` policies) is honored in elaboration order; the default policy is
+  `Ignore`. Predicate checks are not performed on implicit default
+  initialization. `'Modulus` is supported for modular types, and
+  `Ada.Assertions.Assertion_Error`, `Assert` and statement `pragma Assert`
+  are supported. Basic `Ada.Unchecked_Deallocation` instantiations set the
+  access object to null.
 - `Ada.System`-style package constants (`Min_Int`, `Max_Int`, `Storage_Unit`,
   modular maxima) and width/length attributes over derived/constrained/null
   ranges and string subtypes. Scalar `'Min`/`'Max` attributes are supported,
@@ -426,7 +436,18 @@ documented below and in `docs/known-issues.md`.
   (`package P is new G (T);`). Formal `in` objects are immutable at run time.
 - Overloads are resolved by argument count and by checking actual argument
   types against parameter types where they can be evaluated.
-- `pragma` is skipped.
+- `pragma` clauses other than assertion policy, `Elaborate`/`Elaborate_All`
+  and statement `Assert` are parsed and skipped.
+
+- Multiple object declarations re-elaborate the subtype indication and
+  initialization expression once for each named object (RM 3.3.1).
+- Array aggregate choice bounds and record aggregate discriminant expressions
+  with side effects are evaluated once per aggregate elaboration, even when
+  bound inference precedes component evaluation.
+- A local object or type declaration hides an outer package of the same name
+  during selected-component and expanded-name checking.
+- Allocators for constrained string subtypes keep their declared bounds rather
+  than being replaced by an unconstrained designated subtype.
 
 ## Statements
 

@@ -1,6 +1,7 @@
 ;;; Lightweight predefined packages: Ada.Calendar and Ada.Exceptions.
 (define-library (tr7-ada simple-packages)
   (export install-calendar-package! install-exceptions-package!
+          install-assertions-package!
           install-task-identification-package!
           install-tags-package!
           make-tag tag-value? tag-value-name tag-type?
@@ -94,6 +95,29 @@
      (list frame))
     (register-package-frame! 'ada.calendar frame)
     (mirror-package! 'ada.calendar frame env)))
+
+(define (install-assertions-package! env)
+  (let* ((frame (make-frame))
+         (assertion-error (predefined-exception 'assertion_error)))
+    (define-object! 'assertion_error
+                    (make-cell #f #f assertion-error)
+                    (list frame))
+    (define-proc!
+     'assert
+     (builtin "ada.assertions.assert"
+              (lambda (args)
+                (if (null? args)
+                    (ada-internal-error "Assert needs a condition")
+                    (if (car args)
+                        #f
+                        (raise-assertion!
+                         (if (and (pair? (cdr args))
+                                  (string? (cadr args)))
+                             (cadr args)
+                             "Assertion failed"))))))
+     (list frame))
+    (register-package-frame! 'ada.assertions frame)
+    (mirror-package! 'ada.assertions frame env)))
 
 (define (install-exceptions-package! env)
   (let* ((frame (make-frame))

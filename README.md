@@ -46,9 +46,11 @@ Hello, Ada 2022 from Scheme!
 
 ## Design
 
-- **Implementation language:** portable R7RS-small Scheme. Only TR7's standard
+- **Implementation language:** portable R7RS-small Scheme. Only standard
   `(scheme base)`, `(scheme char)`, `(scheme write)`, `(scheme file)`,
-  `(scheme process-context)` and `(srfi 69)` libraries are used.
+  `(scheme inexact)`, `(scheme load)`, `(scheme process-context)` and
+  `(srfi 69)` libraries are used. The libraries also load under
+  `guile --r7rs -L src -s "$PWD/src/ada.scm"` (absolute script path).
 - **Host:** TR7, vendored in `third_party/tr7`.
 - **Front end:** hand-written lexer and recursive-descent parser producing an
   s-expression AST; identifiers are case-insensitive as required by Ada.
