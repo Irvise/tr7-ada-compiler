@@ -4657,6 +4657,37 @@
         (ada-internal-error "Generic_Bounded_Length needs a bound")
         (eval-expr (generic-actual-expression actual) env))))
 
+(define (formal-subprogram-profile-matches? formal proc env)
+  (and (procedure-value? proc)
+       (let* ((formal-params (cadddr formal))
+              (formal-ret (car (cddddr formal)))
+              (actual-params (procedure-params proc))
+              (actual-ret (procedure-return proc))
+              (params-match?
+               (and (= (length formal-params) (length actual-params))
+                    (let loop ((fs formal-params) (ps actual-params))
+                      (cond
+                        ((null? fs) #t)
+                        ((and (pair? (car fs)) (>= (length (car fs)) 3)
+                              (pair? (car ps)))
+                         (let* ((formal-type
+                                 (resolve-type-spec (caddr (car fs)) env))
+                                (actual-type (caddr (car ps))))
+                           (if (and (eq? (cadr (car fs)) (cadr (car ps)))
+                                    (eq? (type-name formal-type)
+                                         (type-name actual-type)))
+                               (loop (cdr fs) (cdr ps))
+                               #f)))
+                        (else #f)))))
+              (ret-match?
+               (if formal-ret
+                   (let ((formal-type (resolve-type-spec formal-ret env)))
+                     (and actual-ret
+                          (eq? (type-name formal-type)
+                               (type-name actual-ret))))
+                   (not actual-ret))))
+         (and params-match? ret-match?))))
+
 (define (resolve-generic-actual-subprogram expr env)
   (let* ((name (generic-actual-subprogram-name expr))
          (suffix (and name (symbol-last-suffix name))))
@@ -5835,7 +5866,22 @@
                                (resolve-type-spec actual-spec env)))
             ((subprogram)
              (let* ((expr (generic-actual-expression actual-spec))
-                    (proc (resolve-generic-actual-subprogram expr env)))
+                    (proc (resolve-generic-actual-subprogram expr env))
+                    (profile-env (cons formal-frame env))
+                    (matches?
+                     (if (overload-set? proc)
+                         (any (lambda (candidate)
+                                (formal-subprogram-profile-matches?
+                                 formal candidate profile-env))
+                              (overload-set-procs proc))
+                         (formal-subprogram-profile-matches?
+                          formal proc profile-env))))
+               (if (not matches?)
+                   (ada-internal-error
+                    (string-append
+                     "generic actual subprogram '"
+                     (symbol->string (cadr formal))
+                     "' does not match formal profile")))
                (define-proc! (cadr formal) proc (list formal-frame))))
             ((package)
              (let* ((expr (generic-actual-expression actual-spec))
