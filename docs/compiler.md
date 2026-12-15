@@ -272,7 +272,8 @@ documented below and in `docs/known-issues.md`.
 - Generic subprogram specs and bodies may appear at library level, generic
   formal subprograms accept `is <>` defaults resolved by profile among
   visible overloads, formal-subprogram profiles are checked on generic
-  subprogram instantiation, generic function renaming declarations are
+  subprogram instantiation using nominal base-type/subtype conformance
+  (allowing differing constraints and parameter names), generic function renaming declarations are
   supported, and named type actuals are resolved in generic package
   instantiations. Generic object formals may carry default
   expressions, including array and string aggregates. Array aggregates over unconstrained array types with

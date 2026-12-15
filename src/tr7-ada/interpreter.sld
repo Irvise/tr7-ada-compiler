@@ -9417,6 +9417,14 @@
         (ada-internal-error "Generic_Bounded_Length needs a bound")
         (eval-expr (generic-actual-expression actual) env))))
 
+(define (conforming-subtype? formal actual)
+  (and (pair? formal) (pair? actual)
+       (let ((fb (subtype-ultimate-base formal))
+             (ab (subtype-ultimate-base actual)))
+         (or (eq? fb ab)
+             (and (pair? fb) (pair? ab)
+                  (eq? (type-name fb) (type-name ab)))))))
+
 (define (formal-subprogram-profile-matches? formal proc env)
   (and (procedure-value? proc)
        (let* ((formal-params (cadddr formal))
@@ -9434,8 +9442,8 @@
                                  (resolve-type-spec (caddr (car fs)) env))
                                 (actual-type (caddr (car ps))))
                            (if (and (eq? (cadr (car fs)) (cadr (car ps)))
-                                    (eq? (type-name formal-type)
-                                         (type-name actual-type)))
+                                    (conforming-subtype?
+                                     formal-type actual-type))
                                (loop (cdr fs) (cdr ps))
                                #f)))
                         (else #f)))))
@@ -9443,8 +9451,7 @@
                (if formal-ret
                    (let ((formal-type (resolve-type-spec formal-ret env)))
                      (and actual-ret
-                          (eq? (type-name formal-type)
-                               (type-name actual-ret))))
+                          (conforming-subtype? formal-type actual-ret)))
                    (not actual-ret))))
          (and params-match? ret-match?))))
 
