@@ -843,16 +843,31 @@
     ((and (symbol? (car tree))
           (memq (car tree) '(type-ref class-wide-ref)))
      (let ((name (if (>= (length tree) 2) (cadr tree) #f)))
-       (when (and (symbol? name) (not (dotted-symbol? name)))
-         (if generic-actual?
-             (when (not (scope-visible-name? scope name))
-               (check-error
-                (string-append "undeclared name '"
-                               (symbol->string name) "'")))
-             (when (not (scope-has-type? scope name))
-               (check-error
-                (string-append "undeclared type '"
-                               (symbol->string name) "'")))))
+       (cond
+         ((and (symbol? name) (dotted-symbol? name)
+               (not generic-actual?))
+          (let* ((prefix (dotted-package-prefix name))
+                 (exports (and prefix (scope-lookup-package scope prefix)))
+                 (member (dotted-symbol-suffix name)))
+            (when (and exports member)
+              (when (and (not (memq member (cdr exports)))
+                         (not (memq member (car exports)))
+                         (not (assq name *package-exports*)))
+                (check-error
+                 (string-append "undeclared type/member '"
+                                (symbol->string member)
+                                "' in package '"
+                                (symbol->string prefix) "'"))))))
+         ((and (symbol? name) (not (dotted-symbol? name)))
+          (if generic-actual?
+              (when (not (scope-visible-name? scope name))
+                (check-error
+                 (string-append "undeclared name '"
+                                (symbol->string name) "'")))
+              (when (not (scope-has-type? scope name))
+                (check-error
+                 (string-append "undeclared type '"
+                                (symbol->string name) "'"))))))
        (walk-scope-mode (cddr tree) scope generic-actual?)))
     ((and (symbol? (car tree))
           (memq (car tree) '(package-instantiation
@@ -940,6 +955,18 @@
                          (scope-add-package scope (cadr d) exports)
                          scope))))
             (else (loop (cdr ds) scope)))))))
+
+(define (dotted-symbol-suffix name)
+  (if (and (symbol? name) (dotted-symbol? name))
+      (let* ((text (symbol->string name))
+             (len (string-length text)))
+        (let loop ((i (- len 1)))
+          (cond
+            ((< i 0) #f)
+            ((char=? (string-ref text i) #\.)
+             (string->symbol (substring text (+ i 1) len)))
+            (else (loop (- i 1))))))
+      #f))
 
 (define (dotted-package-prefix name)
   (if (and (symbol? name) (dotted-symbol? name))

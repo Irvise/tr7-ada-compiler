@@ -12,8 +12,8 @@ authoritative feature matrix is `docs/compiler.md`.
   labels/goto resolution, loop `exit` validity, procedure/function `return`
   forms, `in` parameter/formal-object immutability, duplicate/overlapping
   case choices or duplicate exception choices, undeclared/out-of-scope bare
-  value names and type references and simple package-qualified member
-  references with local lexical and package-use scopes), but not full
+  value names and type references and simple package-qualified value/type
+  member references with local lexical and package-use scopes), but not full
   overload/ambiguity/type resolution or flow analysis.
   Predefined library identifiers remain globally visible, inherited primitive
   visibility is approximated by importing derived parent package exports, and
