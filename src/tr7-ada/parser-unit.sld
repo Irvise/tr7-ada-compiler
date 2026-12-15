@@ -98,6 +98,7 @@
                          (or (and (eq? (token-kind next) 'op)
                                   (member (token-value next)
                                           '("+" "-" "*" "/" "**" "&")))
+                             (eq? (token-kind next) 'tick)
                              (token-is-value? next "(")
                              (and (eq? (token-kind next) 'keyword)
                                   (memq (token-value next)
