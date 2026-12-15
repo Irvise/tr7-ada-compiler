@@ -186,9 +186,16 @@
                                     (list 'name (string->symbol
                                                  (string-downcase value)))
                                     (parse-argument-list))))
-               (if (peek-value? "(")
-                   (loop (list 'apply base (parse-argument-list)))
-                   base))
+               (cond
+                 ((peek-value? "(")
+                  (loop (list 'apply base (parse-argument-list))))
+                 ((peek-value? ".")
+                  (advance-token!)
+                  (if (eq? (token-kind (peek-token)) 'char)
+                      (list 'char (token-value (advance-token!)))
+                      (loop (list 'select base
+                                  (expect-selected-component-name!)))))
+                 (else base)))
              (list 'string value))))
       ((char) (advance-token!) (list 'char (token-value tok)))
       ((ident) (parse-name))
