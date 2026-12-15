@@ -2726,24 +2726,31 @@
         (lambda (assoc)
           (case (car assoc)
             ((base)
-       (cond
-         ((enum-type? base)
-          (make-enum-type (enum-base-name base) (enum-literals base)))
-         ((scalar-type? base)
-          (if (eq? (scalar-base base) 'float)
-              (make-scalar-float-full
-               (scalar-base base)
-               (scalar-base-low base) (scalar-base-high base)
-               (scalar-base-low base) (scalar-base-high base)
-               (scalar-base-digits base) (scalar-base-digits base)
-               (scalar-base-delta base) (scalar-base-delta base))
-              (make-scalar-type-constrained
-               (scalar-base base) (scalar-base base)
-               (scalar-base-low base) (scalar-base-high base)
-               (scalar-base-low base) (scalar-base-high base))))
-         ((or (array-type? base) (record-type? base) (string-type? base))
-          base)
-         (else (ada-internal-error "'Base requires a type"))))
+       (let ((base-type
+              (cond
+                ((enum-type? base)
+                 (make-enum-type (enum-base-name base) (enum-literals base)))
+                ((scalar-type? base)
+                 (if (eq? (scalar-base base) 'float)
+                     (make-scalar-float-full
+                      (scalar-base base)
+                      (scalar-base-low base) (scalar-base-high base)
+                      (scalar-base-low base) (scalar-base-high base)
+                      (scalar-base-digits base) (scalar-base-digits base)
+                      (scalar-base-delta base) (scalar-base-delta base))
+                     (make-scalar-type-constrained
+                      (scalar-base base) (scalar-base base)
+                      (scalar-base-low base) (scalar-base-high base)
+                      (scalar-base-low base) (scalar-base-high base))))
+                ((or (array-type? base) (record-type? base) (string-type? base))
+                 base)
+                (else (ada-internal-error "'Base requires a type")))))
+         ;; T'Base(X) is a view conversion to the base subtype.
+         (if (null? arg-exprs)
+             base-type
+             (convert-value base-type
+                            (eval-expr (cadr (car arg-exprs)) env)
+                            env #t))))
       ((value)
        (let ((text (attribute-argument base arg-exprs env)))
          (if (not (string? text))
@@ -6083,24 +6090,31 @@
   (map (lambda (assoc)
          (case (car assoc)
            ((base)
-       (cond
-         ((enum-type? base)
-          (make-enum-type (enum-base-name base) (enum-literals base)))
-         ((scalar-type? base)
-          (if (eq? (scalar-base base) 'float)
-              (make-scalar-float-full
-               (scalar-base base)
-               (scalar-base-low base) (scalar-base-high base)
-               (scalar-base-low base) (scalar-base-high base)
-               (scalar-base-digits base) (scalar-base-digits base)
-               (scalar-base-delta base) (scalar-base-delta base))
-              (make-scalar-type-constrained
-               (scalar-base base) (scalar-base base)
-               (scalar-base-low base) (scalar-base-high base)
-               (scalar-base-low base) (scalar-base-high base))))
-         ((or (array-type? base) (record-type? base) (string-type? base))
-          base)
-         (else (ada-internal-error "'Base requires a type"))))
+       (let ((base-type
+              (cond
+                ((enum-type? base)
+                 (make-enum-type (enum-base-name base) (enum-literals base)))
+                ((scalar-type? base)
+                 (if (eq? (scalar-base base) 'float)
+                     (make-scalar-float-full
+                      (scalar-base base)
+                      (scalar-base-low base) (scalar-base-high base)
+                      (scalar-base-low base) (scalar-base-high base)
+                      (scalar-base-digits base) (scalar-base-digits base)
+                      (scalar-base-delta base) (scalar-base-delta base))
+                     (make-scalar-type-constrained
+                      (scalar-base base) (scalar-base base)
+                      (scalar-base-low base) (scalar-base-high base)
+                      (scalar-base-low base) (scalar-base-high base))))
+                ((or (array-type? base) (record-type? base) (string-type? base))
+                 base)
+                (else (ada-internal-error "'Base requires a type")))))
+         ;; T'Base(X) is a view conversion to the base subtype.
+         (if (null? arg-exprs)
+             base-type
+             (convert-value base-type
+                            (eval-expr (cadr (car arg-exprs)) env)
+                            env #t))))
       ((value)
        (let ((text (attribute-argument base arg-exprs env)))
          (if (not (string? text))
@@ -7543,24 +7557,31 @@
              (+ pending active))
            (ada-internal-error "'Count requires an entry name")))
       ((base)
-       (cond
-         ((enum-type? base)
-          (make-enum-type (enum-base-name base) (enum-literals base)))
-         ((scalar-type? base)
-          (if (eq? (scalar-base base) 'float)
-              (make-scalar-float-full
-               (scalar-base base)
-               (scalar-base-low base) (scalar-base-high base)
-               (scalar-base-low base) (scalar-base-high base)
-               (scalar-base-digits base) (scalar-base-digits base)
-               (scalar-base-delta base) (scalar-base-delta base))
-              (make-scalar-type-constrained
-               (scalar-base base) (scalar-base base)
-               (scalar-base-low base) (scalar-base-high base)
-               (scalar-base-low base) (scalar-base-high base))))
-         ((or (array-type? base) (record-type? base) (string-type? base))
-          base)
-         (else (ada-internal-error "'Base requires a type"))))
+       (let ((base-type
+              (cond
+                ((enum-type? base)
+                 (make-enum-type (enum-base-name base) (enum-literals base)))
+                ((scalar-type? base)
+                 (if (eq? (scalar-base base) 'float)
+                     (make-scalar-float-full
+                      (scalar-base base)
+                      (scalar-base-low base) (scalar-base-high base)
+                      (scalar-base-low base) (scalar-base-high base)
+                      (scalar-base-digits base) (scalar-base-digits base)
+                      (scalar-base-delta base) (scalar-base-delta base))
+                     (make-scalar-type-constrained
+                      (scalar-base base) (scalar-base base)
+                      (scalar-base-low base) (scalar-base-high base)
+                      (scalar-base-low base) (scalar-base-high base))))
+                ((or (array-type? base) (record-type? base) (string-type? base))
+                 base)
+                (else (ada-internal-error "'Base requires a type")))))
+         ;; T'Base(X) is a view conversion to the base subtype.
+         (if (null? arg-exprs)
+             base-type
+             (convert-value base-type
+                            (eval-expr (cadr (car arg-exprs)) env)
+                            env #t))))
       ((value)
        (let ((text (attribute-argument base arg-exprs env)))
          (if (not (string? text))
