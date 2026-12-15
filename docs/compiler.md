@@ -53,7 +53,7 @@ documented below and in `docs/known-issues.md`.
   modular maxima) and width/length attributes over derived/constrained/null
   ranges and string subtypes.
 - Record types (including `limited record` and `limited null record`) and
-  record components, including per-component default
+  record components (including `aliased` components), including per-component default
   expressions.
 - Derived scalar, enumeration, array, record and access types via
   `type T is new Base;`.
@@ -114,7 +114,8 @@ documented below and in `docs/known-issues.md`.
   predefined type. Runs for both `--check` and execution. Named loop labels
   are also honoured at runtime so `exit Label` unwinds to the labeled loop.
 - Expression functions (`function F return T is (Expr);`) and extended
-  returns without a `do` part.
+  returns (including `aliased`/`constant` result objects) with or without a
+  `do` part.
 - Controlled-type support: `Ada.Finalization.Controlled`, derived controlled
   records, recursive controlled-component initialization/finalization,
   `Initialize` on default initialization, `Adjust` on initial values,

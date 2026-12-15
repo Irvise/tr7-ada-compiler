@@ -347,10 +347,13 @@
      (let ((indices (parse-index-definitions)))
        (expect-value! ")")
        (expect-keyword! 'of)
+       (accept-keyword! 'aliased)
        (let ((elem (parse-type-spec)))
          (list 'array-spec indices elem))))
     ((peek-keyword? 'access)
      (advance-token!)
+     (accept-keyword! 'all)
+     (accept-keyword! 'constant)
      (list 'access-spec (parse-type-spec)))
     (else
      (let ((name (parse-selected-name)))
