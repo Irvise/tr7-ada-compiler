@@ -59,6 +59,17 @@
 ;; ---------------------------------------------------------------------------
 
 
+(define (string-trim-whitespace text)
+  (let ((n (string-length text)))
+    (let loop ((start 0))
+      (if (and (< start n) (char-whitespace? (string-ref text start)))
+          (loop (+ start 1))
+          (let loop2 ((end n))
+            (if (and (> end start)
+                     (char-whitespace? (string-ref text (- end 1))))
+                (loop2 (- end 1))
+                (substring text start end)))))))
+
 (define *expected-apply-type* #f)
 (define *expected-indexed-element-type* #f)
 (define *assignment-rhs-expr* #f)
@@ -2396,7 +2407,7 @@
                      (make-enum-value base i))
                     (else (loop (cdr literals) (+ i 1))))))
            ((and (scalar-type? base) (eq? (scalar-base base) 'integer))
-            (let ((n (string->number text)))
+            (let ((n (string->number (string-trim-whitespace text))))
               (if (exact-integer-value? n)
                   n
                   (raise-constraint! "invalid integer value"))))
@@ -2405,7 +2416,7 @@
                   ((string-ci=? text "false") #f)
                   (else (raise-constraint! "invalid Boolean value"))))
            ((and (scalar-type? base) (eq? (scalar-base base) 'float))
-            (let ((n (string->number text)))
+            (let ((n (string->number (string-trim-whitespace text))))
               (if (number-value? n) (inexact n)
                   (raise-constraint! "invalid float value"))))
            (else (ada-internal-error "unsupported 'Value")))))
@@ -4014,11 +4025,19 @@
            (set! *suspended-tasks* (cons *current-task* *suspended-tasks*)))
        (*task-return* 'yielded)))))
 
+(define (task-body-entry-for-type type)
+  (let loop ((name (and (pair? type) (type-name type))))
+    (cond
+      ((not (symbol? name)) #f)
+      ((assq name *task-bodies*) => (lambda (entry) entry))
+      (else (let ((parent (derived-type-parent name)))
+              (and parent (loop parent)))))))
+
 (define (start-task! task)
   (if (or (task-value-done? task) (task-value-resume task))
       task
       (let* ((type (task-value-type task))
-             (body-entry (assq (type-name type) *task-bodies*))
+             (body-entry (task-body-entry-for-type type))
              (body-info (and body-entry (cdr body-entry)))
              (decls (and body-info (vector-ref body-info 0)))
              (body (and body-info (vector-ref body-info 1)))
@@ -4204,7 +4223,7 @@
 
 (define (call-task-entry task entry-name index args caller-env)
   (let* ((type (task-value-type task))
-         (body-entry (assq (type-name type) *task-bodies*))
+         (body-entry (task-body-entry-for-type type))
          (body-info (and body-entry (cdr body-entry)))
          (decls (and body-info (vector-ref body-info 0)))
          (body (and body-info (vector-ref body-info 1))))
@@ -4410,7 +4429,7 @@
       (begin
         (set! *activated-tasks* (cons task *activated-tasks*))
         (let* ((type (task-value-type task))
-               (body-entry (assq (type-name type) *task-bodies*)))
+               (body-entry (task-body-entry-for-type type)))
           (when body-entry
             (start-task! task))))))
 
@@ -5120,7 +5139,7 @@
                      (make-enum-value base i))
                     (else (loop (cdr literals) (+ i 1))))))
            ((and (scalar-type? base) (eq? (scalar-base base) 'integer))
-            (let ((n (string->number text)))
+            (let ((n (string->number (string-trim-whitespace text))))
               (if (exact-integer-value? n)
                   n
                   (raise-constraint! "invalid integer value"))))
@@ -5129,7 +5148,7 @@
                   ((string-ci=? text "false") #f)
                   (else (raise-constraint! "invalid Boolean value"))))
            ((and (scalar-type? base) (eq? (scalar-base base) 'float))
-            (let ((n (string->number text)))
+            (let ((n (string->number (string-trim-whitespace text))))
               (if (number-value? n) (inexact n)
                   (raise-constraint! "invalid float value"))))
            (else (ada-internal-error "unsupported 'Value")))))
@@ -6302,7 +6321,7 @@
                      (make-enum-value base i))
                     (else (loop (cdr literals) (+ i 1))))))
            ((and (scalar-type? base) (eq? (scalar-base base) 'integer))
-            (let ((n (string->number text)))
+            (let ((n (string->number (string-trim-whitespace text))))
               (if (exact-integer-value? n)
                   n
                   (raise-constraint! "invalid integer value"))))
@@ -6311,7 +6330,7 @@
                   ((string-ci=? text "false") #f)
                   (else (raise-constraint! "invalid Boolean value"))))
            ((and (scalar-type? base) (eq? (scalar-base base) 'float))
-            (let ((n (string->number text)))
+            (let ((n (string->number (string-trim-whitespace text))))
               (if (number-value? n) (inexact n)
                   (raise-constraint! "invalid float value"))))
            (else (ada-internal-error "unsupported 'Value")))))
@@ -8664,18 +8683,30 @@
   (if (and (pair? (procedure-body proc))
            (eq? (car (procedure-body proc)) 'rename))
       (let ((target (cadr (procedure-body proc))))
-        (if (and (pair? target) (eq? (car target) 'operator))
-            (let ((op (cadr target)))
-              (cond
-                ((= (length arg-asts) 1)
-                 (eval-unary op (eval-expr (cadr (car arg-asts))
-                                           caller-env)))
-                ((= (length arg-asts) 2)
-                 (eval-binary op (cadr (car arg-asts))
-                              (cadr (cadr arg-asts)) caller-env))
-                (else
-                 (ada-internal-error "operator rename arity"))))
-            (eval-procedure-call target arg-asts caller-env)))
+        (cond
+          ((and (pair? target)
+                (eq? (car target) 'task-entry-rename))
+           (let* ((location (lookup-object (cadr target) caller-env))
+                  (task-value (and location (location-get location)))
+                  (task (and (task-value? task-value)
+                             (task-value-from-value task-value))))
+             (if (not task)
+                 (ada-internal-error "task entry rename target not found")
+                 (call-task-entry task (caddr target) #f
+                                  arg-asts caller-env))))
+          ((and (pair? target) (eq? (car target) 'operator))
+           (let ((op (cadr target)))
+             (cond
+               ((= (length arg-asts) 1)
+                (eval-unary op (eval-expr (cadr (car arg-asts))
+                                          caller-env)))
+               ((= (length arg-asts) 2)
+                (eval-binary op (cadr (car arg-asts))
+                             (cadr (cadr arg-asts)) caller-env))
+               (else
+                (ada-internal-error "operator rename arity")))))
+          (else
+           (eval-procedure-call target arg-asts caller-env))))
   (let ((frame (make-frame))
         (saved-return-type *return-type*)
         (saved-stack *call-stack*))
@@ -9464,6 +9495,14 @@
                                 (lookup-proc suffix env) params ret)))
                         (and (lookup-object target-name env)
                              (list 'object-rename target-name))
+                        (let* ((prefix (and (symbol? target-name)
+                                            (package-parent-name target-name)))
+                               (suffix (and prefix
+                                            (symbol-last-suffix target-name)))
+                               (location (and prefix (lookup-object prefix env))))
+                          (and location
+                               (task-value? (location-get location))
+                               (list 'task-entry-rename prefix suffix)))
                         (and (not prefixed)
                              (ada-internal-error
                               (string-append "renamed subprogram not found: "

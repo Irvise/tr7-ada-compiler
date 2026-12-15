@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-203 passed, 0 failed, 0 skipped
+205 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -91,6 +91,8 @@ Covered by the differential suite:
 | `discriminant_null_bounds` | discriminant-dependent constrained array components with null index ranges outside the index subtype |
 | `function_fallthrough` | catchable `Program_Error` at the point of call when a function reaches its end without a return statement |
 | `parameter_copy_subtypes` | copied scalar/enum/access parameters, subtype conversion view lvalues, out/in-out range checks before/after calls, and copy-out suppression on exceptions |
+| `attribute_value_trim` | scalar `'Value` parsing with leading/trailing whitespace in `'Image`-formatted values |
+| `derived_task_entry_rename` | inherited task bodies for derived task types and procedure renames of task entries |
 | `return_exception` | return subtype conversion errors caught by local exception handlers |
 | `select_goto_flow` | select accept/delay alternative trailing statements, `goto` out of select, entry `'Count`, and nested block task activation/completion |
 | `variant_others_null` | discriminated record variant `when others => null` alternatives |

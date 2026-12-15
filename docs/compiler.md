@@ -352,7 +352,9 @@ documented below and in `docs/known-issues.md`.
   `Program_Error` at the point of call. Scalar, enumeration and access
   parameters use copy-in/copy-out semantics with formal and actual subtype
   checks before and after the call, subtype view conversions are assignable
-  lvalues, and copy-out is skipped when exceptions propagate. Positional extension aggregate associations fill extension components
+  lvalues, and copy-out is skipped when exceptions propagate. Scalar `'Value`
+  parsing trims surrounding whitespace; derived task types inherit their
+  parent task body, and procedures can rename task entries. Positional extension aggregate associations fill extension components
   after inherited ancestor components. Selected allocator, access-type and
   numeric package conformance tests are verified against GNAT.
 - Derived primitive subprograms are inherited for scalar, enumeration,
