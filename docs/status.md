@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-148 passed, 0 failed, 0 skipped
+150 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -39,6 +39,8 @@ Covered by the differential suite:
 | `system_constants` | System Min_Int/Max_Int/Storage_Unit package constants |
 | `access_all_aliased` | `access all` types and `aliased` array/record components |
 | `extended_return_constant` | extended return statements with constant result objects |
+| `string_aggregate_bounds` | inferred bounds of string aggregates, null slices and concatenation bound preservation |
+| `unconstrained_array_aggregate` | inferred multidimensional unconstrained array aggregate bounds and choices |
 | `forward_completion` | subprogram forward declaration completed by a body in the same declarative part |
 | `goto_labels` | Ada 83 labels (`<<label>>` and identifier labels), forward/backward `goto`, loops, and block exit |
 | `nested` | nested functions, captured variables, mutual recursion, forward declarations |

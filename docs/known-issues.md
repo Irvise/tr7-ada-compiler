@@ -65,8 +65,9 @@ authoritative feature matrix is `docs/compiler.md`.
 - Visibility rules for `use` are approximated (overloads are selected by
   argument count and by checking actual argument types; full ambiguity and
   legality checks and `use type` semantics remain partial).
-- Array aggregates support integer and enumeration indexes, choices, ranges
-  and box/default components; some advanced dynamic-bound cases remain.
+- Array and string aggregates support integer and enumeration indexes,
+  choices, ranges, box/default components, inferred bounds for unconstrained
+  types and null slices/ranges; some advanced dynamic-bound cases remain.
 - Named multi-dimensional aggregate associations are not implemented;
   positional/nested aggregates and `others` are.
 - The predefined library is still partial. Implemented areas include
@@ -93,7 +94,7 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## ACATS
 
-One hundred sixty-five tests pass today (see `tests/acats/passing.txt`). Many tests still
+One hundred seventy tests pass today (see `tests/acats/passing.txt`). Many tests still
 fail at unsupported declarations such as advanced generic contracts,
 asynchronous tasking and remaining library packages. The harness is
 honest about this: `make acats` runs only the currently passing list.

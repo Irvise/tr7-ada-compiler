@@ -269,9 +269,11 @@ documented below and in `docs/known-issues.md`.
 - Boolean `and`, `or`, `xor`, `and then`, `or else`, `not`.
 - String/character concatenation with `&`.
 - Conditional expressions `(if Cond then A else B)`.
-- Array and record aggregates, including named components/indexes and
-  `others`. Aggregates are accepted as subprogram actual parameters, object
-  initialisers and function results.
+- Array and record aggregates, including named components/indexes, choices,
+  ranges, `others`, inferred bounds for unconstrained array types, null
+  ranges/slices, and preserved string bounds through slicing, concatenation
+  and aggregates. Aggregates are accepted as subprogram actual parameters,
+  object initialisers and function results.
 - Ranges `L .. R` in loops, slices, and case choices.
 - Attributes:
   - `'Image`, `'Length`, `'First`, `'Last`, `'Range`
