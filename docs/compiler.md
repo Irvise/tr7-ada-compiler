@@ -49,7 +49,8 @@ documented below and in `docs/known-issues.md`.
   - nested and `others` aggregates, row-major indexing, per-dimension
     attributes (`'First (N)`, `'Last (N)`, `'Length (N)`, `'Range (N)`);
   - anonymous `array (...)` types in object declarations.
-- Record types and record components, including per-component default
+- Record types (including `limited record` and `limited null record`) and
+  record components, including per-component default
   expressions.
 - Derived scalar, enumeration, array, record and access types via
   `type T is new Base;`.
