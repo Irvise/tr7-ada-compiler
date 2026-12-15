@@ -433,7 +433,8 @@ documented below and in `docs/known-issues.md`.
   against the expected enumeration type while respecting lexical shadowing by
   local objects.
 - Generic support: formal scalar/enumeration types, formal objects with
-  `in`/`out`/`in out` modes, generic package formal subprograms
+  `in`/`out`/`in out` modes, generic package formal subprograms (including
+  omitted `is <>` defaults resolved from matching visible subprograms)
   (`with function`/`with procedure` with named or positional actuals and
   runtime profile conformance checking), generic subprogram instantiations
   with ordered/named type and object actuals, basic generic formal packages (`with package P is new G (<>);` with
