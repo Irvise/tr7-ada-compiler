@@ -268,6 +268,8 @@
     ((string=? name "ada.strings.unbounded.find_token")
      'unbounded-find-token)
     ((string=? name "ada.text_io.get_line") 'get-line)
+    ((string=? name "complex_io.put") 'complex-io-put)
+    ((string=? name "complex_io.get") 'complex-io-get)
     (else 'generic)))
 
 (define (builtin name fn . data)

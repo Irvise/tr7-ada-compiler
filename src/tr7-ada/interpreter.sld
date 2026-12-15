@@ -627,6 +627,241 @@
      name frame env complex-type imaginary-type
      (complex-type-real-type complex-type))))
 
+(define (complex-io-data-error!)
+  (raise (list 'ada-exception *data-error*
+               "invalid complex numeric input")))
+
+(define (make-complex-io-source-vector read unread position)
+  (vector read unread position))
+
+(define (complex-io-source-read src) ((vector-ref src 0)))
+(define (complex-io-source-unread src) ((vector-ref src 1)))
+(define (complex-io-source-position src) ((vector-ref src 2)))
+
+(define (make-complex-io-file-source file)
+  (make-complex-io-source-vector
+   (lambda () (text-file-input-char file))
+   (lambda () (text-file-unread-char file))
+   (lambda () #f)))
+
+(define (make-complex-io-string-source string)
+  (let ((index 0)
+        (length (string-length string)))
+    (make-complex-io-source-vector
+     (lambda ()
+       (if (< index length)
+           (let ((ch (string-ref string index)))
+             (set! index (+ index 1))
+             ch)
+           #f))
+     (lambda ()
+       (when (> index 0)
+         (set! index (- index 1))))
+     (lambda () index))))
+
+(define (complex-io-skip-whitespace src)
+  (let loop ()
+    (let ((ch (complex-io-source-read src)))
+      (cond ((not ch) #f)
+            ((char-whitespace? ch) (loop))
+            (else (complex-io-source-unread src) #t)))))
+
+(define (complex-io-delimiter? ch)
+  (or (char-whitespace? ch)
+      (char=? ch #\,)
+      (char=? ch #\()
+      (char=? ch #\))))
+
+(define (complex-io-read-token src)
+  (let loop ((chars '()))
+    (let ((ch (complex-io-source-read src)))
+      (cond
+        ((not ch)
+         (if (null? chars) #f (list->string (reverse chars))))
+        ((complex-io-delimiter? ch)
+         (complex-io-source-unread src)
+         (if (null? chars) "" (list->string (reverse chars))))
+        (else (loop (cons ch chars)))))))
+
+(define (complex-io-parse-real token)
+  (and (string? token)
+       (> (string-length token) 0)
+       (let* ((len (string-length token))
+              (normalized
+               (if (char=? (string-ref token (- len 1)) #\.)
+                   (string-append token "0")
+                   token))
+              (value (string->number normalized)))
+         (and (real? value) value))))
+
+(define (complex-io-parse-complex src)
+  (complex-io-skip-whitespace src)
+  (let* ((first-char (complex-io-source-read src))
+         (parenthesized? (and first-char (char=? first-char #\()))
+         (_ (cond ((not first-char) (complex-io-data-error!))
+                  (parenthesized? #f)
+                  (else (complex-io-source-unread src)))))
+    (when parenthesized?
+      (complex-io-skip-whitespace src))
+    (let* ((tok1 (complex-io-read-token src))
+           (re (complex-io-parse-real tok1)))
+      (when (not re) (complex-io-data-error!))
+      (complex-io-skip-whitespace src)
+      (let ((separator (complex-io-source-read src)))
+        (cond ((not separator) (complex-io-data-error!))
+              ((char=? separator #\,) #f)
+              (else (complex-io-source-unread src))))
+      (complex-io-skip-whitespace src)
+      (let* ((tok2 (complex-io-read-token src))
+             (im (complex-io-parse-real tok2)))
+        (when (not im) (complex-io-data-error!))
+        (let ((token-end (complex-io-source-position src)))
+          (if parenthesized?
+              (begin
+                (complex-io-skip-whitespace src)
+                (let ((close (complex-io-source-read src)))
+                  (if (and close (char=? close #\)))
+                      (list re im (complex-io-source-position src))
+                      (begin
+                        (when close (complex-io-source-unread src))
+                        (complex-io-data-error!)))))
+              (list re im token-end)))))))
+
+(define (complex-io-put-image re im fore aft exp)
+  (string-append "("
+                 (render-floating-image re fore aft exp)
+                 ","
+                 (render-floating-image im fore aft exp)
+                 ")"))
+
+(define (execute-complex-io-put proc args env)
+  (let* ((data (builtin-data proc))
+         (frame (list-ref data 2))
+         (entries (evaluate-raw-args args env))
+         (named-file (find-raw-entry entries 'file))
+         (named-to (find-raw-entry entries 'to))
+         (named-item (find-raw-entry entries 'item))
+         (pos0 (find-raw-entry entries 0))
+         (pos1 (find-raw-entry entries 1))
+         (mode (cond (named-file 'file)
+                     (named-to 'to)
+                     ((and pos0 (text-file? (cdr pos0))) 'file)
+                     ((and pos0 (string? (cdr pos0))) 'to)
+                     (else 'default-file)))
+         (item-entry (or named-item
+                         (if (eq? mode 'default-file) pos0 pos1)))
+         (target (cond ((eq? mode 'to) (cdr (or named-to pos0)))
+                       ((eq? mode 'file)
+                        (and (or named-file
+                                 (and pos0 (text-file? (cdr pos0)) pos0))
+                             (cdr (or named-file
+                                      (and pos0 (text-file? (cdr pos0)) pos0)))))
+                       (else #f))))
+    (when (not item-entry)
+      (ada-internal-error "Complex_IO.Put needs an Item"))
+    (let* ((item (cdr item-entry))
+           (_ (when (not (complex-value? item))
+                (ada-internal-error "Complex_IO.Put needs a Complex item")))
+           (re (complex-re item))
+           (im (complex-im item))
+           (param-base (cond ((eq? mode 'to) 2)
+                             ((eq? mode 'file) 2)
+                             (else 1)))
+           (aft (numeric-param entries 'aft param-base
+                               (io-frame-default frame 'default_aft 5)))
+           (exp (numeric-param entries 'exp (+ param-base 1)
+                               (io-frame-default frame 'default_exp 3))))
+      (if (eq? mode 'to)
+          (let* ((base (complex-io-put-image re im 1 aft exp))
+                 (target-length (string-length target))
+                 (padding (max 0 (- target-length (string-length base)))))
+            (if (> (string-length base) target-length)
+                (raise (list 'ada-exception *layout-error*
+                             "Complex_IO.Put target string is too short")))
+            (let ((image
+                   (string-append
+                    "("
+                    (render-floating-image re 1 aft exp)
+                    ","
+                    (make-string padding #\space)
+                    (render-floating-image im 1 aft exp)
+                    ")")))
+              (write-put-target! target image)))
+          (let* ((fore (numeric-param entries 'fore param-base
+                                      (io-frame-default frame 'default_fore 2)))
+                 (image (complex-io-put-image re im fore aft exp)))
+            (write-put-target! target image))))))
+
+(define (execute-complex-io-get proc args env)
+  (let* ((data (builtin-data proc))
+         (complex-type (cadr data))
+         (raw-first (and (pair? args)
+                         (assoc-value-expr (car args))))
+         (first-value (and raw-first (eval-expr raw-first env)))
+         (explicit-file? (and first-value (text-file? first-value)))
+         (explicit-source? (and first-value (string? first-value)))
+         (item-expr (assoc-arg-expr
+                     args 'item
+                     (cond ((or explicit-file? explicit-source?) 1)
+                           (else 0))))
+         (item-location (eval-lvalue item-expr env))
+         (last-expr (if explicit-source?
+                        (assoc-arg-expr args 'last 2)
+                        #f))
+         (source
+          (cond
+            (explicit-source?
+             (make-complex-io-string-source first-value))
+            (explicit-file?
+             (make-complex-io-file-source first-value))
+            (else
+             (make-complex-io-file-source *current-input-file*))))
+         (parsed (complex-io-parse-complex source))
+         (re (car parsed))
+         (im (cadr parsed))
+         (end-position (caddr parsed)))
+    (location-set! item-location
+                   (make-complex-value complex-type re im))
+    (when last-expr
+      (let ((lower (string-lower-bound first-value))
+            (last-location (eval-lvalue last-expr env)))
+        (location-set!
+         last-location
+         (+ lower (- end-position 1)))))
+    #f))
+
+(define (install-generic-complex-io-package! name frame env package-name)
+  (let* ((resolved (or (expand-package-alias package-name) package-name))
+         (source-frame (find-package-frame resolved))
+         (complex-type (and source-frame
+                            (frame-lookup-type source-frame 'complex)))
+         (integer-type (lookup-type 'integer env)))
+    (when (not complex-type)
+      (ada-internal-error "Complex_IO needs a Complex_Types instance"))
+    (let* ((real-type (complex-type-real-type complex-type))
+           (digits (or (scalar-digits real-type) 6)))
+      (define-object! 'default_fore
+                      (make-cell integer-type #t 2) (list frame))
+      (define-object! 'default_aft
+                      (make-cell integer-type #t (max 0 (- digits 1)))
+                      (list frame))
+      (define-object! 'default_exp
+                      (make-cell integer-type #t 3) (list frame)))
+    (define-proc!
+     'put
+     (builtin "complex_io.put"
+              (lambda (args) #f)
+              (list 'complex-io complex-type frame))
+     (list frame))
+    (define-proc!
+     'get
+     (builtin "complex_io.get"
+              (lambda (args) #f)
+              (list 'complex-io complex-type frame))
+     (list frame))
+    (register-package-frame! name frame)
+    (mirror-package! name frame env)))
+
 (define (install-extra-modular-packages! env)
   (let ((se-frame (make-frame))
         (stream-frame (make-frame))
@@ -6711,6 +6946,16 @@
           (let ((result (execute-get-line args env)))
             (set! *statement-call* saved-statement-call)
             result))
+         ((eq? kind 'complex-io-put)
+          (set! *statement-call* #f)
+          (let ((result (execute-complex-io-put proc args env)))
+            (set! *statement-call* saved-statement-call)
+            result))
+         ((eq? kind 'complex-io-get)
+          (set! *statement-call* #f)
+          (let ((result (execute-complex-io-get proc args env)))
+            (set! *statement-call* saved-statement-call)
+            result))
          (else
           (set! *statement-call* #f)
           (let ((values (eval-args-values args env)))
@@ -11409,6 +11654,13 @@
          (let* ((frame (make-frame))
                 (package-name (actual-package-name actual-specs env)))
            (install-generic-complex-elementary-package!
+            name frame env package-name)))
+        ((or (eq? resolved 'ada.text_io.complex_io)
+             (eq? resolved 'complex_io)
+             (eq? (symbol-last-suffix resolved) 'complex_io))
+         (let* ((frame (make-frame))
+                (package-name (actual-package-name actual-specs env)))
+           (install-generic-complex-io-package!
             name frame env package-name)))
         ((or (eq? resolved 'generic_elementary_functions)
              (eq? (symbol-last-suffix resolved)

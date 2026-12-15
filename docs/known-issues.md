@@ -127,10 +127,10 @@ authoritative feature matrix is `docs/compiler.md`.
   Character/Wide_Character handling. Basic standard input/output/error
   streams, numeric Get, Integer_IO/Float_IO/Fixed_IO/Decimal_IO/
   Enumeration_IO formatting and input, Float_Random/Discrete_Random,
-  scalar elementary functions, and Complex_Types/Complex_Elementary_Functions
-  are implemented; broader Text_IO child packages (including Complex_IO),
-  complex arrays, matrices/vectors, containers and other library packages
-  are absent. The random generator sequence and state encoding are
+  scalar elementary functions, Complex_Types/Complex_Elementary_Functions,
+  and `Ada.Text_IO.Complex_IO` complex file/string I/O are implemented;
+  other Text_IO child packages, complex arrays, matrices/vectors, containers
+  and other library packages are absent. The random generator sequence and state encoding are
   implementation defined and do not match GNAT's Mersenne Twister
   byte-for-byte. Scalar and complex elementary functions delegate to host
   floating-point math operations, with Ada-compatible argument checks and
@@ -142,7 +142,7 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## ACATS
 
-One thousand twenty-five tests pass today (see `tests/acats/passing.txt`). Many tests still
+One thousand twenty-six tests pass today (see `tests/acats/passing.txt`). Many tests still
 fail at unsupported declarations such as advanced generic contracts,
 asynchronous tasking and remaining library packages. The harness is
 honest about this: `make acats` runs only the currently passing list.

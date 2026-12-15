@@ -596,6 +596,10 @@ documented below and in `docs/known-issues.md`.
   `Log`, `Exp`, `"**"`, `Sin`, `Cos`, `Tan`, `Cot`, `Arcsin`, `Arccos`,
   `Arctan`, `Arccot`, `Sinh`, `Cosh`, `Tanh`, `Coth`, `Arcsinh`,
   `Arccosh`, `Arctanh`, and `Arccoth`.
+- Generic `Ada.Text_IO.Complex_IO`: complex `Put` to files/strings and
+  `Get` from files/strings, including relaxed numeric forms, line-spanning
+  parenthesized input, width/last-position outputs, `Data_Error` and
+  `Layout_Error`.
 - `Ada.Numerics.Float_Random`: `Generator`, `State`,
   `Uniformly_Distributed`, `Max_Image_Width`, `Random`, `Uniform`, `Reset`,
   `Save`, `Restore`, `Image`, and `Value`.
@@ -688,9 +692,9 @@ documented below and in `docs/known-issues.md`.
 - Other newer Ada 2022 expression forms beyond conditional/case expressions,
   quantified expressions, target names and delta aggregates. Array delta
   aggregates follow RM 4.3.4 and are restricted to one-dimensional arrays.
-- Broader Text_IO child packages (including `Complex_IO`), complex arrays,
-  matrices/vectors, and other numerics beyond scalar/complex elementary
-  functions and random generators, containers and other remaining
+- Other Text_IO child packages beyond the numeric and complex instances,
+  complex arrays, matrices/vectors, and other numerics beyond scalar/complex
+  elementary functions and random generators, containers and other remaining
   predefined library packages.
 - Full Unicode tables for wide/wide-wide case conversion; classification and
   conversion cover ASCII, Latin-1, Greek, Cyrillic and common punctuation.
