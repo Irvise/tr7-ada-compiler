@@ -340,13 +340,14 @@
             (else (loop (- i 1)))))))
 
 (define (package-scope-env frame name env)
-  (let ((parent (package-parent-name name)))
+  (let loop ((parent (package-parent-name name)) (acc '()))
     (if parent
         (let ((parent-frame (find-package-frame parent)))
-          (if parent-frame
-              (cons frame (cons parent-frame env))
-              (cons frame env)))
-        (cons frame env))))
+          (loop (package-parent-name parent)
+                (if parent-frame
+                    (append acc (list parent-frame))
+                    acc)))
+        (append (cons frame acc) env))))
 
 (define (visible-procedure-binding value)
   (if (overload-set? value)

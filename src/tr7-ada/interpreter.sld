@@ -5945,11 +5945,18 @@
          (let ((base (class-wide-base type)))
            (cond
              ((record-value? value)
-              (if (record-is-covered? (record-value-tag value)
-                                      (type-name base))
-                  value
-                  (raise-constraint!
-                   "class-wide conversion tag not covered by target type")))
+              (let ((tag (record-value-tag value)))
+                (if (record-is-covered? tag (type-name base))
+                    (if (and (pair? tag) (record-type? tag))
+                        (let ((result
+                               (make-record-value-with-constrained
+                                tag (record-value-fields value)
+                                (record-value-constrained? value))))
+                          (record-value-set-tag! result tag)
+                          result)
+                        value)
+                    (raise-constraint!
+                     "class-wide conversion tag not covered by target type"))))
              ((task-value? value)
               (if (record-is-covered? (task-value-type value)
                                       (type-name base))
@@ -7417,6 +7424,17 @@
     ((and (pair? expr) (eq? (car expr) 'attr))
      (let ((attr (caddr expr)))
        (case attr
+         ((class)
+          (guard (e (#t #f))
+            (let ((base0 (eval-attribute-base (cadr expr) env)))
+              (cond
+                ((class-wide-type? base0) base0)
+                ((and (pair? base0)
+                      (or (record-type? base0) (task-type? base0)
+                          (private-type? base0)))
+                 (make-class-wide-type
+                  (symbol-append (type-name base0) "-class") base0))
+                (else #f)))))
          ((pos) (lookup-type 'integer env))
          ((length size) (lookup-type 'integer env))
          ((image) (lookup-type 'string env))
@@ -8557,6 +8575,46 @@
                             (lambda () value)
                             (lambda (new-value)
                               (set! value new-value)))))))
+    ((and (pair? expr) (eq? (car expr) 'attr)
+          (eq? (caddr expr) 'class)
+          (pair? (cadddr expr)))
+     (let* ((mark (cadr expr))
+            (base0 (eval-attribute-base mark env))
+            (cw (cond
+                  ((class-wide-type? base0) base0)
+                  ((and (pair? base0)
+                        (or (record-type? base0) (task-type? base0)
+                            (private-type? base0)))
+                   (make-class-wide-type
+                    (symbol-append (type-name base0) "-class") base0))
+                  (else #f)))
+            (args (cadddr expr))
+            (arg-expr (and (= (length args) 1)
+                           (eq? (caar args) 'pos)
+                           (car (cdar args))))
+            (source (and arg-expr
+                         (guard (e (#t #f)) (eval-lvalue arg-expr env)))))
+       (if (and cw source)
+           (let ((base (class-wide-base cw)))
+             (define (check-classwide-value! v)
+               (when (and (record-value? v)
+                          (not (record-is-covered?
+                                (record-value-tag v)
+                                (type-name base))))
+                 (raise-constraint!
+                  "class-wide view conversion tag not covered")))
+             (make-location
+              cw (location-mutable? source)
+              (lambda ()
+                (let ((value (location-get source)))
+                  (check-classwide-value! value)
+                  (convert-value cw value env #f)))
+              (lambda (value)
+                (let ((source-value (location-get source)))
+                  (check-classwide-value! source-value)
+                  (check-classwide-value! value)
+                  (location-set! source value)))))
+           (ada-internal-error "class-wide conversion is not assignable"))))
     ((and (pair? expr) (eq? (car expr) 'select))
      (or (location-of-object expr env)
          (let* ((base-expr (cadr expr))
@@ -8631,28 +8689,46 @@
                              (display-to-string value)))))
          (else
            (let ((source (eval-lvalue (car arg-exprs) env)))
+             (define (check-tag! value)
+               (when (and (assq (type-name type) *tagged-type-parents*)
+                          (not (record-descendant-of?
+                                (record-value-tag value)
+                                (type-name type))))
+                 (raise-constraint!
+                  "tagged conversion view tag not covered by target type")))
              (make-location
               type (location-mutable? source)
               (lambda ()
                 (let ((value (location-get source)))
                   (if (record-value? value)
-                      (make-record-value-with-constrained
-                       type (record-value-fields value)
-                       (record-type-constrained? type))
+                      (begin
+                        (check-tag! value)
+                        (let ((result
+                               (make-record-value-with-constrained
+                                type (record-value-fields value)
+                                (record-type-constrained? type))))
+                          (record-value-set-tag! result (record-value-tag value))
+                          result))
                       value)))
               (lambda (value)
                 (let ((source-value (location-get source)))
                   (if (and (record-value? source-value) (record-value? value))
-                      (for-each
-                       (lambda (entry)
-                         (let ((target (assq (car entry)
-                                             (record-value-fields source-value))))
-                           (when target
-                             (location-set! (cdr target)
-                                            (copy-value
-                                             (location-get (cdr entry)))))))
-                       (record-value-fields value))
-                      (location-set! source value))))))))))
+                      (begin
+                        (check-tag! source-value)
+                        (for-each
+                         (lambda (entry)
+                           (let ((target (assq (car entry)
+                                               (record-value-fields source-value))))
+                             (when target
+                               (location-set! (cdr target)
+                                              (copy-value
+                                               (location-get (cdr entry)))))))
+                         (record-value-fields value)))
+                      (begin
+                        (if (and (pair? source-value) (record-value? source-value))
+                            (check-tag! source-value)
+                            #f)
+                        (location-set! source value)))))))))))
     ((and (pair? expr) (eq? (car expr) 'apply))
      (or (location-of-object expr env)
          (let* ((base-expr (cadr expr))
