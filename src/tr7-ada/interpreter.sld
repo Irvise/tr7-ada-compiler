@@ -2198,7 +2198,8 @@
                 (default-value (lookup-type (cadr ancestor) env))
                 (eval-expr ancestor env)))
            (base-fields (and (record-value? ancestor-value)
-                             (record-value-fields ancestor-value))))
+                             (record-value-fields ancestor-value)))
+           (base-count (if base-fields (length base-fields) 0)))
       (when base-fields
         (for-each
          (lambda (entry)
@@ -2211,11 +2212,21 @@
                      (vector-set! used i #t))
                    (loop (cdr fs) (+ i 1))))))
          base-fields))
+      (let ((positional-extension 0))
       (for-each
        (lambda (assoc)
          (case (car assoc)
            ((pos)
-            (ada-internal-error "positional extension aggregate unsupported"))
+            (let ((i (+ base-count positional-extension)))
+              (when (>= i (length fields))
+                (ada-internal-error "unknown extension component"))
+              (set! positional-extension (+ positional-extension 1))
+              (let* ((field (list-ref fields i))
+                     (value (eval-expr-typed (cadr assoc) env
+                                             (cadr field))))
+                (unless (box-expression? value)
+                  (location-set! (cdr (list-ref cells i)) value))
+                (vector-set! used i #t))))
            ((named)
             (let ((name (cadr assoc)))
               (let loop ((fs fields) (i 0))
@@ -2240,7 +2251,7 @@
                 (loop (+ i 1)))))
            (else (ada-internal-error "invalid extension aggregate"))))
        assocs)
-      (make-record-value type cells))))
+      (make-record-value type cells)))))
 
 (define (fixed-scalar-type? type)
   (and (scalar-type? type)
