@@ -149,12 +149,15 @@
                          (read-digits)
                          (when (= es pos)
                            (ada-error "invalid exponent" line column))))
+                     (when (and negative-exp? (not has-fraction))
+                       (ada-error "negative exponent not allowed for integer literal"
+                                  line column))
                      (let* ((raw (slice start pos))
                             (value
                              (guard (e (#t (ada-error "invalid based literal"
                                                       line column)))
                                (parse-exact-real raw))))
-                       (if (or has-fraction negative-exp?)
+                       (if has-fraction
                            (make-token 'real value line column)
                            (let ((n (exact-rational->fixnum value)))
                              (if n
@@ -177,7 +180,9 @@
                    (when (char=? (current) #\-)
                      (set! negative-exponent #t))
                    (bump!))
-                 (when negative-exponent (set! is-real #t))
+                 (when (and negative-exponent (not is-real))
+                   (ada-error "negative exponent not allowed for integer literal"
+                              line column))
                  (let ((es pos))
                    (read-digits)
                    (when (= es pos)
