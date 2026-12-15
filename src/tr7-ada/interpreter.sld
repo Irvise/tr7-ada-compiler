@@ -10098,11 +10098,15 @@
                (eval-procedure-call target arg-asts caller-env)))))
   (let ((frame (make-frame))
         (saved-return-type *return-type*)
-        (saved-stack *call-stack*))
+        (saved-stack *call-stack*)
+        (saved-target *assignment-target-location*))
     (when *trace?*
       (trace-line "CALL" (procedure-name proc) (length saved-stack)))
     (set! *call-stack* (cons (procedure-name proc) saved-stack))
     (let ((copy-outs (bind-arguments! proc arg-asts caller-env frame)))
+    ;; A target name in the caller's assignment RHS is not visible in the
+    ;; callee's body.
+    (set! *assignment-target-location* #f)
     (let ((call-env (cons frame (procedure-env proc)))
           (saved-accessibility (current-accessibility-level)))
       (set-accessibility-level! (+ saved-accessibility 1))
@@ -10111,6 +10115,7 @@
                         (set-accessibility-level! saved-accessibility)
                         (set! *return-type* saved-return-type)
                         (set! *call-stack* saved-stack)
+                        (set! *assignment-target-location* saved-target)
                         (raise e)))
                (exec-declarations (procedure-decls proc) call-env)
                (set! *return-type* (procedure-return proc))
@@ -10118,6 +10123,7 @@
         (set-accessibility-level! saved-accessibility)
         (set! *return-type* saved-return-type)
         (set! *call-stack* saved-stack)
+        (set! *assignment-target-location* saved-target)
         (when *trace?*
           (trace-line "RET " (procedure-name proc) (length saved-stack)))
         (let ((result

@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-257 passed, 0 failed, 0 skipped
+259 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -133,6 +133,7 @@ Covered by the differential suite:
 | `multiple_object_elaboration` | per-object subtype indication and initializer elaboration, discriminant aggregate evaluation once, `'Modulus`, and dynamic predicate/`pragma Assert` checks |
 | `shadow_package_name` | a subprogram parameter hiding a package name during selected-component resolution |
 | `target_names` | Ada 2022 assignment target names `@` for scalar, record-component and array-element targets |
+| `target_name_scopes` | target name `@` stays scoped to the caller's assignment RHS and is rejected inside called subprograms |
 | `delta_aggregates` | Ada 2022 record, array and string delta aggregates |
 | `base_conversion` | `T'Base(X)` view conversions and predicate-aware membership after ignored assertion policy |
 | `controlled_return` | controlled function result adjustment before local finalization and returned access-valued components surviving finalization |
