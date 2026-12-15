@@ -359,7 +359,8 @@ documented below and in `docs/known-issues.md`.
   declarations with empty formal parts; renamed subprogram calls and generic
   formal subprogram calls bind through their declaration's own parameter
   defaults. OUT and IN OUT composite parameters check constrained array bounds
-  and record discriminant/component constraints before the call. Positional extension aggregate associations fill extension components
+  and record discriminant/component constraints before the call; array type
+  conversion views are assignable lvalues with index-subtype bounds checks. Positional extension aggregate associations fill extension components
   after inherited ancestor components. Selected allocator, access-type and
   numeric package conformance tests are verified against GNAT.
 - Derived primitive subprograms are inherited for scalar, enumeration,

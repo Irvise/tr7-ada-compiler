@@ -8013,6 +8013,18 @@
                                 (require-type (location-type source)
                                               checked
                                               "view conversion")))))))
+         ((and (= (length arg-exprs) 1)
+               (or (array-type? type) (string-type? type)))
+          (let ((source (eval-lvalue (car arg-exprs) env)))
+            (make-location
+             type (location-mutable? source)
+             (lambda ()
+               (convert-value type (location-get source) env #f))
+             (lambda (value)
+               (let ((converted (convert-value type value env #f)))
+                 (location-set! source
+                                (convert-value (location-type source)
+                                               converted env #f)))))))
          ((or (not (record-type? type)) (not (= (length arg-exprs) 1)))
            (let ((value (eval-conversion type (caddr expr) env)))
              (ada-internal-error
