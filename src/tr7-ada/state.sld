@@ -31,6 +31,7 @@
     *constrained-record-types*
     *type-default-values*
     *modular-types*
+    *limited-types*
     *type-qualified-names*
     *record-type-envs*
     *record-specialized-from*
@@ -103,6 +104,7 @@
     (define *constrained-record-types* '())
     (define *type-default-values* '())
     (define *modular-types* '())
+    (define *limited-types* '())
     (define *type-qualified-names* '())
     (define *record-type-envs* '())
     (define *record-specialized-from* '())

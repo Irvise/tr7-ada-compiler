@@ -296,6 +296,17 @@ documented below and in `docs/known-issues.md`.
   individually (including controlled initialization) rather than sharing one
   default value; overloaded calls may omit trailing or named-defaulted
   parameters, and defaulted formal parameters are bound per call.
+  User-defined equality primitives are registered per type and used for direct
+  equality and for record components in predefined composite equality;
+  array components use predefined equality (except when the element is a
+  record with primitive equality), private full record/array views dispatch
+  accordingly, and derived tagged types inherit completed equality primitives.
+  Membership tests evaluate the simple expression before choices and
+  short-circuit choice evaluation in order; choice-expression equality uses
+  primitive equality for record and limited tested types and predefined
+  equality otherwise. `use all type` imports enumeration literals and matching
+  primitive operators, `System.Fine_Delta`/`System.Tick` are provided, and
+  expanded `Standard."op"` calls bypass user-defined operator overloads.
   Positional extension aggregate associations fill extension components
   after inherited ancestor components. Selected allocator, access-type and
   numeric package conformance tests are verified against GNAT.

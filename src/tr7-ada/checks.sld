@@ -158,7 +158,7 @@
    (lambda (clause)
      (case (car clause)
        ((use-clause) (static-check-use (cadr clause)))
-       ((use-type-clause)
+       ((use-type-clause use-all-type-clause)
         (static-check-use-type (cadr clause)))
        (else #t)))
    contexts))
@@ -635,7 +635,13 @@
              (caddr entry)
              (loop (cdr frames))))))))
 
+(define (unwrap-limited-def def)
+  (if (and (pair? def) (eq? (car def) 'limited-def))
+      (cadr def)
+      def))
+
 (define (type-def-enum-literals def)
+  (set! def (unwrap-limited-def def))
   (if (not (and (pair? def) (pair? (cdr def))))
       '()
       (cond
@@ -946,6 +952,12 @@
                                        (list name first))))
                scope)))
         ((use-clause) (scope-import-package scope (cadr clause)))
+        ((use-all-type-clause)
+         (let* ((name (cadr clause))
+                (parent (and (symbol? name) (package-parent-name name))))
+           (if parent
+               (scope-import-package scope parent)
+               scope)))
         ((use-type-clause) scope)
         (else scope))))
 
@@ -963,7 +975,7 @@
       ((eq? (caar ds) 'private-part)
        (let ((sub (decl-use-clauses (cadr (car ds)))))
          (loop (cdr ds) (append (reverse sub) acc))))
-      ((memq (caar ds) '(use-clause use-type-clause))
+      ((memq (caar ds) '(use-clause use-type-clause use-all-type-clause))
        (loop (cdr ds) (cons (car ds) acc)))
       (else (loop (cdr ds) acc)))))
 
@@ -1318,7 +1330,7 @@
            (walk-scope (cddr decl) scope)))
         ((generic-object-decl exception-decl)
          (walk-scope (cddr decl) scope))
-        ((use-clause use-type-clause) #t)
+        ((use-clause use-type-clause use-all-type-clause) #t)
         ((package-spec)
          (let* ((decls (if (>= (length decl) 3) (list-ref decl 2) '()))
                 (contexts (if (>= (length decl) 4) (list-ref decl 3) '()))
@@ -1920,6 +1932,7 @@
            (loop (cdr hs))))))))
 
 (define (static-check-type-def def)
+  (set! def (unwrap-limited-def def))
   (case (car def)
     ((enum-def)
      (let ((literals (cadr def)))
@@ -1975,7 +1988,7 @@
        (check-parameters (list-ref decl 3))))
     ((use-clause)
      (static-check-use (cadr decl)))
-    ((use-type-clause)
+    ((use-type-clause use-all-type-clause)
      (static-check-use-type (cadr decl)))
     ((package-spec)
      (if (>= (length decl) 3)

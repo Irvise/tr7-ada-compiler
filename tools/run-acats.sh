@@ -132,7 +132,7 @@ run_acats_test() {
     c360b*) cp "$ACATS_DIR"/support/f360b00.a "$out/" 2>/dev/null || true ;;
   esac
   case "$test" in
-    c760*|c431a*|c433a*|c393*|c410*|c450*)
+    c760*|c431a*|c433a*|c393*|c410*|c450*|c452004*)
       cp "$ROOT"/tests/acats/support/tctouch.ada "$out/" 2>/dev/null || true
       ;;
   esac

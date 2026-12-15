@@ -23,6 +23,8 @@
     procedure-forward?
     mark-primitive!
     procedure-primitive?
+    procedure-primitive-type
+    primitive-procedures-of-type
     register-derived-procedure!
     propagate-completion!
     procedure-complete!
@@ -169,6 +171,19 @@
 
 (define (procedure-primitive? proc)
   (and (assq proc *primitive-procedures*) #t))
+
+(define (procedure-primitive-type proc)
+  (let ((entry (assq proc *primitive-procedures*)))
+    (and entry (cdr entry))))
+
+(define (primitive-procedures-of-type type-name op-name)
+  (let loop ((entries *primitive-procedures*) (acc '()))
+    (cond ((null? entries) (reverse acc))
+          ((and (eq? (cdr (car entries)) type-name)
+                (procedure-value? (car (car entries)))
+                (eq? (procedure-name (car (car entries))) op-name))
+           (loop (cdr entries) (cons (car (car entries)) acc)))
+          (else (loop (cdr entries) acc)))))
 
 (define (register-derived-procedure! original derived)
   (let ((entry (assq original *derived-procedures*)))
