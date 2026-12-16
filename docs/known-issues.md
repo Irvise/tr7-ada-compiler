@@ -159,7 +159,10 @@ authoritative feature matrix is `docs/compiler.md`.
   callbacks, references, and `Capacity_Error` when growth exceeds capacity;
   `Ada.Containers.Hashed_Sets` provides the corresponding unbounded hashed set
   operations and `Generic_Keys` child.
-  Other container packages (such as remaining tree/queue/multiway containers), full
+  `Ada.Containers.Synchronized_Queue_Interfaces` and the unbounded/bounded
+  synchronized and priority queue packages provide cooperative blocking
+  enqueue/dequeue, priority ordering, and `Dequeue_Only_High_Priority`.
+  Other container packages (such as remaining tree/multiway containers), full
   tampering finalization semantics, other Text_IO child packages, complex arrays, matrices/vectors
   and other library packages remain absent. The random generator sequence and state encoding are
   implementation defined and do not match GNAT's Mersenne Twister

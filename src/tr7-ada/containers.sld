@@ -30,7 +30,11 @@
           install-bounded-hashed-sets-package!
           install-generic-keys-package!
           container-set-binary-op
-          container-eval-expr-typed)
+          container-eval-expr-typed
+          install-queue-interface-package!
+          install-queue-package!
+          queue-interface-element-type
+          container-take-pending-wakes!)
   (import (scheme base)
           (scheme char)
           (tr7-ada util)
@@ -55,7 +59,17 @@
   (when (and (pair? call) (pair? (cdr call)))
     (set! *container-call-map-process* (cadr call)))
   (when (and (pair? call) (pair? (cdr call)) (pair? (cddr call)))
-    (set! *container-eval-expr-typed* (caddr call))))
+    (set! *container-eval-expr-typed* (caddr call)))
+  (when (and (pair? call) (pair? (cdr call)) (pair? (cddr call))
+             (pair? (cdddr call)))
+    (set! *container-current-task* (cadddr call)))
+  (when (and (pair? call) (pair? (cdr call)) (pair? (cddr call))
+             (pair? (cdddr call)) (pair? (cdr (cddddr call))))
+    (set! *container-queue-yield* (car (cddddr call))))
+  (when (and (pair? call) (pair? (cdr call)) (pair? (cddr call))
+             (pair? (cdddr call)) (pair? (cdr (cddddr call)))
+             (pair? (cddr (cddddr call))))
+    (set! *container-queue-wake* (cadr (cddddr call)))))
 (define (container-eval-expr expr env)
   (*container-eval-expr* expr env))
 (define (container-eval-expr-typed expr env type)
@@ -3610,6 +3624,255 @@
       (list 'update_element_preserving_key #f 'gk_update_preserving_key)))
     (mirror-package! name frame env)))
 
+
+;;; Synchronized queue packages
+
+(define *queue-interface-registry* '())
+(define *container-current-task* #f)
+(define *container-queue-yield* #f)
+(define *container-queue-wake* #f)
+(define *container-pending-wakes* '())
+
+(define (install-queue-interface-package! name frame env element-type)
+  (let ((entry (assq name *queue-interface-registry*)))
+    (if entry
+        (set-cdr! entry element-type)
+        (set! *queue-interface-registry*
+              (cons (cons name element-type) *queue-interface-registry*))))
+  (register-package-frame! name frame)
+  (mirror-package! name frame env))
+
+(define (queue-interface-element-type name)
+  (let* ((expanded (or (expand-package-alias name) name))
+         (entry (or (assq name *queue-interface-registry*)
+                    (assq expanded *queue-interface-registry*))))
+    (and entry (cdr entry))))
+
+(define (queue-info-type info) (vector-ref info 1))
+(define (queue-info-element-type info) (vector-ref info 2))
+(define (queue-info-bounded? info) (vector-ref info 3))
+(define (queue-info-capacity info) (vector-ref info 4))
+(define (queue-info-priority? info) (vector-ref info 5))
+(define (queue-info-priority-fn info) (vector-ref info 6))
+(define (queue-info-before info) (vector-ref info 7))
+
+(define (queue-container-value args info env)
+  (let* ((expr (or (container-named-expr args 'container)
+                   (let ((ps (container-positional-exprs args)))
+                     (and (pair? ps) (car ps)))))
+         (value (and expr (container-eval-expr expr env))))
+    (if (and (record-value? value)
+             (eq? (type-name (record-value-type value))
+                  (type-name (queue-info-type info))))
+        value
+        (ada-internal-error "expected a Queue argument"))))
+
+(define (queue-entries queue)
+  (let ((value (location-get (record-field-location queue 'entries))))
+    (if (list? value) value '())))
+
+(define (queue-set-entries! queue entries)
+  (location-set! (record-field-location queue 'entries) entries))
+
+(define (queue-current queue)
+  (location-get (record-field-location queue 'current)))
+
+(define (queue-peak queue)
+  (location-get (record-field-location queue 'peak)))
+
+(define (queue-set-current! queue n)
+  (location-set! (record-field-location queue 'current) n))
+
+(define (queue-set-peak! queue n)
+  (location-set! (record-field-location queue 'peak) n))
+
+(define (queue-waiters queue kind)
+  (let ((value (location-get
+                (record-field-location
+                 queue (if (eq? kind 'read) 'read_waiters 'write_waiters)))))
+    (if (list? value) value '())))
+
+(define (queue-set-waiters! queue kind tasks)
+  (location-set! (record-field-location
+                  queue (if (eq? kind 'read) 'read_waiters 'write_waiters))
+                 tasks))
+
+(define (queue-block! info queue kind)
+  (let ((task (and *container-current-task* (*container-current-task*))))
+    (if (not task)
+        (raise-program-error! "queue operation would block environment task")
+        (begin
+          (queue-set-waiters! queue kind
+                              (cons task (queue-waiters queue kind)))
+          (raise (list 'container-queue-block kind))))))
+
+(define (queue-wake! info queue kind)
+  (let ((tasks (queue-waiters queue kind)))
+    (when (pair? tasks)
+      (queue-set-waiters! queue kind '())
+      (set! *container-pending-wakes*
+            (append *container-pending-wakes* (reverse tasks))))))
+
+(define (container-take-pending-wakes!)
+  (let ((tasks *container-pending-wakes*))
+    (set! *container-pending-wakes* '())
+    (reverse tasks)))
+
+(define (queue-before? info a b)
+  (container-sort-less? (queue-info-before info) a b))
+
+(define (queue-best-index info entries at-least)
+  (let ((priority? (queue-info-priority? info)))
+    (let loop ((es entries) (i 0) (best #f) (best-prio #f))
+      (if (null? es)
+          best
+          (let* ((entry (car es))
+                 (prio (cdr entry))
+                 (high? (or (not at-least)
+                            (not priority?)
+                            (queue-before? info prio at-least))))
+            (if (and high?
+                     (or (not best)
+                         (and priority?
+                              (queue-before? info prio best-prio))))
+                (loop (cdr es) (+ i 1) i prio)
+                (loop (cdr es) (+ i 1) best best-prio)))))))
+
+(define (queue-remove-index entries index)
+  (let loop ((es entries) (i 0) (acc '()))
+    (if (null? es)
+        (reverse acc)
+        (if (= i index)
+            (append (reverse acc) (cdr es))
+            (loop (cdr es) (+ i 1) (cons (car es) acc))))))
+
+(define (queue-set-out! args env name position value)
+  (let ((expr (or (container-named-expr args name)
+                  (let ((ps (container-positional-exprs args)))
+                    (and (< position (length ps)) (list-ref ps position))))))
+    (when expr
+      (let ((loc (container-eval-lvalue expr env)))
+        (when (and loc (location-mutable? loc))
+          (location-set! loc value))))))
+
+(define (queue-op-enqueue args info env)
+  (let* ((queue (queue-container-value args info env))
+         (item-expr (or (container-named-expr args 'new_item)
+                        (let ((ps (container-positional-exprs args)))
+                          (and (pair? ps) (pair? (cdr ps)) (cadr ps)))))
+         (item (container-eval-expr item-expr env)))
+    (let loop ()
+      (let ((entries (queue-entries queue))
+            (capacity (queue-info-capacity info)))
+        (if (and (queue-info-bounded? info)
+                 capacity
+                 (>= (length entries) capacity))
+            (begin
+              (queue-block! info queue 'write)
+              (loop))
+            (let* ((priority (if (queue-info-priority? info)
+                                 ((queue-info-priority-fn info) item)
+                                 #f))
+                   (new-entries
+                    (append entries (list (cons (copy-value item) priority))))
+                   (current (+ (length entries) 1))
+                   (peak (max (queue-peak queue) current)))
+              (queue-set-entries! queue new-entries)
+              (queue-set-current! queue current)
+              (queue-set-peak! queue peak)
+              (queue-wake! info queue 'read))))))
+    #f)
+
+(define (queue-op-dequeue args info env only-high?)
+  (let ((queue (queue-container-value args info env)))
+    (let loop ()
+      (let ((entries (queue-entries queue)))
+        (if (null? entries)
+            (begin
+              (queue-block! info queue 'read)
+              (loop))
+            (let* ((at-least (and only-high?
+                                  (let ((expr (or (container-named-expr args 'at_least)
+                                                  (let ((ps (container-positional-exprs args)))
+                                                    (and (pair? ps) (pair? (cdr ps))
+                                                         (cadr ps))))))
+                                    (and expr (container-eval-expr expr env)))))
+                   (index (queue-best-index info entries at-least)))
+              (if (not index)
+                  (begin
+                    (when only-high?
+                      (queue-set-out! args env 'success 3 #f))
+                    #f)
+                  (let* ((entry (list-ref entries index))
+                         (value (copy-value (car entry)))
+                         (remaining (queue-remove-index entries index))
+                         (current (- (length entries) 1)))
+                    (queue-set-entries! queue remaining)
+                    (queue-set-current! queue current)
+                    (if only-high?
+                        (begin
+                          (queue-set-out! args env 'element 2 value)
+                          (queue-set-out! args env 'success 3 #t)
+                          (queue-wake! info queue 'write))
+                        (begin
+                          (queue-set-out! args env 'element 1 value)
+                          (queue-wake! info queue 'write)))
+                    #f))))))
+    #f))
+
+(define (queue-op-current-use args info env)
+  (queue-current (queue-container-value args info env)))
+
+(define (queue-op-peak-use args info env)
+  (queue-peak (queue-container-value args info env)))
+
+(define (install-queue-package! name frame env interface-name bounded?
+                                default-capacity priority? priority-type
+                                priority-fn before-comparator)
+  (let* ((element-type (or (queue-interface-element-type interface-name)
+                           (ada-internal-error
+                            "queue interface package not found")))
+         (pkg (symbol->string name))
+         (count-type (or (lookup-type 'count_type env)
+                         (lookup-type 'ada.containers.count_type env)
+                         (lookup-type 'integer env)))
+         (bool-type (lookup-type 'boolean env))
+         (priority-type (or priority-type count-type))
+         (queue-type
+          (make-record-type
+           (string->symbol (string-append pkg ".queue"))
+           (list (list 'entries count-type)
+                 (list 'current count-type)
+                 (list 'peak count-type)
+                 (list 'read_waiters count-type)
+                 (list 'write_waiters count-type))))
+         (info (vector 'queue-info queue-type element-type
+                       bounded? default-capacity priority?
+                       priority-fn before-comparator))
+         (params
+          (list (list 'container 'in-out queue-type #t)
+                (list 'new_item 'in element-type #t)
+                (list 'element 'out element-type #t)
+                (list 'at_least 'in priority-type #t)
+                (list 'success 'out bool-type #t))))
+    (mark-tagged-type! (type-name queue-type) #f)
+    (define-type! 'queue queue-type (list frame))
+    (for-each
+     (lambda (entry)
+       (define-proc!
+        (car entry)
+        (make-procedure (car entry) params (cadr entry) #f
+                        (list 'container-op (caddr entry) info) env)
+        (list frame)))
+     (list
+      (list 'enqueue #f 'queue_enqueue)
+      (list 'dequeue #f 'queue_dequeue)
+      (list 'current_use count-type 'queue_current_use)
+      (list 'peak_use count-type 'queue_peak_use)
+      (list 'dequeue_only_high_priority #f 'queue_dequeue_high)))
+    (register-package-frame! name frame)
+    (mirror-package! name frame env)))
+
 (define (install-vector-sorting-package! name frame env parent-name comparator)
   (let* ((vinfo (vector-package-info parent-name))
          (linfo (list-package-info parent-name))
@@ -3805,6 +4068,11 @@
     ((map_capacity) (map-op-capacity arg-asts info caller-env))
     ((map_reserve) (map-op-reserve arg-asts info caller-env))
     ((map_copy) (map-op-copy arg-asts info caller-env))
+    ((queue_enqueue) (queue-op-enqueue arg-asts info caller-env))
+    ((queue_dequeue) (queue-op-dequeue arg-asts info caller-env #f))
+    ((queue_current_use) (queue-op-current-use arg-asts info caller-env))
+    ((queue_peak_use) (queue-op-peak-use arg-asts info caller-env))
+    ((queue_dequeue_high) (queue-op-dequeue arg-asts info caller-env #t))
     (else (ada-internal-error
            (string-append "unsupported container operation "
                           (symbol->string op))))))

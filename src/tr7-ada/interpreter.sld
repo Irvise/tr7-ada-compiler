@@ -652,6 +652,15 @@
      (list (list 'pos (list 'pref-location (make-cell key-type #f value))))
      env)))
 
+(define (queue-actual-package-name spec)
+  (and spec
+       (let ((expr (generic-actual-expression spec)))
+         (cond ((and (pair? expr) (eq? (car expr) 'name)) (cadr expr))
+               ((and (pair? expr) (eq? (car expr) 'select))
+                (dotted-name expr))
+               ((symbol? spec) spec)
+               (else #f)))))
+
 (define (container-actual-spec actuals name position)
   (or (let loop ((as actuals))
         (cond ((null? as) #f)
@@ -1050,11 +1059,18 @@
               (list 'pos (list 'pref-location element-location)))
    env))
 
+(define (container-current-task-hook) *current-task*)
+(define (container-queue-yield-hook) (yield-current-task! #t))
+(define (container-queue-wake-hook task) (resume-task-now! task))
+
 (define (make-global-environment)
   (set-container-evaluators! eval-expr eval-lvalue default-value
                              call-container-procedure-on-location
                              call-container-procedure-on-key-element
-                             eval-expr-typed)
+                             eval-expr-typed
+                             container-current-task-hook
+                             container-queue-yield-hook
+                             container-queue-wake-hook)
   (set! *predefined-exceptions* '())
   (let ((env (list (make-frame))))
     (define-type! 'integer
@@ -10721,12 +10737,28 @@
          (car ps))
         (else (loop (cdr ps)))))))
 
+(define (call-container-op-with-blocking op info arg-asts caller-env)
+  (let loop ()
+    (let ((result
+           (guard (e ((and (pair? e) (eq? (car e) 'container-queue-block))
+                      (yield-current-task! #t)
+                      (loop)))
+             (execute-container-op op info arg-asts caller-env))))
+      (let ((wakes (container-take-pending-wakes!)))
+        (for-each
+         (lambda (task)
+           (when (and task (task-value? task) (not (task-value-done? task)))
+             (resume-task-now! task)))
+         wakes))
+      result)))
+
 (define (call-closure proc arg-asts caller-env)
   (if (and (pair? (procedure-body proc))
            (eq? (car (procedure-body proc)) 'container-op))
-      (execute-container-op (cadr (procedure-body proc))
-                            (caddr (procedure-body proc))
-                            arg-asts caller-env)
+      (call-container-op-with-blocking
+       (cadr (procedure-body proc))
+       (caddr (procedure-body proc))
+       arg-asts caller-env)
       (call-closure-general proc arg-asts caller-env)))
 
 (define (call-closure-general proc arg-asts caller-env)
@@ -12150,6 +12182,83 @@
            (install-generic-keys-package!
             name frame env parent-resolved key-type key-fn
             less-comparator eq-comparator)))
+        ((or (eq? resolved 'ada.containers.synchronized_queue_interfaces)
+             (eq? (symbol-last-suffix resolved) 'synchronized_queue_interfaces))
+         (let* ((frame (make-frame))
+                (element-spec (container-actual-spec actual-specs 'element_type 0))
+                (element-type (resolve-type-spec
+                               (generic-type-actual-spec element-spec) env)))
+           (install-queue-interface-package! name frame env element-type)))
+        ((or (eq? resolved 'ada.containers.unbounded_synchronized_queues)
+             (eq? (symbol-last-suffix resolved) 'unbounded_synchronized_queues))
+         (let* ((frame (make-frame))
+                (iface-spec (container-actual-spec actual-specs 'queue_interfaces 0))
+                (iface-name (queue-actual-package-name iface-spec)))
+           (install-queue-package!
+            name frame env iface-name #f #f #f #f #f #f)))
+        ((or (eq? resolved 'ada.containers.bounded_synchronized_queues)
+             (eq? (symbol-last-suffix resolved) 'bounded_synchronized_queues))
+         (let* ((frame (make-frame))
+                (iface-spec (container-actual-spec actual-specs 'queue_interfaces 0))
+                (iface-name (queue-actual-package-name iface-spec))
+                (cap-spec (container-actual-spec actual-specs 'default_capacity 1))
+                (capacity (and cap-spec
+                               (eval-expr (generic-actual-expression cap-spec) env))))
+           (install-queue-package!
+            name frame env iface-name #t capacity #f #f #f #f)))
+        ((or (eq? resolved 'ada.containers.unbounded_priority_queues)
+             (eq? (symbol-last-suffix resolved) 'unbounded_priority_queues))
+         (let* ((frame (make-frame))
+                (iface-spec (container-actual-spec actual-specs 'queue_interfaces 0))
+                (iface-name (queue-actual-package-name iface-spec))
+                (priority-spec (container-actual-spec actual-specs 'queue_priority 1))
+                (get-prio-spec (container-actual-spec actual-specs 'get_priority 2))
+                (before-spec (container-actual-spec actual-specs 'before 3))
+                (priority-type (and priority-spec
+                                    (resolve-type-spec
+                                     (generic-type-actual-spec priority-spec) env)))
+                (get-proc (and get-prio-spec
+                               (generic-actual-function-procedure
+                                get-prio-spec env)))
+                (element-type (queue-interface-element-type iface-name))
+                (priority-fn (and get-proc
+                                  (container-hash-function-closure
+                                   get-proc (or element-type #f) env)))
+                (before (if before-spec
+                            (container-comparator-symbol
+                             (generic-actual-expression before-spec))
+                            '<)))
+           (install-queue-package!
+            name frame env iface-name #f #f #t priority-type
+            priority-fn before)))
+        ((or (eq? resolved 'ada.containers.bounded_priority_queues)
+             (eq? (symbol-last-suffix resolved) 'bounded_priority_queues))
+         (let* ((frame (make-frame))
+                (iface-spec (container-actual-spec actual-specs 'queue_interfaces 0))
+                (iface-name (queue-actual-package-name iface-spec))
+                (priority-spec (container-actual-spec actual-specs 'queue_priority 1))
+                (get-prio-spec (container-actual-spec actual-specs 'get_priority 2))
+                (before-spec (container-actual-spec actual-specs 'before 3))
+                (cap-spec (container-actual-spec actual-specs 'default_capacity 4))
+                (capacity (and cap-spec
+                               (eval-expr (generic-actual-expression cap-spec) env)))
+                (priority-type (and priority-spec
+                                    (resolve-type-spec
+                                     (generic-type-actual-spec priority-spec) env)))
+                (get-proc (and get-prio-spec
+                               (generic-actual-function-procedure
+                                get-prio-spec env)))
+                (element-type (queue-interface-element-type iface-name))
+                (priority-fn (and get-proc
+                                  (container-hash-function-closure
+                                   get-proc (or element-type #f) env)))
+                (before (if before-spec
+                            (container-comparator-symbol
+                             (generic-actual-expression before-spec))
+                            '<)))
+           (install-queue-package!
+            name frame env iface-name #t capacity #t priority-type
+            priority-fn before)))
         ((or (eq? resolved 'ada.containers.bounded_hashed_sets)
              (eq? (symbol-last-suffix resolved) 'bounded_hashed_sets))
          (let* ((frame (make-frame))

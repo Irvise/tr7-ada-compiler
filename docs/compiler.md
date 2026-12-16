@@ -675,6 +675,13 @@ documented below and in `docs/known-issues.md`.
   capacity reservation. `Ada.Containers.Hashed_Sets` provides the unbounded
   hashed set package with `Generic_Keys`, hash/equivalence callbacks,
   references, indexing, iteration/for-of, set algebra and capacity queries.
+- `Ada.Containers.Synchronized_Queue_Interfaces` and
+  `Unbounded_Synchronized_Queues`/`Bounded_Synchronized_Queues` plus
+  `Unbounded_Priority_Queues`/`Bounded_Priority_Queues`: generic queue
+  interfaces, cooperative blocking on empty dequeue/full enqueue with task
+  wakeup, stable FIFO and priority-ordered dequeue, `Get_Priority`/`Before`
+  callbacks, `Dequeue_Only_High_Priority`, bounded capacities, and
+  `Current_Use`/`Peak_Use` accounting.
 - `Ada.Wide_Text_IO`: host-backed wide-character/wide-string file I/O by
   sharing the `Ada.Text_IO` file model, with wide-character `Get` and
   wide-string `Get`/`Put`/`Get_Line`/`Put_Line` operations.
