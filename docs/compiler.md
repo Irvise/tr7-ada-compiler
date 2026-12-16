@@ -305,9 +305,11 @@ documented below and in `docs/known-issues.md`.
   the private full view completes, derived task types retain distinct task
   type identities. Representation attribute clauses (`Size`, `Alignment`,
   `Storage_Size`, `Component_Size`), `pragma Pack`, and enum/record
-  representation clauses are parsed; Size/Alignment/Storage_Size/Component_Size
-  and packed-array layout are reflected in attribute queries, while detailed
-  record layout/conversion semantics remain approximate. Unary adding operators follow Ada simple-expression
+  representation clauses are parsed; Size/Alignment/Storage_Size/Component_Size,
+  record component Position/First_Bit/Last_Bit, fixed-point Small,
+  External_Tag, and packed/component-size array layout are reflected in
+  attribute queries, while full bit-level conversion/unchecked layout semantics
+  remain approximate. Unary adding operators follow Ada simple-expression
   precedence, user-defined unary `not` operators are selected in typed
   contexts, and universal numeric literals convert to expected scalar
   subtypes during overload resolution. `'Access` also forms access values for

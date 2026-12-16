@@ -8177,7 +8177,58 @@
     (else
      (let ((location (guard (e (#t #f))
                        (location-of-object base-expr env))))
-       (and location (location-type location))))))
+       (or (and location (location-type location))
+           (guard (e (#t #f))
+             (infer-expression-type base-expr env)))))))
+
+(define (record-component-layout-entry base-expr env)
+  (if (and (pair? base-expr) (eq? (car base-expr) 'select))
+      (let* ((prefix (cadr base-expr))
+             (component (caddr base-expr))
+             (prefix-type
+              (or (let ((location (guard (e (#t #f))
+                                  (location-of-object prefix env))))
+                    (and location (location-type location)))
+                  (guard (e (#t #f))
+                    (let ((value (eval-expr prefix env)))
+                      (and (pair? value) (record-type? value) value)))
+                  (guard (e (#t #f))
+                    (infer-expression-type prefix env))))
+             (record-type
+              (cond ((and (pair? prefix-type) (record-type? prefix-type))
+                     prefix-type)
+                    ((record-value? prefix-type)
+                     (record-value-type prefix-type))
+                    (else #f))))
+        (and record-type
+             (let ((layout (type-representation-get
+                            (type-name record-type) 'record_layout)))
+               (let loop ((entries layout))
+                 (cond ((null? entries) #f)
+                       ((memq component (car (car entries)))
+                        (car entries))
+                       (else (loop (cdr entries))))))))
+      #f))
+
+(define (indexed-array-component-bits base-expr env)
+  (if (and (pair? base-expr) (eq? (car base-expr) 'apply))
+      (let ((array-type
+             (guard (e (#t #f))
+               (infer-expression-type (cadr base-expr) env))))
+        (if (and (pair? array-type) (array-type? array-type))
+            (let ((bits (type-component-size-bits array-type))
+                  (align-bits
+                   (* 8 (max 1 (type-alignment-bytes
+                                (array-element-type array-type))))))
+              (* align-bits
+                 (quotient (+ bits align-bits -1) align-bits)))
+            #f))
+      #f))
+
+(define (attribute-object-name base-expr)
+  (and (pair? base-expr) (eq? (car base-expr) 'name)
+       (symbol? (cadr base-expr))
+       (cadr base-expr)))
 
 (define (eval-attribute expr env)
   (let* ((base-expr (cadr expr))
@@ -8231,7 +8282,9 @@
              (ada-internal-error "'Tag requires a tagged value or type"))))
       ((external_tag)
        (if (and (pair? base) (record-type? base))
-           (tag-name-for-type base)
+           (let ((rep (type-representation-get (type-name base)
+                                               'external_tag)))
+             (if rep rep (tag-name-for-type base)))
            (ada-internal-error "'External_Tag requires a tagged type")))
       ((image)
        (let ((value (attribute-argument base arg-exprs env)))
@@ -8519,7 +8572,12 @@
          (if modulus modulus
              (ada-internal-error "'Modulus requires a modular type"))))
       ((delta) (asan-flonum-if-number (or (scalar-delta base) 0.0)))
-      ((small) (asan-flonum-if-number (or (scalar-small-delta base) 0.0)))
+      ((small)
+       (let* ((type (attribute-prefix-type base-expr base0 env))
+              (rep (and type
+                        (type-representation-get (type-name type) 'small))))
+         (asan-flonum-if-number
+          (or rep (scalar-small-delta base) 0.0))))
       ((fore) (if (scalar-type? base)
                   (decimal-fore (scalar-low base) (scalar-high base))
                   0))
@@ -8562,16 +8620,24 @@
          (else (string-length (ada-image base #f)))))
       ((size)
        (let ((type (attribute-prefix-type base-expr base0 env))
-             (type-prefix? (and (pair? base0) (symbol? (car base0)))))
-         (if type
-             (let ((bits (type-size-bits type)))
-               (if type-prefix?
-                   bits
-                   (let ((align-bits
-                          (* 8 (max 1 (type-alignment-bytes type)))))
-                     (* align-bits
-                        (quotient (+ bits align-bits -1) align-bits)))))
-             (value-size-bits base))))
+             (type-prefix? (and (pair? base0) (symbol? (car base0))))
+             (object-name (attribute-object-name base-expr))
+             (indexed-bits (indexed-array-component-bits base-expr env)))
+         (cond
+           (indexed-bits indexed-bits)
+           ((and object-name
+                 (not type-prefix?)
+                 (type-representation-get object-name 'size))
+            => (lambda (entry) (cdr entry)))
+           (type
+            (let ((bits (type-size-bits type)))
+              (if type-prefix?
+                  bits
+                  (let ((align-bits
+                         (* 8 (max 1 (type-alignment-bytes type)))))
+                    (* align-bits
+                       (quotient (+ bits align-bits -1) align-bits))))))
+           (else (value-size-bits base)))))
       ((component_size)
        (let ((type (attribute-prefix-type base-expr base0 env)))
          (if (and type (array-type? type))
@@ -8602,8 +8668,12 @@
          ((string-type? base) (and (string-high base) #t))
          (else #t)))
       ((alignment)
-       (let ((type (attribute-prefix-type base-expr base0 env)))
-         (if type (type-alignment-bytes type) 1)))
+       (let ((object-name (attribute-object-name base-expr)))
+         (or (and object-name
+                  (not (and (pair? base0) (symbol? (car base0))))
+                  (type-representation-get object-name 'alignment))
+             (let ((type (attribute-prefix-type base-expr base0 env)))
+               (if type (type-alignment-bytes type) 1)))))
       ((storage_size)
        (let* ((type (attribute-prefix-type base-expr base0 env))
               (value (and type
@@ -8643,15 +8713,24 @@
                       (make-access-type (fresh-anonymous-type-name) #f)
                       (make-cell #f #t value))))))))
       ((address)
-       (let ((location (guard (e (#t #f))
-                        (location-of-object base-expr env))))
-         (if location (object-address-value location) 0)))
+       (let* ((object-name (attribute-object-name base-expr))
+              (rep (and object-name
+                        (type-representation-get object-name 'address))))
+         (if rep
+             rep
+             (let ((location (guard (e (#t #f))
+                              (location-of-object base-expr env))))
+               (if location (object-address-value location) 0)))))
       ((position)
-       0)
+       (let ((entry (record-component-layout-entry base-expr env)))
+         (if entry (cadr entry) 0)))
       ((first_bit)
-       0)
+       (let ((entry (record-component-layout-entry base-expr env)))
+         (if entry (caddr entry) 0)))
       ((last_bit)
-       (max 0 (- (value-size-bits base) 1)))
+       (let ((entry (record-component-layout-entry base-expr env)))
+         (if entry (cadddr entry)
+             (max 0 (- (value-size-bits base) 1)))))
       ((pos)
        (let ((value (attribute-argument base arg-exprs env)))
          (cond ((char? value) (char->integer value))
@@ -13504,11 +13583,14 @@
      (let* ((target (cadr decl))
             (attr (caddr decl))
             (expr (cadddr decl))
-            (type (lookup-type target env)))
-       (when type
-         (let ((value (eval-expr expr env)))
-           (set-type-representation! (type-name type) attr value)
-           (set-type-representation! target attr value)))
+            (type (lookup-type target env))
+            (value (eval-expr expr env)))
+       (if type
+           (begin
+             (set-type-representation! (type-name type) attr value)
+             (set-type-representation! target attr value))
+           (when (lookup-object target env)
+             (set-type-representation! target attr value)))
        #f))
     ((representation-use)
      (let* ((target (cadr decl))
