@@ -2433,7 +2433,8 @@
          (new-expr (or named-new
                        (and (>= (length user-ps) 2) (cadr user-ps))))
          (target (container-eval-expr target-expr env))
-         (new-item (container-eval-expr new-expr env))
+         (new-item (container-eval-expr-typed
+                    new-expr env (container-info-element-type info)))
          (items (map-items vec))
          (idx (if (container-cursor-value? target)
                   (let ((i (container-cursor-index target)))
@@ -2990,7 +2991,8 @@
          (new-expr (or named-item
                        (and (>= (length user-ps) 2) (cadr user-ps))))
          (target (container-eval-expr target-expr env))
-         (new-item (container-eval-expr new-expr env))
+         (new-item (container-eval-expr-typed
+                    new-expr env (container-info-element-type info)))
          (items (map-items vec))
          (idx (if (container-cursor-value? target)
                   (and (map-cursor-index-valid? target)
@@ -3124,7 +3126,17 @@
 
 (define (set-op-equivalent-elements args info env)
   (let* ((left (container-eval-expr (container-arg-expr args 'left 0) env))
-         (right (container-eval-expr (container-arg-expr args 'right 1) env)))
+         (right (container-eval-expr (container-arg-expr args 'right 1) env))
+         (left (if (container-cursor-value? left)
+                   (map-node-element
+                    (map-node-for-cursor
+                     (or (map-info-for-cursor left) info) left))
+                   left))
+         (right (if (container-cursor-value? right)
+                    (map-node-element
+                     (map-node-for-cursor
+                      (or (map-info-for-cursor right) info) right))
+                    right)))
     (if (map-key-equal? info left right) #t #f)))
 
 (define (set-op-query args info env)

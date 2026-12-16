@@ -655,8 +655,9 @@ documented below and in `docs/known-issues.md`.
   `Assign`/`Move`/`Copy`, and tampering checks. The generic `Hash` and
   `Equivalent_Keys` actual functions are invoked for storage ordering and
   key lookup, including collisions and non-default equivalence relations.
-- `Ada.Containers.Ordered_Sets` and child `Generic_Keys`: generic `Set`/
-  `Cursor` types, `Empty_Set`, `No_Element`, `Insert`/`Include`/`Replace`/
+- `Ada.Containers.Ordered_Sets`, `Indefinite_Ordered_Sets`, and child
+  `Generic_Keys`: generic `Set`/`Cursor` types (including indefinite element
+  types such as `String`), `Empty_Set`, `No_Element`, `Insert`/`Include`/`Replace`/
   `Replace_Element`, `Length`/`Is_Empty`, `First`/`Last`,
   `First_Element`/`Last_Element`, `Element`, `Equivalent_Elements`,
   `Find`/`Floor`/`Ceiling`/`Contains`, `Delete`/`Delete_First`/`Delete_Last`/
@@ -681,7 +682,9 @@ documented below and in `docs/known-issues.md`.
   `Generic_Keys`, hash/equivalence callbacks, `Default_Modulus`, copy, and
   capacity reservation. `Ada.Containers.Hashed_Sets` provides the unbounded
   hashed set package with `Generic_Keys`, hash/equivalence callbacks,
-  references, indexing, iteration/for-of, set algebra and capacity queries.
+  references, indexing, iteration/for-of, set algebra and capacity queries;
+  `Ada.Containers.Indefinite_Hashed_Sets` provides the corresponding
+  indefinite-element hashed set package with `Generic_Keys`.
 - `Ada.Containers.Multiway_Trees`, `Bounded_Multiway_Trees`, and
   `Indefinite_Multiway_Trees`: generic rooted multiway trees (including
   indefinite element types such as `String` and unconstrained records) with

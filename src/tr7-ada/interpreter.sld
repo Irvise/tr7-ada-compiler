@@ -6283,6 +6283,7 @@
               (not (any (lambda (a) (not (memq (car a) '(pos named)))) args)))
          (eval-operator-apply (cadr base-expr) args env
                               *expected-apply-type*))
+        (location (call-object (location-get location)))
         ((and full-proc (pair? args))
          (let* ((selected
                  (select-overload-for-expected
@@ -6304,7 +6305,6 @@
                (eval-procedure-call indexed-result '() env)))
              (else
               (eval-procedure-call selected args env)))))
-        (location (call-object (location-get location)))
         (full-proc
          (eval-procedure-call
           (select-overload-for-expected full-proc *expected-apply-type*)
@@ -12148,6 +12148,33 @@
            (install-queue-package!
             name frame env iface-name #t capacity #t priority-type
             priority-fn before)))
+        ((or (eq? resolved 'ada.containers.indefinite_hashed_sets)
+             (eq? (symbol-last-suffix resolved) 'indefinite_hashed_sets))
+         (let* ((frame (make-frame))
+                (element-spec (container-actual-spec actual-specs 'element_type 0))
+                (hash-spec (container-actual-spec actual-specs 'hash 1))
+                (eq-spec (container-actual-spec actual-specs 'equivalent_elements 2))
+                (element-type (resolve-type-spec
+                               (generic-type-actual-spec element-spec) env))
+                (hash-proc (and hash-spec
+                                (generic-actual-function-procedure hash-spec env)))
+                (eq-proc (and eq-spec
+                              (generic-actual-function-procedure eq-spec env)))
+                (hash-fn (if hash-proc
+                             (container-hash-function-closure
+                              hash-proc element-type env)
+                             (lambda (v) 0)))
+                (eq-comparator
+                 (cond
+                   (eq-proc
+                    (container-function-value-closure
+                     eq-proc element-type env))
+                   (eq-spec
+                    (container-comparator-symbol
+                     (generic-actual-expression eq-spec)))
+                   (else '=))))
+           (install-hashed-sets-package!
+            name frame env element-type eq-comparator hash-fn)))
         ((or (eq? resolved 'ada.containers.bounded_hashed_sets)
              (eq? (symbol-last-suffix resolved) 'bounded_hashed_sets))
          (let* ((frame (make-frame))
@@ -12202,6 +12229,26 @@
                    (else '=))))
            (install-hashed-sets-package!
             name frame env element-type eq-comparator hash-fn)))
+        ((or (eq? resolved 'ada.containers.indefinite_ordered_sets)
+             (eq? (symbol-last-suffix resolved) 'indefinite_ordered_sets))
+         (let* ((frame (make-frame))
+                (element-spec (container-actual-spec actual-specs 'element_type 0))
+                (less-spec (container-actual-spec actual-specs '< 1))
+                (eq-spec (container-actual-spec actual-specs '= 2))
+                (element-type (resolve-type-spec
+                               (generic-type-actual-spec element-spec) env))
+                (less-comparator
+                 (if less-spec
+                     (container-comparator-symbol
+                      (generic-actual-expression less-spec))
+                     '<))
+                (eq-comparator
+                 (if eq-spec
+                     (container-comparator-symbol
+                      (generic-actual-expression eq-spec))
+                     '=)))
+           (install-ordered-sets-package!
+            name frame env element-type less-comparator eq-comparator)))
         ((or (eq? resolved 'ada.containers.bounded_ordered_sets)
              (eq? (symbol-last-suffix resolved) 'bounded_ordered_sets))
          (let* ((frame (make-frame))

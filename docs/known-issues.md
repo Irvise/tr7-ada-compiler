@@ -167,7 +167,9 @@ authoritative feature matrix is `docs/compiler.md`.
   capacity-aware copy/merge/splice and set algebra, hash/equivalence
   callbacks, references, and `Capacity_Error` when growth exceeds capacity;
   `Ada.Containers.Hashed_Sets` provides the corresponding unbounded hashed set
-  operations and `Generic_Keys` child.
+  operations and `Generic_Keys` child; `Ada.Containers.Indefinite_Ordered_Sets`
+  and `Ada.Containers.Indefinite_Hashed_Sets` provide the corresponding
+  indefinite-element set packages with `Generic_Keys`.
   `Ada.Containers.Synchronized_Queue_Interfaces` and the unbounded/bounded
   synchronized and priority queue packages provide cooperative blocking
   enqueue/dequeue, priority ordering, and `Dequeue_Only_High_Priority`.
