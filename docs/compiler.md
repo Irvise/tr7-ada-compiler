@@ -483,8 +483,10 @@ documented below and in `docs/known-issues.md`.
   with ordered/named type and object actuals, basic generic formal packages
   (`with package P is new G (<>);` with qualified access to the actual
   package, visible declarations exported from formal packages, package/use
-  clause resolution inside generic bodies, and runtime checking that the
-  actual is an instance of the named generic), generic subprograms
+  clause resolution inside generic bodies, `use` clauses in generic formal
+  parts, formal-package visibility in generic subprogram specs/bodies, and
+  runtime checking that the actual is an instance of the named generic),
+  generic subprograms
   (`function "+" is new G (T);`) and generic packages
   (`package P is new G (T);`). Formal `in` objects are immutable at run time.
 - Overloads are resolved by argument count and by checking actual argument

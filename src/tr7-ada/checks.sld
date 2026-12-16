@@ -1365,7 +1365,8 @@
                 (unit (if (>= (length decl) 3) (caddr decl) #f))
                 (inner (scope-add-exports
                         scope (collect-decl-list-names formals)))
-                (inner (scope-add-generic-formal-packages inner formals)))
+                (inner (scope-add-generic-formal-packages inner formals))
+                (inner (scope-apply-decl-uses inner formals)))
            (for-each (lambda (formal)
                        (walk-scope-decl formal inner))
                      formals)
@@ -1667,6 +1668,14 @@
                          (scope-add-exports
                           scope
                           (collect-decl-list-names (cdr generic-entry)))
+                         scope))
+              (scope (if generic-entry
+                         (scope-add-generic-formal-packages
+                          scope (cdr generic-entry))
+                         scope))
+              (scope (if generic-entry
+                         (scope-apply-decl-uses scope
+                                                (cdr generic-entry))
                          scope)))
          (walk-scope-decl decl scope)))
       ((package-spec)
@@ -1695,6 +1704,10 @@
               (scope (if generic-entry
                          (scope-add-generic-formal-packages
                           scope (cdr generic-entry))
+                         scope))
+              (scope (if generic-entry
+                         (scope-apply-decl-uses scope
+                                                (cdr generic-entry))
                          scope))
               (scope (scope-package-body-contexts scope name contexts))
               (scope (if (symbol? name)

@@ -10605,6 +10605,51 @@
                        (define-object! oname
                                        (make-cell type #f value)
                                        clone-env)))))
+              ((eq? tag 'package)
+               (let* ((formal-name (cadr formal))
+                      (formal-target (caddr formal))
+                      (spec (vector-ref slots i))
+                      (pkg-name
+                       (generic-actual-subprogram-name
+                        (generic-actual-expression spec)))
+                      (pkg-name (or (and pkg-name
+                                         (expand-package-alias pkg-name))
+                                    pkg-name))
+                      (pkg-frame (and pkg-name
+                                      (find-package-frame pkg-name)))
+                      (origin-entry (and pkg-name
+                                         (assq pkg-name
+                                               *package-instance-origins*)))
+                      (origin (and origin-entry (cdr origin-entry))))
+                 (if (not pkg-frame)
+                     (ada-internal-error
+                      (string-append
+                       "generic package actual not found: "
+                       (if pkg-name
+                           (symbol->string pkg-name)
+                           "<invalid>")))
+                     (begin
+                       (when (and (symbol? formal-target)
+                                  (not (equal? (or origin pkg-name)
+                                               formal-target)))
+                         (ada-internal-error
+                          (string-append
+                           "generic formal package actual '"
+                           (symbol->string pkg-name)
+                           "' is not an instance of '"
+                           (symbol->string formal-target) "'")))
+                       (mirror-package! formal-name pkg-frame clone-env)
+                       (register-package-frame! formal-name pkg-frame)
+                       (for-each
+                        (lambda (type-entry)
+                          (let ((type-name (car type-entry))
+                                (type-desc (cdr type-entry)))
+                            (define-type! type-name type-desc clone-env)
+                            (unless (assq type-name subst)
+                              (set! subst
+                                    (cons (cons type-name type-desc)
+                                          subst)))))
+                        (reverse (frame-slot pkg-frame 1)))))))
               ((eq? tag 'subprogram)
                (let* ((default (and (>= (length formal) 6)
                                     (list-ref formal 5)))
@@ -10641,6 +10686,12 @@
                  (define-proc! pname wrapper clone-env)))
               (else #t)))
           (loop (+ i 1))))
+      (for-each
+       (lambda (formal)
+         (when (and (pair? formal)
+                    (eq? (car formal) 'use-clause))
+           (import-package! (cadr formal) (car clone-env) clone-env)))
+       formals)
       (let* ((params (procedure-params target))
              (ret (procedure-return target))
              (proc (make-procedure
@@ -11841,6 +11892,45 @@
     ((function-result-initializer-expression? init env) #f)
     (else 'adjust)))
 
+(define (generic-template-visible-type-names decls)
+  (let loop ((ds decls) (acc '()))
+    (cond
+      ((null? ds) (reverse acc))
+      ((and (pair? (car ds)) (eq? (car (car ds)) 'private-part))
+       (reverse acc))
+      ((and (pair? (car ds)) (eq? (car (car ds)) 'type-decl)
+            (symbol? (cadr (car ds))))
+       (loop (cdr ds) (cons (cadr (car ds)) acc)))
+      (else (loop (cdr ds) acc)))))
+
+(define (install-placeholder-formal-package! formal env)
+  (let* ((formal-name (cadr formal))
+         (target (caddr formal))
+         (template
+          (or (find-generic-package-template target)
+              (let ((suffix (and (symbol? target)
+                                 (symbol-last-suffix target))))
+                (and suffix
+                     (find-generic-package-template suffix))))))
+    (if (not template)
+        (ada-internal-error
+         (string-append "unknown generic formal package target: "
+                        (symbol->string target)))
+        (let* ((spec (vector-ref template 3))
+               (decls (if (and (pair? spec) (>= (length spec) 3))
+                          (caddr spec)
+                          '()))
+               (type-names (generic-template-visible-type-names decls))
+               (frame (make-frame)))
+          (for-each
+           (lambda (type-name)
+             (define-type! type-name (make-private-type type-name)
+                           (list frame)))
+           type-names)
+          (register-package-frame! formal-name frame)
+          (mirror-package! formal-name frame env)
+          frame))))
+
 (define (exec-declaration decl env)
   (case (car decl)
     ((protected-type-decl)
@@ -12264,7 +12354,8 @@
                                   name (task-type-entries base)))
                     (else base))))
                (else (ada-internal-error "unsupported type definition")))))
-       (let ((existing (lookup-type name env)))
+       (let* ((frame-entry (frame-lookup-entry (car env) 1 name))
+              (existing (and frame-entry (cdr frame-entry))))
          (if (and existing (private-type? existing))
              (begin
                (set-car! existing (car descriptor))
@@ -12832,7 +12923,23 @@
     ((generic-declaration)
      (let* ((formals (cadr decl))
             (unit (caddr decl)))
-       (exec-declarations formals env)
+       (for-each
+        (lambda (formal)
+          (cond
+            ((and (pair? formal) (eq? (car formal) 'generic-package-decl))
+             (install-placeholder-formal-package! formal env))
+            ((and (pair? formal)
+                  (memq (car formal)
+                        '(use-clause use-type-clause use-all-type-clause)))
+             #f)
+            (else (exec-declaration formal env))))
+        formals)
+       (for-each
+        (lambda (formal)
+          (when (and (pair? formal)
+                     (eq? (car formal) 'use-clause))
+            (import-package! (cadr formal) (car env) env)))
+        formals)
        (cond
          ((eq? (car unit) 'package-spec)
           (register-generic-package-template! (cadr unit) formals unit))
