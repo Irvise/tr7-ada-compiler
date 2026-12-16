@@ -1602,7 +1602,11 @@
   (raise (list 'ada-exception *ada-tag-error* message)))
 
 (define (mark-tagged-type! name parent-name)
-  (set! *tagged-type-parents* (cons (cons name parent-name) *tagged-type-parents*)))
+  ;; Package-local types can share a bare type name with their parent type.
+  ;; Never overwrite an inherited parent chain with a self-cycle.
+  (unless (eq? name parent-name)
+    (set! *tagged-type-parents*
+          (cons (cons name parent-name) *tagged-type-parents*))))
 
 (define (tagged-type-parent name)
   (let ((entry (assq name *tagged-type-parents*)))

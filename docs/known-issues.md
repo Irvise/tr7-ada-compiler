@@ -81,10 +81,11 @@ authoritative feature matrix is `docs/compiler.md`.
   conversions enforce runtime tag coverage, class-wide view conversions and
   view-conversion assignment lvalues preserve extensions and check tags;
   more advanced class-wide view/access edge cases remain partial. Controlled
-  finalization order, exception-unwinding finalization, and aggregate/copy
-  initialization semantics are covered by differential tests, but anonymous
-  temporary controlled results and some advanced controlled/tagged edge cases
-  remain partial. Interfaces, multiple inheritance and dispatching calls are
+  finalization order, exception-unwinding finalization, aggregate/copy
+  initialization semantics, and named access-type allocator master
+  finalization are covered by differential tests, but anonymous temporary
+  controlled results, anonymous-access allocation edge cases, and some
+  advanced controlled/tagged edge cases remain partial. Interfaces, multiple inheritance and dispatching calls are
   implemented; edge-case tagged dispatch remains.
 - Floating `'Succ`/`'Pred` use IEEE-style adjacent representable steps based on
   the TR7 double exponent; ordinary fixed `'Small`/`'Delta` and conversion
@@ -209,7 +210,7 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## ACATS
 
-One thousand one hundred two tests are listed as passing (see `tests/acats/passing.txt`). Many tests still
+One thousand one hundred five tests are listed as passing (see `tests/acats/passing.txt`). Many tests still
 fail at unsupported declarations such as advanced generic contracts,
 asynchronous tasking and remaining library packages. The harness is
 honest about this: `make acats` runs only the currently passing list.

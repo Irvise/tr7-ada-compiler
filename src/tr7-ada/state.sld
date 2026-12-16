@@ -14,6 +14,8 @@
     *task-bodies*
     *activated-tasks*
     *controlled-objects*
+    *controlled-allocations*
+    *access-type-owners*
     *current-task-entry*
     *suspended-tasks*
     *protected-bodies*
@@ -113,6 +115,8 @@
     (define *task-bodies* '())
     (define *activated-tasks* '())
     (define *controlled-objects* '())
+    (define *controlled-allocations* '())
+    (define *access-type-owners* '())
     (define *current-task-entry* #f)
     (define *suspended-tasks* '())
     (define *protected-bodies* '())

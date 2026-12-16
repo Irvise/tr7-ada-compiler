@@ -449,10 +449,13 @@
         (and interfaces (memq base-name interfaces)))))
 
 (define (record-descendant-of? type base-name)
-  (let loop ((name (type-name type)))
-    (or (eq? name base-name)
-        (let ((parent (tagged-type-parent name)))
-          (and parent (loop parent))))))
+  (let loop ((name (type-name type)) (seen '()))
+    (cond
+      ((eq? name base-name) #t)
+      ((memq name seen) #f)
+      (else
+       (let ((parent (tagged-type-parent name)))
+         (and parent (loop parent (cons name seen))))))))
 
 (define (cursor-ordering-key cursor)
   (if (and (container-cursor-value? cursor)

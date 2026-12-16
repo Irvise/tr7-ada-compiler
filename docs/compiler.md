@@ -156,7 +156,10 @@ documented below and in `docs/known-issues.md`.
   reverse order, and occurs while unwinding blocks/procedures on exceptions.
   Controlled function results are copied and adjusted before local
   blocks/frames are finalized, and constant controlled objects may be updated
-  by their `Finalize` operation.
+  by their `Finalize` operation. Controlled objects allocated through named
+  access types are tracked against the access type's declaration master and
+  finalized at master exit (unless already freed with
+  `Ada.Unchecked_Deallocation`), including on exception unwinding.
 - Composite `out`/`in out` parameters alias actual storage through a formal
   subtype view and are checked against the actual subtype constraints and
   predicates on return. Explicit conversions and qualified expressions perform
@@ -307,8 +310,10 @@ documented below and in `docs/known-issues.md`.
   Qualified expressions propagate expected types during overload resolution,
   including Boolean literals shadowed by local enumeration literals.
   Discriminant constraints on subtypes of private records are deferred until
-  the private full view completes, derived task types retain distinct task
-  type identities. Representation attribute clauses (`Size`, `Alignment`,
+  the private full view completes, type extensions retain their declared or
+  inherited discriminants, package-local derived types that reuse a parent
+  type's bare name avoid tagged-parent cycles, and derived task types retain
+  distinct task type identities. Representation attribute clauses (`Size`, `Alignment`,
   `Storage_Size`, `Component_Size`), `pragma Pack`, and enum/record
   representation clauses are parsed; Size/Alignment/Storage_Size/Component_Size,
   record component Position/First_Bit/Last_Bit, fixed-point Small,

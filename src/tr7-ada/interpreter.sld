@@ -1929,6 +1929,32 @@
                 (cons (cons type (current-accessibility-level))
                       *access-type-levels*))))))
 
+(define (register-access-type-owner! type frame)
+  (when (and type (access-type? type) frame)
+    (let ((entry (type-assoc-eq type *access-type-owners*)))
+      (if entry
+          (set-cdr! entry frame)
+          (set! *access-type-owners*
+                (cons (cons type frame) *access-type-owners*))))))
+
+(define (access-type-owner-frame type)
+  (let ((entry (and type (type-assoc-eq type *access-type-owners*))))
+    (and entry (cdr entry))))
+
+(define (register-controlled-allocation! cell type owner env)
+  (when (and cell owner)
+    (set! *controlled-allocations*
+          (cons (list cell type owner env) *controlled-allocations*))))
+
+(define (unregister-controlled-allocation! cell)
+  (set! *controlled-allocations*
+        (let loop ((entries *controlled-allocations*) (keep '()))
+          (cond ((null? entries) (reverse keep))
+                ((eq? (car (car entries)) cell)
+                 (loop (cdr entries) keep))
+                (else
+                 (loop (cdr entries) (cons (car entries) keep)))))))
+
 (define (access-type-accessibility-level type)
   (let ((entry (type-assoc-eq type *access-type-levels*)))
     (if entry
@@ -4447,7 +4473,11 @@
                (cell (make-cell type #t value)))
           (when (controlled-contains? type)
             (controlled-tree-operation!
-             (if init 'adjust 'initialize) type cell env))
+             (if init 'adjust 'initialize) type cell env)
+            (register-controlled-allocation!
+             cell type
+             (or (access-type-owner-frame access-type) (car env))
+             env))
           (let* ((expected-level
                   (and expected (access-type? expected)
                        (access-type-accessibility-level expected)))
@@ -6115,7 +6145,28 @@
             (location (lookup-object name env)))
        (when location
          (controlled-tree-operation! 'finalize type location env))))
-   *controlled-objects*))
+   *controlled-objects*)
+  (for-each
+   (lambda (entry)
+     (controlled-tree-operation! 'finalize (cadr entry) (car entry)
+                                 (cadddr entry)))
+   *controlled-allocations*)
+  (set! *controlled-allocations* '()))
+
+(define (finalize-controlled-allocations-in-frame! frame)
+  (let ((remaining
+         (let loop ((entries *controlled-allocations*) (keep '()))
+           (cond
+             ((null? entries) (reverse keep))
+             ((eq? (caddr (car entries)) frame)
+              (let* ((entry (car entries))
+                     (cell (car entry))
+                     (type (cadr entry))
+                     (env (cadddr entry)))
+                (controlled-tree-operation! 'finalize type cell env))
+              (loop (cdr entries) keep))
+             (else (loop (cdr entries) (cons (car entries) keep)))))))
+    (set! *controlled-allocations* remaining)))
 
 (define (finalize-controlled-in-frame! frame)
   (let ((remaining
@@ -6132,7 +6183,8 @@
                   (controlled-tree-operation! 'finalize type location env)))
               (loop (cdr entries) keep))
              (else (loop (cdr entries) (cons (car entries) keep)))))))
-    (set! *controlled-objects* remaining)))
+    (set! *controlled-objects* remaining))
+  (finalize-controlled-allocations-in-frame! frame))
 
 (define (find-select-alt alts tag)
   (let loop ((as alts))
@@ -7118,10 +7170,12 @@
                             (loop (cdr ps) (cdr as)))))))))))
 
 (define (tagged-distance type base-name)
-  (let loop ((name (type-name type)) (distance 0))
+  (let loop ((name (type-name type)) (distance 0) (seen '()))
     (cond ((eq? name base-name) distance)
+          ((memq name seen) #f)
           ((tagged-type-parent name)
-           (loop (tagged-type-parent name) (+ distance 1)))
+           (loop (tagged-type-parent name) (+ distance 1)
+                 (cons name seen)))
           (else #f))))
 
 (define (overload-argument-score param value)
@@ -11509,6 +11563,7 @@
               (let ((cell (access-value-cell value)))
                 (when (and designated-type
                            (controlled-contains? designated-type))
+                  (unregister-controlled-allocation! cell)
                   (controlled-tree-operation!
                    'finalize designated-type cell caller-env))))
             (location-set! location (null-access))))
@@ -12411,6 +12466,8 @@
                        (extra-specs (if (>= (length def) 4) (cadddr def) '()))
                        (extension-variants
                         (if (>= (length def) 5) (list-ref def 4) #f))
+                       (extension-discriminants
+                        (if (>= (length def) 6) (list-ref def 5) '()))
                        (extras (map (lambda (p) (resolve-type-spec p env))
                                     extra-specs))
                        (resolved
@@ -12434,19 +12491,21 @@
                                       extras)))))
                     (register-type-interfaces! name interfaces)
                     (mark-tagged-type! name (type-name base))
-                    (cond
-                      ((record-type-constrained? base)
-                       (make-specialized-record-type
-                        name (append (record-fields base) resolved)
-                        (record-constraints base)))
-                      ((discriminated-record-type? base)
-                       (make-record-full
-                        name (append (record-fields base) resolved)
-                        (record-discriminants base)
-                        (or extension-variants (record-variants base)) '()))
-                      (else
-                       (make-record-type
-                        name (append (record-fields base) resolved)))))))
+                    (let* ((fields (append (record-fields base) resolved))
+                           (discs (if (null? extension-discriminants)
+                                      (record-discriminants base)
+                                      extension-discriminants)))
+                      (cond
+                        ((and (record-type-constrained? base)
+                              (null? extension-discriminants))
+                         (make-specialized-record-type
+                          name fields (record-constraints base)))
+                        ((pair? discs)
+                         (make-record-full
+                          name fields discs
+                          (or extension-variants (record-variants base)) '()))
+                        (else
+                         (make-record-type name fields)))))))
                ((record-def)
                 (let ((fields (cadr def))
                       (discriminants (caddr def))
@@ -12651,7 +12710,8 @@
                                  env))
                (loop (cdr literals) (+ i 1)))))
        (when (access-type? descriptor)
-         (register-access-type-level! descriptor))
+         (register-access-type-level! descriptor)
+         (register-access-type-owner! descriptor (car env)))
        (let ((aspects (if (>= (length decl) 4) (cadddr decl) '())))
          (let ((convention (assq 'convention aspects)))
            (when (and (array-type? descriptor)
@@ -12774,10 +12834,12 @@
                                          (or high (string-high base)))
                        env))
          ((access-type? base)
-          (define-type! name
-                       (make-access-type (type-name base)
-                                         (access-type-designated base))
-                       env))
+          (let ((desc (make-access-type (type-name base)
+                                        (access-type-designated base))))
+            (define-type! name desc env)
+            (let ((owner (access-type-owner-frame base)))
+              (when owner
+                (register-access-type-owner! desc owner)))))
          (else
           ;; Only keep a distinct descriptor when this subtype adds its own
           ;; predicate; otherwise preserve the base descriptor identity (which
@@ -15002,6 +15064,8 @@
   (set! *type-base-descriptors* '())
   (set! *implicit-dereference-discriminants* '())
   (set! *access-type-levels* '())
+  (set! *access-type-owners* '())
+  (set! *controlled-allocations* '())
   (set! *aggregate-choice-cache* #f)
   (set! *string-lower-bounds* (make-hash-table eq? hash-by-identity))
   (set! *string-upper-bounds* (make-hash-table eq? hash-by-identity))
