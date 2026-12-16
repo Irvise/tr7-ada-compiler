@@ -550,6 +550,9 @@
      (any (lambda (field) (controlled-contains? (cadr field)))
           (record-fields type)))
     ((array-type? type) (controlled-contains? (array-element-type type)))
+    ((protected-type? type)
+     (any (lambda (entry) (controlled-contains? (cadr entry)))
+          (protected-type-template type)))
     (else #f)))
 
 ))

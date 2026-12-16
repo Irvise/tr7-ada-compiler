@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-312 passed, 0 failed, 0 skipped
+313 passed, 0 failed, 0 skipped
 ```
 
 Latest full curated ACATS rerun:
@@ -248,6 +248,7 @@ Covered by the differential suite:
 | `discriminated_controlled_extension` | discriminated controlled extensions and package-local same-name derived controlled types |
 | `controlled_exception_semantics` | controlled operation exception handling and nullary access-to-procedure values |
 | `negative_zero_complex_sqrt` | negative-zero complex square-root branch selection |
+| `controlled_protected_finalization` | task-local controlled finalization on completion/abort (ignoring finalization exceptions) and controlled component finalization inside protected objects |
 | `abstract_dispatch` | abstract tagged types, abstract primitives, overrides and derived dispatch |
 | `interface_dispatch` | interface declarations, multiple inheritance and class-wide interface dispatch |
 | `named_exception_handler` | named exception choice parameters, `Ada.Exceptions` name/message queries |

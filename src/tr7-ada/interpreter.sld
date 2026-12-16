@@ -5538,6 +5538,14 @@
       (else (let ((parent (derived-type-parent name)))
               (and parent (loop parent)))))))
 
+(define (finalize-task-frame! task)
+  (let ((frame (task-value-frame task)))
+    (when frame
+      ;; Exceptions from task-local finalization are ignored on task
+      ;; completion/termination.
+      (guard (e (#t #f))
+        (finalize-controlled-in-frame! frame)))))
+
 (define (start-task! task)
   (if (or (task-value-done? task) (task-value-resume task))
       task
@@ -5573,6 +5581,7 @@
                     (set-active-priority! #f)
                     (let ((signal (execute-body body task-env)))
                       (when (eq? signal 'normal)
+                        (finalize-task-frame! task)
                         (task-value-set-done! task #t))
                       ((*task-return*) 'done)))))))
           (set-active-priority! saved-active)
@@ -5797,13 +5806,14 @@
                         (install-task-discriminants! type frame)
                         (exec-declarations decls task-env)
                         (let ((signal (execute-body body task-env)))
-                          (task-value-set-done! task #t)
                           (if (not (or (eq? signal 'normal)
                                        (and (pair? signal)
                                             (eq? (car signal) 'return)
                                             (eq? (cadr signal) 'no-value))))
                               (ada-internal-error
                                "invalid control signal in task body"))
+                          (finalize-task-frame! task)
+                          (task-value-set-done! task #t)
                           ((*task-return*) 'done)))))))))
         (if (and (task-value-waiting? task)
                  (task-wait-info task))
@@ -14379,7 +14389,8 @@
           (if task
               (begin
                 (task-value-set-done! task #t)
-                (set! *suspended-tasks* (remove-eq task *suspended-tasks*))))))
+                (set! *suspended-tasks* (remove-eq task *suspended-tasks*))
+                (finalize-task-frame! task)))))
       (cadr stmt))
      'normal)
     ((labeled)

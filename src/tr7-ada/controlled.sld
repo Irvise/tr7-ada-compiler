@@ -38,6 +38,18 @@
   (let ((value (location-get location))
         (finalizing? (eq? operation 'finalize)))
     (cond
+      ((and (protected-type? type) (protected-value? value))
+       (let* ((frame (protected-value-frame value))
+              (env2 (append (list frame) (protected-type-env type) env))
+              (entries (protected-type-template type))
+              (ordered (if finalizing? (reverse entries) entries)))
+         (for-each
+          (lambda (entry)
+            (let ((location (lookup-object (car entry) (list frame))))
+              (when location
+                (controlled-tree-operation!
+                 operation (cadr entry) location env2))))
+          ordered)))
       ((and (record-type? type) (record-value? value))
        (let* ((failed? #f)
               (run-finalize!

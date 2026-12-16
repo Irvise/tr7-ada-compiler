@@ -58,10 +58,11 @@ authoritative feature matrix is `docs/compiler.md`.
   statements, parsing of asynchronous `select ... then abort` syntax, entry `'Count`,
   delay statements, abort, protected objects, pending multi-caller entry-call
   queueing with caller resumption, queued calls matched by selective accepts,
-  nested block task activation, and draining runnable task tails on master
-  completion exist, but timing, preemption, asynchronous abort transfer,
-  nested task activation/termination/finalization, and many entry-queue/select
-  edge cases remain simulated or incomplete.
+  nested block task activation, task-local and protected-component controlled
+  finalization, and draining runnable task tails on master completion exist,
+  but timing, preemption, asynchronous abort transfer, nested task activation
+  during parent activation, completed-but-unterminated task semantics, and
+  many entry-queue/select edge cases remain simulated or incomplete.
 - Array default allocation rejects more than 5,000,000 components with
   `Storage_Error` instead of attempting unbounded allocation; the large-array
   ACATS tests accept this implementation limit.
