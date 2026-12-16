@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-281 passed, 0 failed, 0 skipped
+282 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -149,6 +149,7 @@ Covered by the differential suite:
 | `containers_lists` | `Ada.Containers.Doubly_Linked_Lists` operations, cursors, splice/swap-links, callbacks, and `Generic_Sorting` |
 | `containers_ordered_maps` | `Ada.Containers.Ordered_Maps` keyed operations, ordered cursors, floor/ceiling/find, references/indexing, iteration/for-of, copy/move/assign, and tampering checks |
 | `containers_hashed_maps` | `Ada.Containers.Hashed_Maps` keyed operations, capacity/reserve, references/indexing, iteration/for-of, copy/move/assign, equivalent-key cursor forms, and tampering checks (ordered storage approximates hash buckets) |
+| `containers_ordered_sets` | `Ada.Containers.Ordered_Sets` and `Generic_Keys`: ordered elements, set algebra/operators, references/indexing, iteration/for-of, copy/move/assign, key-preserving updates, and tampering checks |
 | `dynamic_priorities`, `priority_pragma`, `priority_inheritance` | `System.Priority`/`Interrupt_Priority`/`Default_Priority`, `Ada.Dynamic_Priorities`, `pragma Priority`/`Interrupt_Priority`, task activation/rendezvous priority inheritance, and protected ceiling checks |
 | `directories_names` | `Ada.Directories.Hierarchical_File_Names` path decomposition/composition/predicates, plus `Full_Name`, `Delete_File`, and `Name_Case_Equivalence` |
 | `wide_text_io` | `Ada.Wide_Text_IO` wide-character and wide-string file I/O |
@@ -243,7 +244,7 @@ cases, broader standard file/device semantics and many predefined library
 packages are not implemented. See `docs/compiler.md`.
 
 ACATS is vendored as `third_party/acats`. `make acats` runs the expected-pass
-list in `tests/acats/passing.txt`; the current bootstrap passes 1050 official
+list in `tests/acats/passing.txt`; the current bootstrap passes 1052 official
 tests covering derived types, scalar/wide-character handling, string and
 editing packages, host-backed Text_IO, controlled/tagged/tasking/protected
 objects, generics, aggregates, access types, tasking, and predefined numerics.

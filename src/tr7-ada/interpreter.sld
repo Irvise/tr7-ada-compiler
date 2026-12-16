@@ -621,6 +621,22 @@
         ((and (pair? expr) (eq? (car expr) 'name)) (cadr expr))
         (else '<)))
 
+(define (generic-actual-function-procedure spec env)
+  (and spec
+       (let* ((expr (generic-actual-expression spec))
+              (name (cond ((and (pair? expr) (eq? (car expr) 'name))
+                           (cadr expr))
+                          ((and (pair? expr) (eq? (car expr) 'select))
+                           (dotted-name expr))
+                          (else #f))))
+         (and name
+              (let ((proc (lookup-proc name env)))
+                (cond ((procedure-value? proc) proc)
+                      ((overload-set? proc)
+                       (and (pair? (overload-set-procs proc))
+                            (car (overload-set-procs proc))))
+                      (else #f)))))))
+
 (define (container-actual-spec actuals name position)
   (or (let loop ((as actuals))
         (cond ((null? as) #f)
@@ -7316,8 +7332,12 @@
                  proc
                  (select-overload
                   (make-overload-set (cons proc others)) args env))))
-       (let ((saved-statement-call *statement-call*))
-         (set! *statement-call* #f)
+       (let ((saved-statement-call *statement-call*)
+             (container-op?
+              (and (pair? (procedure-body chosen))
+                   (eq? (car (procedure-body chosen)) 'container-op))))
+         (unless container-op?
+           (set! *statement-call* #f))
          (let ((result (call-closure chosen args env)))
            (set! *statement-call* saved-statement-call)
            result))))
@@ -9060,7 +9080,12 @@
                                (character-array-type? (array-value-type left0)))
                           (string->character-array (array-value-type left0) right0))
                          (else right0))))
-       (case op
+       (let ((set-result (if (memq op '(- and or xor))
+                             (container-set-binary-op op left right)
+                             #f)))
+         (if set-result
+             set-result
+             (case op
          ((+) (arith-add left right))
          ((-) (if (and (character-set-value? left)
                        (character-set-value? right))
@@ -9147,7 +9172,7 @@
                        (boolean-array-map left right
                                           (lambda (a b) (if (eq? a b) #f #t))))
                       (else (ada-internal-error "xor requires booleans"))))))
-         (else (ada-internal-error "unknown binary operator"))))))))))))
+         (else (ada-internal-error "unknown binary operator"))))))))))))))
 
 (define (inferred-fixed-type expr env)
   (let ((type (guard (e (#t #f))
@@ -12029,6 +12054,62 @@
                 (comparator (container-comparator-symbol less-expr)))
            (install-vector-sorting-package!
             name frame env parent-resolved comparator)))
+        ((or (eq? resolved 'ada.containers.ordered_sets.generic_keys)
+             (eq? (symbol-last-suffix resolved) 'generic_keys))
+         (let* ((frame (make-frame))
+                (parent-name (package-parent-name resolved))
+                (parent-resolved (or (expand-package-alias parent-name)
+                                     parent-name))
+                (key-spec (container-actual-spec actual-specs 'key_type 0))
+                (key-fn-spec (container-actual-spec actual-specs 'key 1))
+                (less-spec (container-actual-spec actual-specs '< 2))
+                (eq-spec (container-actual-spec actual-specs '= 3))
+                (key-type (resolve-type-spec
+                           (generic-type-actual-spec key-spec) env))
+                (key-proc (or (generic-actual-function-procedure key-fn-spec env)
+                              (ada-internal-error
+                               "Generic_Keys needs a Key function actual")))
+                (key-fn
+                 (lambda (value)
+                   (eval-procedure-call
+                    key-proc
+                    (list (list 'pos
+                                (list 'pref-location
+                                      (make-cell #f #f value))))
+                    env)))
+                (less-comparator
+                 (if less-spec
+                     (container-comparator-symbol
+                      (generic-actual-expression less-spec))
+                     '<))
+                (eq-comparator
+                 (if eq-spec
+                     (container-comparator-symbol
+                      (generic-actual-expression eq-spec))
+                     '=)))
+           (install-generic-keys-package!
+            name frame env parent-resolved key-type key-fn
+            less-comparator eq-comparator)))
+        ((or (eq? resolved 'ada.containers.ordered_sets)
+             (eq? (symbol-last-suffix resolved) 'ordered_sets))
+         (let* ((frame (make-frame))
+                (element-spec (container-actual-spec actual-specs 'element_type 0))
+                (less-spec (container-actual-spec actual-specs '< 1))
+                (eq-spec (container-actual-spec actual-specs '= 2))
+                (element-type (resolve-type-spec
+                               (generic-type-actual-spec element-spec) env))
+                (less-comparator
+                 (if less-spec
+                     (container-comparator-symbol
+                      (generic-actual-expression less-spec))
+                     '<))
+                (eq-comparator
+                 (if eq-spec
+                     (container-comparator-symbol
+                      (generic-actual-expression eq-spec))
+                     '=)))
+           (install-ordered-sets-package!
+            name frame env element-type less-comparator eq-comparator)))
         ((or (eq? resolved 'ada.containers.doubly_linked_lists)
              (eq? (symbol-last-suffix resolved) 'doubly_linked_lists))
          (let* ((frame (make-frame))

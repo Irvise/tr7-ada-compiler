@@ -146,7 +146,9 @@ authoritative feature matrix is `docs/compiler.md`.
   iteration/for-of, copy/move/assign and equivalent-key forms, but uses
   ordered storage rather than real hash buckets, so hash-order iteration and
   custom Hash/Equivalent_Keys runtime behavior are approximated by default
-  equality/order. Other container packages, full
+  equality/order. `Ada.Containers.Ordered_Sets` and its `Generic_Keys` child
+  support ordered sets, set algebra and operators, indexing/references,
+  key-preserving updates and tampering checks. Other container packages, full
   tampering finalization semantics, other Text_IO child packages, complex arrays, matrices/vectors
   and other library packages remain absent. The random generator sequence and state encoding are
   implementation defined and do not match GNAT's Mersenne Twister

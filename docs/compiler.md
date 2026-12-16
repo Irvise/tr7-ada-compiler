@@ -650,6 +650,20 @@ documented below and in `docs/known-issues.md`.
   ordered representation rather than true hash buckets; `Hash` and custom
   `Equivalent_Keys` actuals are accepted, with hash-order iteration and
   non-default equivalence approximated.
+- `Ada.Containers.Ordered_Sets` and child `Generic_Keys`: generic `Set`/
+  `Cursor` types, `Empty_Set`, `No_Element`, `Insert`/`Include`/`Replace`/
+  `Replace_Element`, `Length`/`Is_Empty`, `First`/`Last`,
+  `First_Element`/`Last_Element`, `Element`, `Equivalent_Elements`,
+  `Find`/`Floor`/`Ceiling`/`Contains`, `Delete`/`Delete_First`/`Delete_Last`/
+  `Exclude`, `Clear`, `Next`/`Previous`/`Has_Element`,
+  `Query_Element`/`Update_Element`, `Constant_Reference`,
+  `Iterate`/`Reverse_Iterate`, `for ... of`, `Assign`/`Move`/`Copy`,
+  `Union`/`Intersection`/`Difference`/`Symmetric_Difference` procedural and
+  functional forms, set operators `and`/`or`/`xor`/`-`, `Equivalent_Sets`,
+  `Overlap`, `Is_Subset`, and `Generic_Keys` key lookup/replace/delete/
+  exclude/find/floor/ceiling/contains/equivalent-keys,
+  `Constant_Reference`, `Reference_Preserving_Key`, and
+  `Update_Element_Preserving_Key` with key-change detection.
 - `Ada.Wide_Text_IO`: host-backed wide-character/wide-string file I/O by
   sharing the `Ada.Text_IO` file model, with wide-character `Get` and
   wide-string `Get`/`Put`/`Get_Line`/`Put_Line` operations.

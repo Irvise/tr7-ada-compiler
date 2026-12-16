@@ -19,7 +19,10 @@
           install-vector-sorting-package!
           install-list-package!
           install-ordered-maps-package!
-          install-hashed-maps-package!)
+          install-hashed-maps-package!
+          install-ordered-sets-package!
+          install-generic-keys-package!
+          container-set-binary-op)
   (import (scheme base)
           (scheme char)
           (tr7-ada util)
@@ -584,7 +587,7 @@
                (+ (container-cursor-index cursor) 1))
               (container-no-element info)))
          (loc (guard (e (#t #f)) (container-eval-lvalue expr env))))
-    (when (and loc (location-mutable? loc))
+    (when (and *statement-call* loc (location-mutable? loc))
       (location-set! loc result))
     result))
 
@@ -601,7 +604,7 @@
                (- (container-cursor-index cursor) 1))
               (container-no-element info)))
          (loc (guard (e (#t #f)) (container-eval-lvalue expr env))))
-    (when (and loc (location-mutable? loc))
+    (when (and *statement-call* loc (location-mutable? loc))
       (location-set! loc result))
     result))
 
@@ -1647,7 +1650,9 @@
     (and entry (cdr entry))))
 
 (define (map-info? info)
-  (and (>= (length info) 13) (eq? (list-ref info 8) 'map)))
+  (and (>= (length info) 13)
+       (memq (list-ref info 8) '(map set))))
+
 
 (define (map-info-for-type type)
   (let loop ((entries *map-package-registry*))
@@ -2413,6 +2418,856 @@
   (install-map-package! name frame env key-type element-type
                         '< eq-comparator #t))
 
+
+;;; Ada.Containers.Ordered_Sets and Generic_Keys support
+
+(define (set-info? info)
+  (and (>= (length info) 13) (eq? (list-ref info 8) 'set)))
+
+(define (set-info-for-container vec)
+  (let ((info (map-info-for-container vec)))
+    (and info (set-info? info) info)))
+
+(define (set-node-set-element! node value)
+  (location-force-set! (map-node-key-location node) (copy-value value))
+  (map-node-set-element! node value))
+
+(define (set-make-node info element)
+  (map-make-node info element element))
+
+(define (set-new-value-like vec items)
+  (make-container-vector-value
+   (container-vector-value-type vec)
+   (make-container-storage (vector-length items) items)))
+
+(define (set-copy-items-filtered items pred)
+  (let loop ((i 0) (acc '()))
+    (if (>= i (vector-length items))
+        (list->vector (reverse acc))
+        (let ((node (vector-ref items i)))
+          (if (pred node)
+              (loop (+ i 1) (cons (copy-value node) acc))
+              (loop (+ i 1) acc))))))
+
+(define (set-contains-index? info items key)
+  (map-find-index-by-key info items key))
+
+(define (set-algebra-value op left right info)
+  (let* ((left-items (map-items left))
+         (right-items (map-items right))
+         (left-keys (map (lambda (n) (map-node-key n))
+                         (vector->list left-items))))
+    (case op
+      ((union)
+       (let* ((result (set-new-value-like
+                       left (set-copy-items-filtered left-items
+                                                     (lambda (n) #t)))))
+         (let loop ((i 0))
+           (when (< i (vector-length right-items))
+             (let* ((node (vector-ref right-items i))
+                    (key (map-node-key node))
+                    (items (map-items result)))
+               (if (not (set-contains-index? info items key))
+                   (map-insert-node! result info
+                                     (map-lower-bound info items key)
+                                     (copy-value node))))
+             (loop (+ i 1))))
+         result))
+      ((intersection)
+       (set-new-value-like
+        left
+        (set-copy-items-filtered
+         left-items
+         (lambda (n)
+           (set-contains-index? info right-items (map-node-key n))))))
+      ((difference)
+       (set-new-value-like
+        left
+        (set-copy-items-filtered
+         left-items
+         (lambda (n)
+           (not (set-contains-index? info right-items
+                                     (map-node-key n)))))))
+      ((symmetric-difference)
+       (let* ((result (set-new-value-like
+                       left
+                       (set-copy-items-filtered
+                        left-items
+                        (lambda (n)
+                          (not (set-contains-index? info right-items
+                                                    (map-node-key n)))))))
+              (left-keys-vec left-keys))
+         (let loop ((i 0))
+           (when (< i (vector-length right-items))
+             (let* ((node (vector-ref right-items i))
+                    (key (map-node-key node))
+                    (items (map-items result)))
+               (if (not (set-contains-index? info left-items key))
+                   (map-insert-node! result info
+                                     (map-lower-bound info items key)
+                                     (copy-value node))))
+             (loop (+ i 1))))
+         result))
+      (else (ada-internal-error "unknown set algebra operation")))))
+
+(define (set-arg-container-item args env)
+  (let* ((vec (container-vector-expr args env))
+         (info (or (set-info-for-container vec)
+                   (map-info-for-container vec)
+                   (ada-internal-error "expected an Ordered_Sets set")))
+         (named-item (or (container-named-expr args 'item)
+                         (container-named-expr args 'new_item)))
+         (ps (container-positional-exprs args))
+         (item-expr (or named-item
+                        (and (pair? ps) (pair? (cdr ps)) (cadr ps)))))
+    (if (not item-expr)
+        (ada-internal-error "set operation missing Item argument")
+        (list vec info (container-eval-expr item-expr env)))))
+
+(define (set-op-length args info env)
+  (map-length (container-vector-expr args env)))
+
+(define (set-op-is-empty args info env)
+  (= (map-length (container-vector-expr args env)) 0))
+
+(define (set-op-first args info env) (map-op-first args info env))
+(define (set-op-last args info env) (map-op-last args info env))
+
+(define (set-op-first-element args info env)
+  (let* ((vec (container-vector-expr args env))
+         (items (map-items vec)))
+    (if (= (vector-length items) 0)
+        (raise-constraint! "First_Element on empty set")
+        (copy-value (map-node-element (vector-ref items 0))))))
+
+(define (set-op-last-element args info env)
+  (let* ((vec (container-vector-expr args env))
+         (items (map-items vec))
+         (n (vector-length items)))
+    (if (= n 0)
+        (raise-constraint! "Last_Element on empty set")
+        (copy-value (map-node-element (vector-ref items (- n 1)))))))
+
+(define (set-op-element args info env)
+  (let ((node (car (map-resolve-node args info env))))
+    (copy-value (map-node-element node))))
+
+(define (set-op-insert args info env include?)
+  (let* ((vec (container-vector-expr args env))
+         (minfo (or (set-info-for-container vec) info))
+         (ps (container-positional-exprs args))
+         (user-ps (if (pair? ps) (cdr ps) '()))
+         (named-item (container-named-expr args 'new_item))
+         (named-pos (container-named-expr args 'position))
+         (named-ins (container-named-expr args 'inserted))
+         (item-expr (or named-item
+                        (and (pair? user-ps) (car user-ps))))
+         (pos-expr (or named-pos
+                       (cond ((= (length user-ps) 4) (caddr user-ps))
+                             ((and (= (length user-ps) 3)
+                                   (not named-pos) (not named-ins))
+                              (cadr user-ps))
+                             (else #f))))
+         (ins-expr (or named-ins
+                       (cond ((= (length user-ps) 4)
+                              (cadddr user-ps))
+                             ((and (= (length user-ps) 3)
+                                   (not named-pos) (not named-ins))
+                              (caddr user-ps))
+                             (else #f))))
+         (item (if item-expr
+                   (container-eval-expr item-expr env)
+                   (container-make-slot-value minfo env)))
+         (items (map-items vec))
+         (idx (map-find-index-by-key minfo items item)))
+    (map-check-tampering! vec)
+    (cond
+      (idx
+       (if include?
+           (set-node-set-element! (vector-ref items idx) item)
+           (if (or pos-expr ins-expr)
+               (begin
+                 (when pos-expr
+                   (map-set-out! pos-expr env
+                                 (container-cursor-at vec idx info)))
+                 (when ins-expr
+                   (map-set-out! ins-expr env #f)))
+               (raise-constraint! "Insert duplicate element"))))
+      (else
+       (let* ((insert-at (map-lower-bound minfo items item))
+              (node (set-make-node minfo item)))
+         (map-insert-node! vec minfo insert-at node)
+         (when pos-expr
+           (map-set-out! pos-expr env
+                         (container-cursor-at vec insert-at info)))
+         (when ins-expr
+           (map-set-out! ins-expr env #t)))))
+    #f))
+
+(define (set-op-replace-element args info env)
+  (let* ((vec (container-vector-expr args env))
+         (ps (container-positional-exprs args))
+         (user-ps (if (pair? ps) (cdr ps) '()))
+         (named-pos (container-named-expr args 'position))
+         (named-item (container-named-expr args 'new_item))
+         (target-expr (or named-pos
+                          (and (pair? user-ps) (car user-ps))))
+         (new-expr (or named-item
+                       (and (>= (length user-ps) 2) (cadr user-ps))))
+         (target (container-eval-expr target-expr env))
+         (new-item (container-eval-expr new-expr env))
+         (items (map-items vec))
+         (idx (if (container-cursor-value? target)
+                  (and (map-cursor-index-valid? target)
+                       (container-cursor-index target))
+                  (map-find-index-by-key
+                   info items target))))
+    (if (not idx)
+        (raise-constraint! "Replace_Element invalid position")
+        (set-node-set-element! (vector-ref items idx) new-item))
+    #f))
+
+(define (set-op-replace args info env)
+  (let* ((triple (set-arg-container-item args env))
+         (vec (car triple))
+         (minfo (cadr triple))
+         (item (caddr triple))
+         (items (map-items vec))
+         (idx (map-find-index-by-key minfo items item)))
+    (if (not idx)
+        (raise-constraint! "Replace element not found in set")
+        (set-node-set-element! (vector-ref items idx) item))
+    #f))
+
+(define (set-op-delete args info env)
+  (let* ((vec (container-vector-expr args env))
+         (minfo (or (set-info-for-container vec) info))
+         (ps (container-positional-exprs args))
+         (user-ps (if (pair? ps) (cdr ps) '()))
+         (named-pos (container-named-expr args 'position))
+         (named-item (container-named-expr args 'item))
+         (target-expr (or named-pos named-item
+                          (and (pair? user-ps) (car user-ps))))
+         (target (container-eval-expr target-expr env))
+         (items (map-items vec))
+         (idx (if (container-cursor-value? target)
+                  (and (map-cursor-index-valid? target)
+                       (container-cursor-index target))
+                  (map-find-index-by-key minfo items target))))
+    (map-check-tampering! vec)
+    (if (not idx)
+        (if named-item
+            (raise-constraint! "Delete element not found in set")
+            (raise-constraint! "Delete invalid position"))
+        (map-delete-range! vec idx 1))
+    #f))
+
+(define (set-op-exclude args info env)
+  (let* ((triple (set-arg-container-item args env))
+         (vec (car triple))
+         (minfo (cadr triple))
+         (item (caddr triple))
+         (items (map-items vec))
+         (idx (map-find-index-by-key minfo items item)))
+    (map-check-tampering! vec)
+    (when idx (map-delete-range! vec idx 1))
+    #f))
+
+(define (set-op-delete-first args info env)
+  (let* ((vec (container-vector-expr args env))
+         (count-expr (or (container-named-expr args 'count)
+                         (container-arg-expr args 'count 1)))
+         (count (if count-expr (container-eval-expr count-expr env) 1)))
+    (map-check-tampering! vec)
+    (map-delete-range! vec 0 count)
+    #f))
+
+(define (set-op-delete-last args info env)
+  (let* ((vec (container-vector-expr args env))
+         (count-expr (or (container-named-expr args 'count)
+                         (container-arg-expr args 'count 1)))
+         (count (if count-expr (container-eval-expr count-expr env) 1))
+         (n (map-length vec)))
+    (map-check-tampering! vec)
+    (map-delete-range! vec (max 0 (- n count)) count)
+    #f))
+
+(define (set-op-clear args info env)
+  (let ((vec (container-vector-expr args env)))
+    (container-check-tampering! vec)
+    (map-set-items! vec (make-vector 0))
+    (container-storage-set-tampered! (container-vector-storage vec) #f)
+    (map-clear-ref-tampered! (container-vector-storage vec))
+    #f))
+
+(define (set-op-find args info env)
+  (let* ((triple (set-arg-container-item args env))
+         (vec (car triple))
+         (minfo (cadr triple))
+         (item (caddr triple))
+         (idx (map-find-index-by-key minfo (map-items vec) item)))
+    (if idx
+        (container-cursor-at vec idx info)
+        (map-no-element info))))
+
+(define (set-op-floor args info env)
+  (let* ((triple (set-arg-container-item args env))
+         (vec (car triple))
+         (minfo (cadr triple))
+         (item (caddr triple))
+         (items (map-items vec))
+         (n (vector-length items))
+         (i (map-lower-bound minfo items item)))
+    (let ((idx (cond ((and (< i n)
+                           (map-key-equal? minfo
+                                           (map-node-key (vector-ref items i))
+                                           item))
+                      i)
+                     ((> i 0) (- i 1))
+                     (else #f))))
+      (if idx
+          (container-cursor-at vec idx info)
+          (map-no-element info)))))
+
+(define (set-op-ceiling args info env)
+  (let* ((triple (set-arg-container-item args env))
+         (vec (car triple))
+         (minfo (cadr triple))
+         (item (caddr triple))
+         (items (map-items vec))
+         (i (map-lower-bound minfo items item)))
+    (if (>= i (vector-length items))
+        (map-no-element info)
+        (container-cursor-at vec i info))))
+
+(define (set-op-contains args info env)
+  (let* ((triple (set-arg-container-item args env))
+         (vec (car triple))
+         (minfo (cadr triple))
+         (item (caddr triple)))
+    (if (map-find-index-by-key minfo (map-items vec) item) #t #f)))
+
+(define (set-op-equivalent-elements args info env)
+  (let* ((left (container-eval-expr (container-arg-expr args 'left 0) env))
+         (right (container-eval-expr (container-arg-expr args 'right 1) env)))
+    (if (map-key-equal? info left right) #t #f)))
+
+(define (set-op-query args info env)
+  (let* ((resolved (map-resolve-node args info env))
+         (node (car resolved))
+         (storage (cadr resolved))
+         (elem-location (map-node-element-location node))
+         (ps (container-positional-exprs args))
+         (process-expr (or (container-named-expr args 'process)
+                           (and (pair? ps) (car (reverse ps))))))
+    (let ((callback (container-callback-procedure
+                     (container-eval-expr process-expr env)))
+          (saved (container-storage-tampered? storage)))
+      (container-storage-set-tampered! storage #t)
+      (guard (e (#t (container-storage-set-tampered! storage saved) (raise e)))
+        (container-call-location callback elem-location env))
+      (container-storage-set-tampered! storage saved)
+      #f)))
+
+(define (set-op-algebra args info env op)
+  (let ((left-expr (container-named-expr args 'left))
+        (right-expr (container-named-expr args 'right))
+        (source-expr (container-named-expr args 'source)))
+    (if (and left-expr right-expr)
+        (let* ((left (container-eval-expr left-expr env))
+               (right (container-eval-expr right-expr env))
+               (minfo (or (set-info-for-container left) info)))
+          (set-algebra-value op left right minfo))
+        (let* ((target (container-vector-expr args env))
+               (minfo (or (set-info-for-container target) info))
+               (source (if source-expr
+                           (container-eval-expr source-expr env)
+                           (let ((ps (container-positional-exprs args)))
+                             (if (and (pair? ps) (pair? (cdr ps)))
+                                 (container-eval-expr (cadr ps) env)
+                                 (ada-internal-error "set operation missing Source")))))
+               (result (set-algebra-value op target source minfo)))
+          (map-check-tampering! target)
+          (map-set-items! target (map-copy-items (map-items result)))
+          #f))))
+
+(define (set-op-overlap args info env)
+  (let* ((left (container-eval-expr (container-arg-expr args 'left 0) env))
+         (right (container-eval-expr (container-arg-expr args 'right 1) env))
+         (minfo (or (set-info-for-container left) info))
+         (litems (map-items left))
+         (ritems (map-items right))
+         (found #f))
+    (let loop ((i 0))
+      (when (and (not found) (< i (vector-length litems)))
+        (if (map-find-index-by-key minfo ritems
+                                   (map-node-key (vector-ref litems i)))
+            (set! found #t)
+            (loop (+ i 1)))))
+    found))
+
+(define (set-op-is-subset args info env)
+  (let* ((subset (container-eval-expr (container-arg-expr args 'subset 0) env))
+         (of-set (container-eval-expr (container-arg-expr args 'of_set 1) env))
+         (minfo (or (set-info-for-container of-set) info))
+         (sitems (map-items subset))
+         (oitems (map-items of-set))
+         (ok #t))
+    (let loop ((i 0))
+      (when (and ok (< i (vector-length sitems)))
+        (if (map-find-index-by-key minfo oitems
+                                   (map-node-key (vector-ref sitems i)))
+            (loop (+ i 1))
+            (set! ok #f))))
+    ok))
+
+(define (set-op-equivalent-sets args info env)
+  (let* ((left (container-eval-expr (container-arg-expr args 'left 0) env))
+         (right (container-eval-expr (container-arg-expr args 'right 1) env)))
+    (if (value-equal? left right) #t #f)))
+
+(define (container-set-binary-op op left right)
+  (let ((linfo (and (container-vector-value? left)
+                    (set-info-for-container left)))
+        (rinfo (and (container-vector-value? right)
+                    (set-info-for-container right))))
+    (if (and linfo rinfo (memq op '(- and or xor)))
+        (let ((algebra-op (case op
+                            ((-) 'difference)
+                            ((and) 'intersection)
+                            ((or) 'union)
+                            ((xor) 'symmetric-difference))))
+          (set-algebra-value algebra-op left right linfo))
+        #f)))
+
+(define (set-remove-node-from-storage! storage node)
+  (let* ((items (container-storage-items storage))
+         (n (vector-length items))
+         (idx (let loop ((i 0))
+                (cond ((>= i n) #f)
+                      ((eq? (vector-ref items i) node) i)
+                      (else (loop (+ i 1)))))))
+    (when idx
+      (let ((out (make-vector (- n 1))))
+        (let loop ((i 0) (k 0))
+          (when (< i n)
+            (if (= i idx)
+                (loop (+ i 1) k)
+                (begin
+                  (vector-set! out k (vector-ref items i))
+                  (loop (+ i 1) (+ k 1))))))
+        (container-storage-set-items! storage out)))))
+
+(define (install-ordered-sets-package! name frame env element-type
+                                       less-comparator eq-comparator)
+  (let* ((pkg (symbol->string name))
+         (count-type (or (lookup-type 'count_type env)
+                         (lookup-type 'integer env)))
+         (bool-type (lookup-type 'boolean env))
+         (set-type (make-container-vector-type
+                    (string->symbol (string-append pkg ".set"))
+                    element-type element-type #f 0))
+         (cursor-type (make-container-cursor-type
+                       (string->symbol (string-append pkg ".cursor"))
+                       set-type))
+         (element-access-type
+          (make-access-type
+           (string->symbol (string-append pkg ".element_access"))
+           element-type))
+         (constant-ref-type
+          (make-record-type
+           (string->symbol
+            (string-append pkg ".constant_reference_type"))
+           (list (list 'element element-access-type))))
+         (ref-type
+          (make-record-type
+           (string->symbol (string-append pkg ".reference_type"))
+           (list (list 'element element-access-type))))
+         (node-type
+          (make-record-type
+           (string->symbol (string-append pkg ".node"))
+           (list (list 'key element-type)
+                 (list 'element element-type))))
+         (info (append (container-info set-type cursor-type count-type
+                                       element-type 0 constant-ref-type
+                                       ref-type element-access-type)
+                       (list 'set node-type element-type
+                             less-comparator eq-comparator)))
+         (params (append
+                  (container-broad-params info)
+                  (list (list 'item 'in element-type #t)
+                        (list 'inserted 'out bool-type #t)
+                        (list 'left 'in element-type #t)
+                        (list 'right 'in element-type #t)
+                        (list 'subset 'in set-type #t)
+                        (list 'of_set 'in set-type #t)))))
+    (mark-tagged-type! (type-name set-type) #f)
+    (mark-tagged-type! (type-name cursor-type) #f)
+    (define-type! 'set set-type (list frame))
+    (define-type! 'cursor cursor-type (list frame))
+    (define-type! 'constant_reference_type constant-ref-type (list frame))
+    (define-type! 'reference_type ref-type (list frame))
+    (define-object! 'empty_set
+                    (make-cell set-type #f
+                               (make-container-vector-value
+                                set-type
+                                (make-container-storage 0 (make-vector 0))))
+                    (list frame))
+    (define-object! 'no_element
+                    (make-cell cursor-type #f (map-no-element info))
+                    (list frame))
+    (for-each
+     (lambda (entry)
+       (define-proc!
+        (car entry)
+        (make-procedure (car entry) params (cadr entry) #f
+                        (list 'container-op (caddr entry) info) env)
+        (list frame)))
+     (list
+      (list 'insert #f 'set_insert)
+      (list 'include #f 'set_include)
+      (list 'replace #f 'set_replace)
+      (list 'replace_element #f 'set_replace_element)
+      (list 'assign #f 'map_assign)
+      (list 'move #f 'map_move)
+      (list 'copy set-type 'map_copy)
+      (list 'clear #f 'set_clear)
+      (list 'delete #f 'set_delete)
+      (list 'delete_first #f 'set_delete_first)
+      (list 'delete_last #f 'set_delete_last)
+      (list 'exclude #f 'set_exclude)
+      (list 'length count-type 'set_len)
+      (list 'is_empty bool-type 'set_is_empty)
+      (list 'first cursor-type 'set_first)
+      (list 'last cursor-type 'set_last)
+      (list 'first_element element-type 'set_first_element)
+      (list 'last_element element-type 'set_last_element)
+      (list 'element element-type 'set_element)
+      (list 'equivalent_elements bool-type 'set_equivalent_elements)
+      (list 'find cursor-type 'set_find)
+      (list 'floor cursor-type 'set_floor)
+      (list 'ceiling cursor-type 'set_ceiling)
+      (list 'contains bool-type 'set_contains)
+      (list 'has_element bool-type 'has_element)
+      (list 'next cursor-type 'next)
+      (list 'previous cursor-type 'previous)
+      (list 'query_element #f 'set_query)
+      (list 'iterate set-type 'map_iterate)
+      (list 'reverse_iterate #f 'map_reverse_iterate)
+      (list 'constant_reference constant-ref-type 'map_constant_reference)
+      (list 'reference ref-type 'map_reference)
+      (list 'union set-type 'set_union)
+      (list 'intersection set-type 'set_intersection)
+      (list 'difference set-type 'set_difference)
+      (list 'symmetric_difference set-type 'set_symmetric_difference)
+      (list 'equivalent_sets bool-type 'set_equivalent_sets)
+      (list 'overlap bool-type 'set_overlap)
+      (list 'is_subset bool-type 'set_is_subset)))
+    (register-map-package! name info)
+    (register-package-frame! name frame)
+    (mirror-package! name frame env)))
+
+;;; Generic_Keys child package for Ordered_Sets / Ordered_Maps extension
+
+(define (gkinfo-parent g) (list-ref g 1))
+(define (gkinfo-key-type g) (list-ref g 2))
+(define (gkinfo-key-fn g) (list-ref g 3))
+(define (gkinfo-less g) (list-ref g 4))
+(define (gkinfo-equal g) (list-ref g 5))
+(define (gkinfo-reference-type g) (list-ref g 6))
+
+(define (gk-key-equal? g a b)
+  (let ((cmp (gkinfo-equal g)))
+    (if (memq cmp '(< <= > >= = /=))
+        (if (eq? cmp '=)
+            (value-equal? a b)
+            (compare-values a b cmp))
+        (value-equal? a b))))
+
+(define (gk-node-key g node)
+  ((gkinfo-key-fn g) (map-node-element node)))
+
+(define (gk-find-index g items key)
+  (let ((n (vector-length items)))
+    (let loop ((i 0))
+      (cond ((>= i n) #f)
+            ((gk-key-equal? g (gk-node-key g (vector-ref items i)) key)
+             i)
+            (else (loop (+ i 1)))))))
+
+(define (gk-lower-bound g items key)
+  (let ((n (vector-length items))
+        (less (gkinfo-less g)))
+    (let loop ((i 0))
+      (if (>= i n)
+          n
+          (if (container-sort-less? less
+                                    (gk-node-key g (vector-ref items i))
+                                    key)
+              (loop (+ i 1))
+              i)))))
+
+(define (gk-container-key-args args env g)
+  (let* ((vec (container-vector-expr args env))
+         (pinfo (or (set-info-for-container vec)
+                    (map-info-for-container vec)
+                    (gkinfo-parent g)))
+         (named-key (container-named-expr args 'key))
+         (ps (container-positional-exprs args))
+         (key-expr (or named-key
+                       (and (pair? ps) (pair? (cdr ps)) (cadr ps)))))
+    (if (not key-expr)
+        (ada-internal-error "Generic_Keys operation missing Key argument")
+        (list vec pinfo (container-eval-expr key-expr env)))))
+
+(define (gk-resolve-node args g env)
+  (let* ((parent (gkinfo-parent g))
+         (named-key (container-named-expr args 'key))
+         (named-pos (container-named-expr args 'position)))
+    (cond
+      (named-pos
+       (let* ((cursor (container-eval-expr named-pos env))
+              (pinfo (or (set-info-for-container
+                          (make-container-vector-value
+                           (container-cursor-value-type cursor)
+                           (container-cursor-storage cursor)))
+                         parent))
+              (node (map-node-for-cursor pinfo cursor)))
+         (list node (container-cursor-storage cursor) pinfo)))
+      (named-key
+       (let* ((vec (container-vector-expr args env))
+              (pinfo (or (set-info-for-container vec)
+                         (map-info-for-container vec)
+                         parent))
+              (key (container-eval-expr named-key env))
+              (items (map-items vec))
+              (idx (gk-find-index g items key)))
+         (if (not idx)
+             (raise-constraint! "key not found in Generic_Keys container")
+             (list (vector-ref items idx)
+                   (container-vector-storage vec) pinfo))))
+      (else
+       (let* ((ps (container-positional-exprs args))
+              (values (map (lambda (e) (container-eval-expr e env)) ps)))
+         (cond
+           ((and (pair? values) (container-cursor-value? (car values)))
+            (let* ((cursor (car values))
+                   (pinfo (or (map-info-for-cursor cursor) parent))
+                   (node (map-node-for-cursor pinfo cursor)))
+              (list node (container-cursor-storage cursor) pinfo)))
+           ((and (pair? values) (container-vector-value? (car values))
+                 (pair? (cdr values)))
+            (let* ((vec (car values))
+                   (pinfo (or (set-info-for-container vec)
+                              (map-info-for-container vec)
+                              parent))
+                   (key (cadr values))
+                   (items (map-items vec))
+                   (idx (gk-find-index g items key)))
+              (if (not idx)
+                  (raise-constraint! "key not found in Generic_Keys container")
+                  (list (vector-ref items idx)
+                        (container-vector-storage vec) pinfo))))
+           (else (ada-internal-error "invalid Generic_Keys selector"))))))))
+
+(define (gk-op-key args g env)
+  (let* ((resolved (gk-resolve-node args g env))
+         (node (car resolved)))
+    (gk-node-key g node)))
+
+(define (gk-op-element args g env)
+  (let* ((triple (gk-container-key-args args env g))
+         (vec (car triple))
+         (pinfo (cadr triple))
+         (key (caddr triple))
+         (items (map-items vec))
+         (idx (gk-find-index g items key)))
+    (if (not idx)
+        (raise-constraint! "Generic_Keys Element key not found")
+        (copy-value (map-node-element (vector-ref items idx))))))
+
+(define (gk-op-replace args g env)
+  (let* ((triple (gk-container-key-args args env g))
+         (vec (car triple))
+         (pinfo (cadr triple))
+         (key (caddr triple))
+         (ps (container-positional-exprs args))
+         (user-ps (if (pair? ps) (cdr ps) '()))
+         (new-expr (or (container-named-expr args 'new_item)
+                       (and (>= (length user-ps) 2) (cadr user-ps))))
+         (new-item (container-eval-expr new-expr env))
+         (items (map-items vec))
+         (idx (gk-find-index g items key)))
+    (if (not idx)
+        (raise-constraint! "Generic_Keys Replace key not found")
+        (set-node-set-element! (vector-ref items idx) new-item))
+    #f))
+
+(define (gk-op-delete args g env exclude?)
+  (let* ((triple (gk-container-key-args args env g))
+         (vec (car triple))
+         (key (caddr triple))
+         (items (map-items vec))
+         (idx (gk-find-index g items key)))
+    (map-check-tampering! vec)
+    (cond
+      (idx (map-delete-range! vec idx 1))
+      (exclude? #f)
+      (else (raise-constraint! "Generic_Keys Delete key not found")))
+    #f))
+
+(define (gk-op-find args g env mode)
+  (let* ((triple (gk-container-key-args args env g))
+         (vec (car triple))
+         (pinfo (cadr triple))
+         (key (caddr triple))
+         (items (map-items vec))
+         (parent (gkinfo-parent g)))
+    (let ((idx
+           (case mode
+             ((find) (gk-find-index g items key))
+             ((floor)
+              (let* ((n (vector-length items))
+                     (i (gk-lower-bound g items key)))
+                (cond ((and (< i n)
+                            (gk-key-equal?
+                             g (gk-node-key g (vector-ref items i)) key))
+                       i)
+                      ((> i 0) (- i 1))
+                      (else #f))))
+             ((ceiling)
+              (let ((i (gk-lower-bound g items key)))
+                (if (>= i (vector-length items)) #f i))))))
+      (if idx
+          (container-cursor-at vec idx parent)
+          (map-no-element parent)))))
+
+(define (gk-op-contains args g env)
+  (let* ((triple (gk-container-key-args args env g))
+         (vec (car triple))
+         (key (caddr triple)))
+    (if (gk-find-index g (map-items vec) key) #t #f)))
+
+(define (gk-op-equivalent-keys args g env)
+  (let* ((left (container-eval-expr (container-arg-expr args 'left 0) env))
+         (right (container-eval-expr (container-arg-expr args 'right 1) env)))
+    (if (gk-key-equal? g left right) #t #f)))
+
+(define (gk-op-reference args g env preserve?)
+  (let* ((resolved (gk-resolve-node args g env))
+         (node (car resolved))
+         (storage (cadr resolved))
+         (pinfo (caddr resolved))
+         (elem-type (container-info-element-type pinfo))
+         (base-location (map-node-element-location node)))
+    (if preserve?
+        (let* ((old-key (gk-node-key g node))
+               (location
+                (make-location
+                 elem-type #t
+                 (lambda () (location-get base-location))
+                 (lambda (new-value)
+                   (let ((new-key ((gkinfo-key-fn g) new-value)))
+                     (if (gk-key-equal? g new-key old-key)
+                         (set-node-set-element! node new-value)
+                         (begin
+                           (set-remove-node-from-storage! storage node)
+                           (raise-program-error!
+                            "Reference_Preserving_Key key changed")))))))
+               (access-type (container-info-element-access-type pinfo))
+               (access (make-access-value access-type location))
+               (ref-type (gkinfo-reference-type g)))
+          (map-mark-ref-tampered! storage)
+          (make-record-value
+           ref-type
+           (list (cons 'element (make-cell access-type #t access)))))
+        (let* ((ref-type (container-info-constant-reference-type pinfo))
+               (access-type (container-info-element-access-type pinfo))
+               (access (make-access-value access-type base-location)))
+          (map-mark-ref-tampered! storage)
+          (make-record-value
+           ref-type
+           (list (cons 'element (make-cell access-type #t access))))))))
+
+(define (gk-op-update-preserving-key args g env)
+  (let* ((vec (container-vector-expr args env))
+         (pinfo (or (set-info-for-container vec)
+                    (map-info-for-container vec)
+                    (gkinfo-parent g)))
+         (pos-expr (or (container-named-expr args 'position)
+                       (let ((ps (container-positional-exprs args)))
+                         (and (pair? ps) (pair? (cdr ps)) (cadr ps)))))
+         (cursor (container-eval-expr pos-expr env))
+         (node (map-node-for-cursor pinfo cursor))
+         (storage (container-vector-storage vec))
+         (old-key (gk-node-key g node))
+         (ps (container-positional-exprs args))
+         (process-expr (or (container-named-expr args 'process)
+                           (and (pair? ps) (car (reverse ps)))))
+         (callback (container-callback-procedure
+                    (container-eval-expr process-expr env)))
+         (saved (container-storage-tampered? storage)))
+    (container-storage-set-tampered! storage #t)
+    (guard (e (#t (container-storage-set-tampered! storage saved) (raise e)))
+      (container-call-location callback (map-node-element-location node) env))
+    (let* ((new-element (map-node-element node))
+           (new-key ((gkinfo-key-fn g) new-element)))
+      (set-node-set-element! node new-element)
+      (container-storage-set-tampered! storage saved)
+      (when (not (gk-key-equal? g new-key old-key))
+        (set-remove-node-from-storage! storage node)
+        (raise-program-error! "Update_Element_Preserving_Key key changed")))
+    #f))
+
+(define (install-generic-keys-package! name frame env parent-name
+                                       key-type key-fn less-comparator eq-comparator)
+  (let* ((parent-info (or (map-package-info parent-name)
+                          (ada-internal-error
+                           "Generic_Keys parent container package not found")))
+         (parent-cursor-type (container-info-cursor-type parent-info))
+         (parent-element-type (container-info-element-type parent-info))
+         (parent-access-type (container-info-element-access-type parent-info))
+         (parent-const-ref-type (container-info-constant-reference-type parent-info))
+         (pkg (symbol->string name))
+         (bool-type (lookup-type 'boolean env))
+         (ref-type (make-record-type
+                    (string->symbol (string-append pkg ".reference_type"))
+                    (list (list 'element parent-access-type))))
+         (g (list 'generic-keys parent-info key-type key-fn
+                  less-comparator eq-comparator ref-type))
+         (params (append
+                  (container-broad-params parent-info)
+                  (list (list 'container 'in-out
+                              (container-info-vector-type parent-info) #t)
+                        (list 'key 'in key-type #t)
+                        (list 'left 'in key-type #t)
+                        (list 'right 'in key-type #t)))))
+    (mark-tagged-type! (type-name ref-type) #f)
+    (define-type! 'reference_type ref-type (list frame))
+    (define-type! 'constant_reference_type parent-const-ref-type (list frame))
+    (for-each
+     (lambda (entry)
+       (define-proc!
+        (car entry)
+        (make-procedure (car entry) params (cadr entry) #f
+                        (list 'container-op (caddr entry) g) env)
+        (list frame)))
+     (list
+      (list 'key key-type 'gk_key)
+      (list 'element parent-element-type 'gk_element)
+      (list 'replace #f 'gk_replace)
+      (list 'exclude #f 'gk_exclude)
+      (list 'delete #f 'gk_delete)
+      (list 'find parent-cursor-type 'gk_find)
+      (list 'floor parent-cursor-type 'gk_floor)
+      (list 'ceiling parent-cursor-type 'gk_ceiling)
+      (list 'contains bool-type 'gk_contains)
+      (list 'equivalent_keys bool-type 'gk_equivalent_keys)
+      (list 'constant_reference parent-const-ref-type 'gk_constant_reference)
+      (list 'reference_preserving_key ref-type 'gk_reference_preserving_key)
+      (list 'update_element_preserving_key #f 'gk_update_preserving_key)))
+    (mirror-package! name frame env)))
+
 (define (install-vector-sorting-package! name frame env parent-name comparator)
   (let* ((vinfo (vector-package-info parent-name))
          (linfo (list-package-info parent-name))
@@ -2560,6 +3415,48 @@
     ((map_reverse_iterate) (map-op-reverse-iterate arg-asts info caller-env))
     ((map_reference) (map-op-reference arg-asts info caller-env #f))
     ((map_constant_reference) (map-op-reference arg-asts info caller-env #t))
+    ((set_insert) (set-op-insert arg-asts info caller-env #f))
+    ((set_include) (set-op-insert arg-asts info caller-env #t))
+    ((set_replace) (set-op-replace arg-asts info caller-env))
+    ((set_replace_element) (set-op-replace-element arg-asts info caller-env))
+    ((set_clear) (set-op-clear arg-asts info caller-env))
+    ((set_delete) (set-op-delete arg-asts info caller-env))
+    ((set_delete_first) (set-op-delete-first arg-asts info caller-env))
+    ((set_delete_last) (set-op-delete-last arg-asts info caller-env))
+    ((set_exclude) (set-op-exclude arg-asts info caller-env))
+    ((set_len) (set-op-length arg-asts info caller-env))
+    ((set_is_empty) (set-op-is-empty arg-asts info caller-env))
+    ((set_first) (set-op-first arg-asts info caller-env))
+    ((set_last) (set-op-last arg-asts info caller-env))
+    ((set_first_element) (set-op-first-element arg-asts info caller-env))
+    ((set_last_element) (set-op-last-element arg-asts info caller-env))
+    ((set_element) (set-op-element arg-asts info caller-env))
+    ((set_equivalent_elements) (set-op-equivalent-elements arg-asts info caller-env))
+    ((set_find) (set-op-find arg-asts info caller-env))
+    ((set_floor) (set-op-floor arg-asts info caller-env))
+    ((set_ceiling) (set-op-ceiling arg-asts info caller-env))
+    ((set_contains) (set-op-contains arg-asts info caller-env))
+    ((set_query) (set-op-query arg-asts info caller-env))
+    ((set_union) (set-op-algebra arg-asts info caller-env 'union))
+    ((set_intersection) (set-op-algebra arg-asts info caller-env 'intersection))
+    ((set_difference) (set-op-algebra arg-asts info caller-env 'difference))
+    ((set_symmetric_difference) (set-op-algebra arg-asts info caller-env 'symmetric-difference))
+    ((set_equivalent_sets) (set-op-equivalent-sets arg-asts info caller-env))
+    ((set_overlap) (set-op-overlap arg-asts info caller-env))
+    ((set_is_subset) (set-op-is-subset arg-asts info caller-env))
+    ((gk_key) (gk-op-key arg-asts info caller-env))
+    ((gk_element) (gk-op-element arg-asts info caller-env))
+    ((gk_replace) (gk-op-replace arg-asts info caller-env))
+    ((gk_exclude) (gk-op-delete arg-asts info caller-env #t))
+    ((gk_delete) (gk-op-delete arg-asts info caller-env #f))
+    ((gk_find) (gk-op-find arg-asts info caller-env 'find))
+    ((gk_floor) (gk-op-find arg-asts info caller-env 'floor))
+    ((gk_ceiling) (gk-op-find arg-asts info caller-env 'ceiling))
+    ((gk_contains) (gk-op-contains arg-asts info caller-env))
+    ((gk_equivalent_keys) (gk-op-equivalent-keys arg-asts info caller-env))
+    ((gk_constant_reference) (gk-op-reference arg-asts info caller-env #f))
+    ((gk_reference_preserving_key) (gk-op-reference arg-asts info caller-env #t))
+    ((gk_update_preserving_key) (gk-op-update-preserving-key arg-asts info caller-env))
     ((map_capacity) (map-op-capacity arg-asts info caller-env))
     ((map_reserve) (map-op-reserve arg-asts info caller-env))
     ((map_copy) (map-op-copy arg-asts info caller-env))
