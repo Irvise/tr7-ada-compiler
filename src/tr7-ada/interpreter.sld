@@ -36,6 +36,7 @@
           (tr7-ada representations)
           (tr7-ada attributes)
           (tr7-ada controlled)
+          (tr7-ada unchecked)
           (tr7-ada tasking)
           (tr7-ada containers)
           (tr7-ada names)
@@ -2477,6 +2478,8 @@
      (make-container-cursor-value type #f -1))
     (else (ada-internal-error (string-append "cannot default this type: " (display-to-string type))))))
 
+
+(set-unchecked-default-value! default-value)
 
 (define (default-component-value type env)
   (let ((value (if *component-default-override*
@@ -5561,15 +5564,13 @@
   (set! *task-completing* (remove-eq task *task-completing*)))
 
 (define (defer-task-activation! parent task)
-  (unless (and (memq parent *task-completing*)
-               #f)
-    (let ((entry (assq parent *deferred-task-activations*)))
-      (if entry
-          (unless (memq task (cdr entry))
-            (set-cdr! entry (append (cdr entry) (list task))))
-          (set! *deferred-task-activations*
-                (cons (cons parent (list task))
-                      *deferred-task-activations*))))))
+  (let ((entry (assq parent *deferred-task-activations*)))
+    (if entry
+        (unless (memq task (cdr entry))
+          (set-cdr! entry (append (cdr entry) (list task))))
+        (set! *deferred-task-activations*
+              (cons (cons parent (list task))
+                    *deferred-task-activations*)))))
 
 (define (run-deferred-tasks! parent)
   (let ((entry (assq parent *deferred-task-activations*)))
@@ -10518,6 +10519,31 @@
        (if name (list 'type-ref name) spec)))
     (else spec)))
 
+(define (resolve-generic-formal-package-actual formal actual-spec env)
+  (let* ((expr (generic-actual-expression actual-spec))
+         (pkg-name (generic-actual-subprogram-name expr))
+         (pkg-name (or (and pkg-name (expand-package-alias pkg-name))
+                       pkg-name))
+         (pkg-frame (and pkg-name (find-package-frame pkg-name))))
+    (if (not pkg-frame)
+        (ada-internal-error
+         (string-append
+          "generic package actual not found: "
+          (if pkg-name (symbol->string pkg-name) "<invalid>")))
+        (let* ((formal-target (caddr formal))
+               (origin-entry (and pkg-name
+                                  (assq pkg-name *package-instance-origins*)))
+               (origin (and origin-entry (cdr origin-entry))))
+          (when (and (symbol? formal-target)
+                     (not (equal? (or origin pkg-name) formal-target)))
+            (ada-internal-error
+             (string-append
+              "generic formal package actual '"
+              (symbol->string pkg-name)
+              "' is not an instance of '"
+              (symbol->string formal-target) "'")))
+          (list pkg-name pkg-frame)))))
+
 (define (subprogram-instance-from-formals target formals actual-specs env name)
   (let* ((expanded (expand-generic-formals formals))
          (n (length expanded))
@@ -10607,49 +10633,23 @@
                                        clone-env)))))
               ((eq? tag 'package)
                (let* ((formal-name (cadr formal))
-                      (formal-target (caddr formal))
                       (spec (vector-ref slots i))
-                      (pkg-name
-                       (generic-actual-subprogram-name
-                        (generic-actual-expression spec)))
-                      (pkg-name (or (and pkg-name
-                                         (expand-package-alias pkg-name))
-                                    pkg-name))
-                      (pkg-frame (and pkg-name
-                                      (find-package-frame pkg-name)))
-                      (origin-entry (and pkg-name
-                                         (assq pkg-name
-                                               *package-instance-origins*)))
-                      (origin (and origin-entry (cdr origin-entry))))
-                 (if (not pkg-frame)
-                     (ada-internal-error
-                      (string-append
-                       "generic package actual not found: "
-                       (if pkg-name
-                           (symbol->string pkg-name)
-                           "<invalid>")))
-                     (begin
-                       (when (and (symbol? formal-target)
-                                  (not (equal? (or origin pkg-name)
-                                               formal-target)))
-                         (ada-internal-error
-                          (string-append
-                           "generic formal package actual '"
-                           (symbol->string pkg-name)
-                           "' is not an instance of '"
-                           (symbol->string formal-target) "'")))
-                       (mirror-package! formal-name pkg-frame clone-env)
-                       (register-package-frame! formal-name pkg-frame)
-                       (for-each
-                        (lambda (type-entry)
-                          (let ((type-name (car type-entry))
-                                (type-desc (cdr type-entry)))
-                            (define-type! type-name type-desc clone-env)
-                            (unless (assq type-name subst)
-                              (set! subst
-                                    (cons (cons type-name type-desc)
-                                          subst)))))
-                        (reverse (frame-slot pkg-frame 1)))))))
+                      (resolved
+                       (resolve-generic-formal-package-actual
+                        formal spec env))
+                      (pkg-frame (cadr resolved)))
+                 (mirror-package! formal-name pkg-frame clone-env)
+                 (register-package-frame! formal-name pkg-frame)
+                 (for-each
+                  (lambda (type-entry)
+                    (let ((type-name (car type-entry))
+                          (type-desc (cdr type-entry)))
+                      (define-type! type-name type-desc clone-env)
+                      (unless (assq type-name subst)
+                        (set! subst
+                              (cons (cons type-name type-desc)
+                                    subst)))))
+                  (reverse (frame-slot pkg-frame 1)))))
               ((eq? tag 'subprogram)
                (let* ((default (and (>= (length formal) 6)
                                     (list-ref formal 5)))
@@ -11489,311 +11489,6 @@
            items)))
     (set! *protected-bodies*
           (cons (cons name ops) *protected-bodies*))))
-
-(define (enum-type-codes type)
-  (or (type-representation-get (type-name type) 'enum_codes)
-      (let loop ((i 0) (n (length (enum-literals type))) (acc '()))
-        (if (= i n) (reverse acc)
-            (loop (+ i 1) n (cons i acc))))))
-
-(define (enum-value-code type value)
-  (let* ((codes (enum-type-codes type))
-         (index (enum-value-index value)))
-    (if (and (>= index 0) (< index (length codes)))
-        (list-ref codes index)
-        index)))
-
-(define (enum-value-from-code type code)
-  (let ((codes (enum-type-codes type)))
-    (let loop ((cs codes) (i 0))
-      (cond
-        ((null? cs)
-         (let ((lits (enum-literals type)))
-           (if (and (exact-integer-value? code)
-                    (>= code 0) (< code (length lits)))
-               (make-enum-value type code)
-               (make-enum-value type 0))))
-        ((and (number? (car cs)) (number? code)
-              (= (comparison-value (car cs)) (comparison-value code)))
-         (make-enum-value type i))
-        (else (loop (cdr cs) (+ i 1)))))))
-
-(define (bits->unsigned value bits)
-  (if (<= bits 0)
-      0
-      (let ((modulus (expt 2 bits)))
-        (modulo (if (exact-integer-value? value)
-                    value
-                    (exact (round (asan-flonum value))))
-                modulus))))
-
-(define (signed-from-bits value bits target-type)
-  (if (and (exact-integer-value? value)
-           (scalar-type? target-type)
-           (eq? (scalar-base target-type) 'integer)
-           (scalar-low target-type)
-           (number? (scalar-low target-type))
-           (< (scalar-low target-type) 0)
-           (> bits 0)
-           (>= value (expt 2 (- bits 1))))
-      (- value (expt 2 bits))
-      value))
-
-(define (scalar-bit-pattern type value)
-  (let* ((bits (type-size-bits type))
-         (base (and (pair? type) (scalar-type? type) (scalar-base type))))
-    (cond
-      ((eq? base 'boolean) (if value 1 0))
-      ((eq? base 'character) (char->integer value))
-      ((eq? base 'float)
-       (bits->unsigned (if (number? value)
-                           (exact (round (asan-flonum value)))
-                           0)
-                       bits))
-      ((number? value) (bits->unsigned value bits))
-      ((char? value) (char->integer value))
-      ((boolean-value? value) (if value 1 0))
-      (else 0))))
-
-(define (value->bit-pattern type value)
-  (cond
-    ((not (pair? type)) 0)
-    ((enum-type? type)
-     (bits->unsigned (if (enum-value? value)
-                         (enum-value-code type value)
-                         (if (number? value)
-                             value
-                             (enum-value-code (enum-value-type value) value)))
-                     (type-size-bits type)))
-    ((scalar-type? type) (scalar-bit-pattern type value))
-    ((record-type? type)
-     (if (record-value? value)
-         (let loop ((infos (record-layout-infos type)) (pattern 0))
-           (if (null? infos)
-               pattern
-               (let* ((info (car infos))
-                      (fname (car info))
-                      (ftype (cadr info))
-                      (start (list-ref info 5))
-                      (width (list-ref info 6))
-                      (entry (assq fname (record-value-fields value)))
-                      (fvalue (if entry (location-get (cdr entry))
-                                  (default-value ftype)))
-                      (fpattern (bits->unsigned
-                                 (value->bit-pattern ftype fvalue)
-                                 width)))
-                 (loop (cdr infos)
-                       (+ pattern
-                          (* fpattern (expt 2 start)))))))
-         0))
-    ((array-type? type)
-     (if (array-value? value)
-         (let ((elem-type (array-element-type type))
-               (comp-bits (type-component-size-bits type))
-               (elems (array-value-elems value)))
-           (let loop ((i 0) (pattern 0))
-             (if (>= i (vector-length elems))
-                 pattern
-                 (let ((ep (bits->unsigned
-                            (value->bit-pattern elem-type (vector-ref elems i))
-                            comp-bits)))
-                   (loop (+ i 1)
-                         (+ pattern (* ep (expt 2 (* i comp-bits)))))))))
-         (if (string? value)
-             (let ((comp-bits (type-component-size-bits type)))
-               (let loop ((i 0) (pattern 0))
-                 (if (>= i (string-length value))
-                     pattern
-                     (loop (+ i 1)
-                           (+ pattern
-                              (* (char->integer
-                                  (string-ref value i))
-                                 (expt 2 (* i comp-bits))))))))
-             0)))
-    ((string-type? type)
-     (if (string? value)
-         (let loop ((i 0) (pattern 0))
-           (if (>= i (string-length value))
-               pattern
-               (loop (+ i 1)
-                     (+ pattern
-                        (* (char->integer (string-ref value i))
-                           (expt 2 (* i 8)))))))
-         0))
-    (else 0)))
-
-(define (bit-pattern->value type pattern . width-opt)
-  (let* ((natural-width (type-size-bits type))
-         (width (if (pair? width-opt) (car width-opt) natural-width))
-         (raw (bits->unsigned pattern width)))
-    (cond
-      ((not (pair? type)) raw)
-      ((enum-type? type)
-       (enum-value-from-code type raw))
-      ((scalar-type? type)
-       (case (scalar-base type)
-         ((boolean) (not (= raw 0)))
-         ((character) (integer->char raw))
-         ((integer)
-          (if (and (number? (scalar-low type))
-                   (< (scalar-low type) 0))
-              (signed-from-bits raw width type)
-              raw))
-         ((float) (asan-flonum raw))
-         (else raw)))
-      ((string-type? type)
-       (let ((n (if (>= width 0) (quotient width 8) 0)))
-         (let loop ((i 0) (chars '()))
-           (if (>= i n)
-               (list->string (reverse chars))
-               (loop (+ i 1)
-                     (cons (integer->char
-                            (bits->unsigned
-                             (quotient pattern (expt 2 (* i 8)))
-                             8))
-                           chars))))))
-      ((array-type? type)
-       (let* ((elem-type (array-element-type type))
-              (dims (array-type-dims type))
-              (n (max 1 (dims-length dims)))
-              (comp-bits (type-component-size-bits type))
-              (low (if (pair? dims) (cadr (car dims)) 1))
-              (high (if (pair? dims) (caddr (car dims)) n))
-              (elems (make-vector n)))
-         (let loop ((i 0))
-           (when (< i n)
-             (let* ((shift (* i comp-bits))
-                    (ep (quotient pattern (expt 2 shift)))
-                    (elem (bit-pattern->value elem-type ep comp-bits)))
-               (vector-set! elems i elem))
-             (loop (+ i 1))))
-         (make-array-value-dims
-          (make-array-type-dims (type-name type)
-                                (array-index-name type) low high
-                                elem-type (array-base-name type)
-                                dims)
-          dims elems)))
-      ((record-type? type)
-       (let ((infos (record-layout-infos type)))
-         (let loop ((rest infos) (cells '()))
-           (if (null? rest)
-               (make-record-value type (reverse cells))
-               (let* ((info (car rest))
-                      (fname (car info))
-                      (ftype (cadr info))
-                      (start (list-ref info 5))
-                      (fwidth (list-ref info 6))
-                      (segment (quotient pattern (expt 2 start)))
-                      (fvalue (bit-pattern->value ftype segment fwidth)))
-                 (loop (cdr rest)
-                       (cons (cons fname (make-cell ftype #t fvalue))
-                             cells)))))))
-      ((access-type? type) raw)
-      (else raw))))
-
-(define (unchecked-convert-value source-type target-type value)
-  (cond
-    ((and (pair? target-type) (enum-type? target-type))
-     (let* ((source-bits
-             (if (and (pair? source-type)
-                      (or (record-type? source-type)
-                          (array-type? source-type)))
-                 (type-size-bits source-type)
-                 (type-size-bits target-type)))
-            (pattern (if (and (pair? source-type)
-                              (or (record-type? source-type)
-                                  (array-type? source-type)))
-                         (value->bit-pattern source-type value)
-                         (cond
-                           ((enum-value? value)
-                            (if (and (pair? source-type)
-                                     (enum-type? source-type))
-                                (enum-value-code source-type value)
-                                (enum-value-code (enum-value-type value)
-                                                 value)))
-                           ((number? value)
-                            (if (exact-integer-value? value) value
-                                (exact (round (asan-flonum value)))))
-                           ((char? value) (char->integer value))
-                           ((boolean-value? value) (if value 1 0))
-                           (else
-                            (ada-internal-error
-                             "Unchecked_Conversion cannot convert value to enum")))))
-            (code (bits->unsigned pattern (type-size-bits target-type))))
-       (enum-value-from-code target-type code)))
-    ((and (pair? source-type) (enum-type? source-type)
-          (enum-value? value)
-          (pair? target-type) (scalar-type? target-type))
-     (let* ((bits (type-size-bits target-type))
-            (code (enum-value-code source-type value))
-            (unsigned (bits->unsigned code bits)))
-       (case (scalar-base target-type)
-         ((boolean) (not (= unsigned 0)))
-         ((character) (integer->char unsigned))
-         ((integer)
-          (if (and (number? (scalar-low target-type))
-                   (< (scalar-low target-type) 0))
-              (signed-from-bits unsigned bits target-type)
-              unsigned))
-         ((float) (asan-flonum unsigned))
-         (else unsigned))))
-    ((and (pair? source-type)
-          (or (record-type? source-type)
-              (array-type? source-type))
-          (pair? target-type)
-          (or (scalar-type? target-type)
-              (record-type? target-type)
-              (array-type? target-type)))
-     (let ((pattern (value->bit-pattern source-type value)))
-       (if (scalar-type? target-type)
-           (let* ((bits (type-size-bits target-type))
-                  (unsigned (bits->unsigned pattern bits)))
-             (case (scalar-base target-type)
-               ((boolean) (not (= unsigned 0)))
-               ((character) (integer->char unsigned))
-               ((integer)
-                (if (and (number? (scalar-low target-type))
-                         (< (scalar-low target-type) 0))
-                    (signed-from-bits unsigned bits target-type)
-                    unsigned))
-               ((float) (asan-flonum unsigned))
-               (else unsigned)))
-           (bit-pattern->value target-type pattern))))
-    ((and (pair? target-type)
-          (or (record-type? target-type)
-              (array-type? target-type)
-              (string-type? target-type)))
-     (let* ((source-width
-             (if (and (pair? source-type)
-                      (scalar-type? source-type))
-                 (type-size-bits source-type)
-                 (type-size-bits target-type)))
-            (pattern
-             (cond
-               ((record-value? value)
-                (value->bit-pattern (record-value-type value) value))
-               ((array-value? value)
-                (value->bit-pattern (array-value-type value) value))
-               ((string? value) (value->bit-pattern source-type value))
-               ((boolean-value? value) (if value 1 0))
-               ((char? value) (char->integer value))
-               ((number? value) (bits->unsigned value source-width))
-               (else 0))))
-       (bit-pattern->value target-type pattern)))
-    ((and (number? value) (pair? target-type) (scalar-type? target-type))
-     (let* ((bits (type-size-bits target-type))
-            (unsigned (bits->unsigned value bits)))
-       (case (scalar-base target-type)
-         ((boolean) (not (= unsigned 0)))
-         ((character) (integer->char unsigned))
-         ((integer)
-          (if (and (number? (scalar-low target-type))
-                   (< (scalar-low target-type) 0))
-              (signed-from-bits unsigned bits target-type)
-              unsigned))
-         ((float) (asan-flonum unsigned))
-         (else unsigned))))
-    (else value)))
 
 (define (rep-attr-numeric-category attr)
   (case attr
@@ -13635,38 +13330,13 @@
                      "' does not match formal profile")))
                (define-proc! (cadr formal) proc (list formal-frame))))
             ((package)
-             (let* ((expr (generic-actual-expression actual-spec))
-                    (pkg-name (generic-actual-subprogram-name expr))
-                    (resolved (and pkg-name (expand-package-alias pkg-name)))
-                    (pkg-name (or resolved pkg-name))
-                    (pkg-frame (and pkg-name (find-package-frame pkg-name))))
-               (if (not pkg-frame)
-                   (ada-internal-error
-                    (string-append "generic package actual not found: "
-                                   (if pkg-name
-                                       (symbol->string pkg-name)
-                                       "<invalid>")))
-                   (begin
-                     (let* ((formal-target (caddr formal))
-                            (origin-entry
-                             (and pkg-name
-                                  (assq pkg-name *package-instance-origins*)))
-                            (origin (if origin-entry
-                                        (cdr origin-entry)
-                                        #f)))
-                       (when (and (symbol? formal-target)
-                                  (not (equal?
-                                        (or origin pkg-name)
-                                        formal-target)))
-                         (ada-internal-error
-                          (string-append
-                           "generic formal package actual '"
-                           (symbol->string pkg-name)
-                           "' is not an instance of '"
-                           (symbol->string formal-target) "'"))))
-                     (mirror-package! (cadr formal) pkg-frame
-                                      (list formal-frame))
-                     (register-package-frame! (cadr formal) pkg-frame)))))
+             (let* ((resolved
+                     (resolve-generic-formal-package-actual
+                      formal actual-spec env))
+                    (pkg-frame (cadr resolved)))
+               (mirror-package! (cadr formal) pkg-frame
+                                (list formal-frame))
+               (register-package-frame! (cadr formal) pkg-frame)))
             (else
              (let* ((name (cadr formal))
                     (mode (caddr formal))

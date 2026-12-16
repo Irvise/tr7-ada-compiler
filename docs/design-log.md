@@ -111,3 +111,19 @@ points:
 Verification after the extraction: 312 differential tests, 13 focused ACATS
 checks, and a full rerun of the 1106-entry curated ACATS passing list all pass
 with zero failures or skips.
+
+
+## 2026-12-16 -- fourth structure review and leanup pass
+
+Completed a second low-risk extraction/cleanup pass:
+
+- Extracted `Ada.Unchecked_Conversion` and representation bit-pattern helpers
+  into `(tr7-ada unchecked)`, using a small default-value callback hook to keep
+  the library acyclic.
+- Factored duplicated generic formal-package actual resolution/validation into
+  one interpreter helper shared by package and subprogram instantiations.
+- Removed the unused `map-info?` helper from `(tr7-ada containers)` and cleaned
+  up dead conditionals in task deferral logic.
+- Remaining large modules are the evaluator/package core in `interpreter.sld`
+  and the container implementations in `containers.sld`; further splitting
+  those requires evaluator callback APIs or a staged container-family split.

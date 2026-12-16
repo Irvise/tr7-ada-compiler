@@ -39,6 +39,8 @@ The pipeline lives in standard Scheme libraries under `src/tr7-ada/`:
 - `controlled.sld` -- controlled tree initialization/adjustment/finalization,
   finalization ordering and master-unwind cleanup, using an evaluator callback
   hook for primitive operation dispatch
+- `unchecked.sld` -- `Ada.Unchecked_Conversion` scalar/enumeration/record/
+  array bit-pattern conversion helpers, with a default-value callback hook
 - `container-support.sld` -- shared container evaluator callbacks, metadata
   accessors, registry lookup and tamper-tracking helpers
 - `env.sld` -- frames, namespaces, lookup, visibility helpers, package frames/

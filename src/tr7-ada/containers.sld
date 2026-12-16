@@ -1799,10 +1799,6 @@
 (define (map-package-info name)
   (container-registry-ref *map-package-registry* name))
 
-(define (map-info? info)
-  (and (>= (length info) 13)
-       (memq (container-info-kind info) '(map set))))
-
 (define (map-info-for-type type)
   (container-registry-info-for-type *map-package-registry* type))
 
