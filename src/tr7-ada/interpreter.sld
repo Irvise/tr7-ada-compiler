@@ -2313,10 +2313,11 @@
              fields))))
     ((container-vector)
      (let ((cap (container-vector-type-capacity type)))
-       (make-container-vector-value
-        type (make-container-storage
-              (if (and (number? cap) (>= cap 0)) cap 0)
-              (make-vector 0)))))
+       (tree-initialize-container!
+        (make-container-vector-value
+         type (make-container-storage
+               (if (and (number? cap) (>= cap 0)) cap 0)
+               (make-vector 0))))))
     ((container-cursor)
      (make-container-cursor-value type #f -1))
     (else (ada-internal-error (string-append "cannot default this type: " (display-to-string type))))))
@@ -12490,6 +12491,20 @@
            (install-ordered-maps-package!
             name frame env key-type element-type
             less-comparator eq-comparator)))
+        ((or (eq? resolved 'ada.containers.bounded_multiway_trees)
+             (eq? (symbol-last-suffix resolved) 'bounded_multiway_trees))
+         (let* ((frame (make-frame))
+                (element-spec (container-actual-spec actual-specs 'element_type 0))
+                (element-type (resolve-type-spec
+                               (generic-type-actual-spec element-spec) env)))
+           (install-tree-package! name frame env element-type #t)))
+        ((or (eq? resolved 'ada.containers.multiway_trees)
+             (eq? (symbol-last-suffix resolved) 'multiway_trees))
+         (let* ((frame (make-frame))
+                (element-spec (container-actual-spec actual-specs 'element_type 0))
+                (element-type (resolve-type-spec
+                               (generic-type-actual-spec element-spec) env)))
+           (install-tree-package! name frame env element-type #f)))
         ((or (eq? resolved 'ada.containers.indefinite_holders)
              (eq? (symbol-last-suffix resolved) 'indefinite_holders))
          (let* ((frame (make-frame))
@@ -13071,13 +13086,15 @@
                          (modulo value (cdr entry))
                          value)))
             (coerced
-             (copy-value
-              (coerce-record-assignment
-               type
-               (coerce-array-assignment
+             (container-preserve-assignment!
+              old-value
+              (copy-value
+               (coerce-record-assignment
                 type
-                (require-type type value "assignment")
-                env)))))
+                (coerce-array-assignment
+                 type
+                 (require-type type value "assignment")
+                 env))))))
        (check-record-discriminant-assignment!
         type coerced target
         (access-designated-assignment-target? (cadr stmt) env))

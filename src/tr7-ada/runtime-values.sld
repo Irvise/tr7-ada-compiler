@@ -14,6 +14,7 @@
     comparison-value
     value-equal?
     compare-values
+    set-container-value-equality!
     interfaces-of
     controlled-type?
     controlled-contains?
@@ -265,6 +266,10 @@
         result)
       value))
 
+(define *container-value-equality* #f)
+(define (set-container-value-equality! proc)
+  (set! *container-value-equality* proc))
+
 (define (copy-value value)
   (cond
     ((container-vector-value? value)
@@ -389,13 +394,18 @@
      (string=? (if (unbounded-value? a) (unbounded-text a) a)
                (if (unbounded-value? b) (unbounded-text b) b)))
     ((and (container-vector-value? a) (container-vector-value? b))
-     (let ((ea (container-storage-items (container-vector-storage a)))
-           (eb (container-storage-items (container-vector-storage b))))
-       (and (= (vector-length ea) (vector-length eb))
-            (let loop ((i 0))
-              (or (>= i (vector-length ea))
-                  (and (value-equal? (vector-ref ea i) (vector-ref eb i))
-                       (loop (+ i 1))))))))
+     (let ((handled (and *container-value-equality*
+                         (*container-value-equality* a b))))
+       (if (not (eq? handled 'not-handled))
+           handled
+           (let ((ea (container-storage-items (container-vector-storage a)))
+                 (eb (container-storage-items (container-vector-storage b))))
+             (and (= (vector-length ea) (vector-length eb))
+                  (let loop ((i 0))
+                    (or (>= i (vector-length ea))
+                        (and (value-equal? (vector-ref ea i)
+                                           (vector-ref eb i))
+                             (loop (+ i 1))))))))))
     ((and (container-cursor-value? a) (container-cursor-value? b))
      (and (eq? (container-cursor-storage a) (container-cursor-storage b))
           (let ((ia (container-cursor-index a))

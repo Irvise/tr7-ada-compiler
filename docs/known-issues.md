@@ -153,8 +153,9 @@ authoritative feature matrix is `docs/compiler.md`.
   `Ada.Containers.Bounded_Doubly_Linked_Lists`,
   `Ada.Containers.Bounded_Ordered_Maps`,
   `Ada.Containers.Bounded_Ordered_Sets`,
-  `Ada.Containers.Bounded_Hashed_Sets`, and
-  `Ada.Containers.Bounded_Hashed_Maps` support bounded storage limits,
+  `Ada.Containers.Bounded_Hashed_Sets`,
+  `Ada.Containers.Bounded_Hashed_Maps`, and
+  `Ada.Containers.Bounded_Multiway_Trees` support bounded storage limits,
   capacity-aware copy/merge/splice and set algebra, hash/equivalence
   callbacks, references, and `Capacity_Error` when growth exceeds capacity;
   `Ada.Containers.Hashed_Sets` provides the corresponding unbounded hashed set
@@ -164,8 +165,11 @@ authoritative feature matrix is `docs/compiler.md`.
   enqueue/dequeue, priority ordering, and `Dequeue_Only_High_Priority`.
   `Ada.Containers.Indefinite_Holders` supports indefinite element storage,
   element replacement/update/query, references, copy/assign/move and
-  tampering checks. Other container packages (such as remaining tree/multiway
-  containers), full
+  tampering checks. `Ada.Containers.Multiway_Trees` and
+  `Ada.Containers.Bounded_Multiway_Trees` support rooted multiway trees,
+  subtree/sibling operations, copy/splice/delete, references, iterators and
+  bounded capacities. Other container packages (such as
+  `Indefinite_Multiway_Trees` and remaining indefinite containers), full
   tampering finalization semantics, other Text_IO child packages, complex arrays, matrices/vectors
   and other library packages remain absent. The random generator sequence and state encoding are
   implementation defined and do not match GNAT's Mersenne Twister

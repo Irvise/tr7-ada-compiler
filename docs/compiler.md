@@ -664,8 +664,9 @@ documented below and in `docs/known-issues.md`.
   `Constant_Reference`, `Reference_Preserving_Key`, and
   `Update_Element_Preserving_Key` with key-change detection.
 - `Ada.Containers.Bounded_Vectors`, `Bounded_Doubly_Linked_Lists`,
-  `Bounded_Ordered_Sets`, `Bounded_Hashed_Sets`, `Bounded_Ordered_Maps`, and
-  `Bounded_Hashed_Maps`: generic bounded containers whose
+  `Bounded_Ordered_Sets`, `Bounded_Hashed_Sets`, `Bounded_Ordered_Maps`,
+  `Bounded_Hashed_Maps`, and `Bounded_Multiway_Trees`: generic bounded
+  containers whose
   `Vector`/`List`/`Set`/`Map` objects accept the `Capacity` (and hash
   `Modulus`) discriminant constraints, preallocate bounded storage, raise
   `Ada.Containers.Capacity_Error` on growth beyond capacity, and support the
@@ -675,6 +676,13 @@ documented below and in `docs/known-issues.md`.
   capacity reservation. `Ada.Containers.Hashed_Sets` provides the unbounded
   hashed set package with `Generic_Keys`, hash/equivalence callbacks,
   references, indexing, iteration/for-of, set algebra and capacity queries.
+- `Ada.Containers.Multiway_Trees` and `Bounded_Multiway_Trees`: generic
+  rooted multiway trees with root/child/sibling cursors, `Append_Child`,
+  `Prepend_Child`, `Insert_Child`, `Delete_Leaf`/`Delete_Subtree`/
+  `Delete_Children`, `Copy_Subtree`, `Splice_Subtree`/`Splice_Children`,
+  depth/subtree/find queries, `Swap`, references/indexing, iterators/for-of,
+  `Assign`/`Move`/`Copy`, tampering checks, and bounded
+  capacities/`Capacity_Error`.
 - `Ada.Containers.Indefinite_Holders`: generic `Holder` for indefinite
   element types, `Empty_Holder`, `To_Holder`, `Element`, `Is_Empty`, `Clear`,
   `Replace_Element`, `Query_Element`/`Update_Element`, `Assign`/`Move`/`Copy`,

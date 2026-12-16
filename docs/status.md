@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-289 passed, 0 failed, 0 skipped
+290 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -150,6 +150,7 @@ Covered by the differential suite:
 | `containers_ordered_maps` | `Ada.Containers.Ordered_Maps` keyed operations, ordered cursors, floor/ceiling/find, references/indexing, iteration/for-of, copy/move/assign, and tampering checks |
 | `containers_hashed_maps` | `Ada.Containers.Hashed_Maps` keyed operations with actual `Hash`/`Equivalent_Keys` callbacks and hash-ordered storage, capacity/reserve, references/indexing, iteration/for-of, copy/move/assign, equivalent-key cursor forms, and tampering checks |
 | `containers_ordered_sets` | `Ada.Containers.Ordered_Sets` and `Generic_Keys`: ordered elements, set algebra/operators, references/indexing, iteration/for-of, copy/move/assign, key-preserving updates, and tampering checks |
+| `containers_multiway_trees` | `Ada.Containers.Multiway_Trees` and `Bounded_Multiway_Trees`: rooted multiway trees, child append/prepend/insert, sibling/parent traversal, find/contains/subtree queries, copy/splice/delete/swap, references/indexing, iterators/for-of, `Assign`/`Move`/`Copy`, tampering checks, bounded `Capacity` and `Capacity_Error` |
 | `containers_indefinite_holders` | `Ada.Containers.Indefinite_Holders`: indefinite `Holder`, `To_Holder`, `Element`, `Is_Empty`, `Clear`, `Replace_Element`, `Query_Element`/`Update_Element`, `Assign`/`Move`/`Copy`, references/indexing, and tampering checks |
 | `containers_queues` | `Synchronized_Queue_Interfaces`, `Unbounded_Synchronized_Queues`, `Bounded_Synchronized_Queues`, `Unbounded_Priority_Queues`, and `Bounded_Priority_Queues`: enqueue/dequeue, blocking wakeups, FIFO/priority ordering, `Dequeue_Only_High_Priority`, and use/peak accounting |
 | `containers_bounded` | `Ada.Containers.Bounded_Vectors`, `Bounded_Doubly_Linked_Lists`, `Bounded_Ordered_Sets`, `Bounded_Hashed_Sets`, `Bounded_Ordered_Maps`, and `Bounded_Hashed_Maps` plus `Hashed_Sets` with `Capacity`/`Modulus` discriminants, bounded storage, `Capacity_Error` on growth limits, references/indexing/iterators, hash/equivalence callbacks, and capacity-aware merge/copy/splice |
@@ -247,7 +248,7 @@ cases, broader standard file/device semantics and many predefined library
 packages are not implemented. See `docs/compiler.md`.
 
 ACATS is vendored as `third_party/acats`. `make acats` runs the expected-pass
-list in `tests/acats/passing.txt`; the current bootstrap passes 1071 official
+list in `tests/acats/passing.txt`; the current bootstrap passes 1074 official
 tests covering derived types, scalar/wide-character handling, string and
 editing packages, host-backed Text_IO, controlled/tagged/tasking/protected
 objects, generics, aggregates, access types, tasking, and predefined numerics.
