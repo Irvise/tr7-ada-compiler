@@ -110,7 +110,7 @@
 (define *known-package-names* '())
 (define *predefined-package-names*
   '(ada system standard interfaces ascii
-    calendar real_time synchronous_task_control tags exceptions assertions finalization text_io integer_text_io
+    calendar real_time synchronous_task_control dynamic_priorities tags exceptions assertions finalization text_io integer_text_io
     containers vectors
     command_line environment_variables complex_io
     float_text_io editing strings maps fixed unbounded latin_1 handling
@@ -211,7 +211,7 @@
     float short_float long_float long_long_float duration boolean character
     wide_character wide_wide_character string wide_string wide_wide_string
     address file_type file_mode count count_type positive_count field number_base time time_span seconds_count vector cursor
-    suspension_object tag exception_occurrence unbounded_string bounded_string character_set
+    suspension_object priority interrupt_priority tag exception_occurrence unbounded_string bounded_string character_set
     character_sequence character_mapping direction trim_end generator state
     uniformly_distributed complex imaginary result_subtype picture
     decimal_output state_type storage_offset stream_access wide_bounded_string
@@ -343,7 +343,7 @@
     bounded_slice bounded_string bounded_wide_string calendar capacity_error center character character_mapping
     character_mapping_function character_range character_ranges character_sequence character_set characters clock close task_id task_identification
     clear col communication_error complex complex_elementary_functions complex_type complex_types constraint_error control_set
-    suspension_object set_true set_false current_state suspend_until_true
+    suspension_object default_priority get_priority set_priority set_true set_false current_state suspend_until_true
     append prepend first last first_element last_element first_index last_index empty_vector no_element no_index
     capacity reserve_capacity is_empty element replace_element insert delete delete_first delete_last
     reverse_elements contains find reverse_find find_index reverse_find_index has_element to_cursor to_index next previous

@@ -1,6 +1,6 @@
 ;;; Lightweight predefined packages: Ada.Calendar and Ada.Exceptions.
 (define-library (tr7-ada simple-packages)
-  (export install-calendar-package! install-real-time-package! install-synchronous-task-control-package! install-exceptions-package!
+  (export install-calendar-package! install-real-time-package! install-synchronous-task-control-package! install-dynamic-priorities-package! install-exceptions-package!
           install-assertions-package!
           install-command-line-package!
           install-environment-variables-package!
@@ -209,6 +209,45 @@
      (list frame))
     (register-package-frame! 'ada.synchronous_task_control frame)
     (mirror-package! 'ada.synchronous_task_control frame env)))
+
+(define *main-priority* 15)
+
+(define (current-priority)
+  (cond ((and *current-task* (task-value? *current-task*))
+         (task-value-priority *current-task*))
+        (else *main-priority*)))
+
+(define (set-current-priority! priority)
+  (cond ((and *current-task* (task-value? *current-task*))
+         (task-value-set-priority! *current-task* priority))
+        (else (set! *main-priority* priority))))
+
+(define (install-dynamic-priorities-package! env)
+  (let ((frame (make-frame)))
+    (set! *main-priority* 15)
+    (define-proc!
+     'get_priority
+     (builtin "ada.dynamic_priorities.get_priority"
+              (lambda (args)
+                (if (and (pair? args) (task-value? (car args)))
+                    (task-value-priority (car args))
+                    (current-priority))))
+     (list frame))
+    (define-proc!
+     'set_priority
+     (builtin "ada.dynamic_priorities.set_priority"
+              (lambda (args)
+                (let ((priority (car args))
+                      (task (and (pair? (cdr args)) (cadr args))))
+                  (cond ((and task (task-value? task))
+                         (task-value-set-priority! task priority))
+                        ((and *current-task* (task-value? *current-task*))
+                         (task-value-set-priority! *current-task* priority))
+                        (else (set! *main-priority* priority)))
+                  #f)))
+     (list frame))
+    (register-package-frame! 'ada.dynamic_priorities frame)
+    (mirror-package! 'ada.dynamic_priorities frame env)))
 
 (define *real-time-clock* 0)
 (define real-time-clock-tick 100000000)

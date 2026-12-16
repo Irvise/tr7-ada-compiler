@@ -598,6 +598,11 @@ documented below and in `docs/known-issues.md`.
 - `Ada.Synchronous_Task_Control`: `Suspension_Object`, `Set_True`,
   `Set_False`, `Current_State`, and `Suspend_Until_True`, including
   cooperative suspension and wakeup of a waiting task.
+- `Ada.Dynamic_Priorities`: `Get_Priority` and `Set_Priority` for the
+  current or supplied task, with `System.Priority`,
+  `System.Interrupt_Priority`, and `System.Default_Priority` using a
+  0..30 priority range centered at 15. `pragma Priority` is not yet applied
+  automatically to subprograms or tasks.
 - `Ada.Command_Line`: `Argument_Count` (currently zero arguments from the
   host invocation), `Argument` with range checks, `Command_Name`,
   `Exit_Status` (`Success`/`Failure`) and `Set_Exit_Status`.

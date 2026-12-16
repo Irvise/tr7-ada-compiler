@@ -1021,6 +1021,7 @@
     (install-calendar-package! env)
     (install-real-time-package! env)
     (install-synchronous-task-control-package! env)
+    (install-dynamic-priorities-package! env)
     (install-tags-package! env)
     (install-exceptions-package! env)
     ;; Ada.Assertions is installed after the predefined exception objects
@@ -1070,6 +1071,14 @@
       (define-object! 'tick
                       (make-cell (lookup-type 'duration env) #f 0.001)
                       (list frame))
+      (let ((priority-type
+             (make-scalar-type 'system.priority 'integer 0 30))
+            (interrupt-priority-type
+             (make-scalar-type 'system.interrupt_priority 'integer 31 31)))
+        (define-type! 'priority priority-type (list frame))
+        (define-type! 'interrupt_priority interrupt-priority-type (list frame))
+        (define-object! 'default_priority
+                        (make-cell priority-type #f 15) (list frame)))
       (register-package-frame! 'system frame)
       (mirror-package! 'system frame env))
     (install-extra-modular-packages! env)

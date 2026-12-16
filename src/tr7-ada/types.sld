@@ -62,6 +62,8 @@
     task-value-set-frame!
     task-value-waiting?
     task-value-set-waiting!
+    task-value-priority
+    task-value-set-priority!
     make-protected-type
     protected-type?
     protected-type-discriminants
@@ -258,7 +260,7 @@
   (if (>= (length t) 4) (cadddr t) '()))
 (define (task-type-constraints t)
   (if (>= (length t) 5) (car (cddddr t)) '()))
-(define (make-task-value type) (vector 'task type #f #f #f #f))
+(define (make-task-value type) (vector 'task type #f #f #f #f 15))
 (define (task-value? v) (and (vector? v) (eq? (vector-ref v 0) 'task)))
 (define (task-value-type v) (vector-ref v 1))
 (define (task-value-resume v) (vector-ref v 2))
@@ -269,6 +271,12 @@
 (define (task-value-set-done! v flag) (vector-set! v 3 flag))
 (define (task-value-set-frame! v frame) (vector-set! v 4 frame))
 (define (task-value-set-waiting! v flag) (vector-set! v 5 flag))
+(define (task-value-priority v)
+  (if (>= (vector-length v) 7) (vector-ref v 6) 15))
+(define (task-value-set-priority! v p)
+  (if (>= (vector-length v) 7)
+      (vector-set! v 6 p)
+      (vector-set! v 6 15)))
 
 (define (make-protected-type name discriminants ops components env
                             bindings template)
