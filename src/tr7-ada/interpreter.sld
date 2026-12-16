@@ -41,6 +41,8 @@
   (begin
 
 (define *aggregate-base-dims* '())
+(define *task-type-priorities* '())
+(define *protected-ceilings* '())
 (define *fortran-array-types* '())
 (define *array-subtype-descriptors* '())
 (define *static-predicates* '())
@@ -2133,7 +2135,12 @@
      (let ((default (type-default-value (type-name type))))
        (if default default (make-task-value #f))))
     ((protected-type) (make-protected-object type))
-    ((task-type) (make-task-value type))
+    ((task-type)
+     (let* ((value (make-task-value type))
+            (entry (assq (type-name type) *task-type-priorities*)))
+       (task-value-set-priority!
+        value (if entry (cdr entry) (current-priority)))
+       value))
     ((string)
      (if (string-high type)
          (let* ((low (or (string-low type) 1))
@@ -5277,10 +5284,14 @@
              (body (and body-info (vector-ref body-info 1)))
              (saved-task *current-task*)
              (saved-entry *current-task-entry*)
-             (saved-return *task-return*))
+             (saved-return *task-return*)
+             (parent-active (current-active-priority))
+             (task-base (task-value-priority task))
+             (activation-active (if (> task-base parent-active)
+                                    task-base parent-active))
+             (saved-active (current-active-priority)))
         (if (not body)
             (ada-internal-error "task body is not defined"))
-        (task-value-set-priority! task (current-priority))
         (let ((result
                (call/cc
                 (lambda (caller)
@@ -5291,11 +5302,16 @@
                          (task-env (cons frame (vector-ref body-info 2))))
                     (task-value-set-frame! task frame)
                     (install-task-discriminants! type frame)
+                    (set-active-priority! activation-active)
                     (exec-declarations decls task-env)
+                    (when (assq (type-name type) *task-type-priorities*)
+                      (activate-tasks-in-frame! frame))
+                    (set-active-priority! #f)
                     (let ((signal (execute-body body task-env)))
                       (when (eq? signal 'normal)
                         (task-value-set-done! task #t))
                       ((*task-return*) 'done)))))))
+          (set-active-priority! saved-active)
           (set! *current-task* saved-task)
           (set! *current-task-entry* saved-entry)
           (set! *task-return* saved-return)
@@ -5403,6 +5419,11 @@
 (define (call-protected-operation obj op-name arg-asts caller-env)
   (let* ((type (protected-value-type obj))
          (key (type-name type))
+         (ceiling-entry (assq key *protected-ceilings*))
+         (_ (when (and ceiling-entry
+                       (> (current-active-priority) (cdr ceiling-entry)))
+              (raise-program-error!
+               "protected operation ceiling priority exceeded")))
          (info (protected-operation-info key op-name)))
     (if (not info)
         (ada-internal-error
@@ -5491,13 +5512,15 @@
     (set! *suspended-tasks* (remove-eq task *suspended-tasks*))
     (let ((saved-task *current-task*)
           (saved-entry *current-task-entry*)
-          (saved-return *task-return*))
+          (saved-return *task-return*)
+          (caller-priority (current-active-priority)))
       (let ((result
              (call/cc
               (lambda (caller)
                 (set! *task-return* caller)
                 (set! *current-task* task)
-                (set! *current-task-entry* (list entry-name index args caller-env))
+                (set! *current-task-entry*
+                      (list entry-name index args caller-env caller-priority))
                 (let ((resume (task-value-resume task)))
                   (task-value-set-waiting! task #f)
                   (if resume
@@ -5526,7 +5549,8 @@
                    (add-pending-call!
                     task
                     (list entry-name index args caller-env resume-call
-                          saved-task saved-entry saved-return))
+                          saved-task saved-entry saved-return
+                          caller-priority))
                    (set! *current-task* saved-task)
                    (set! *current-task-entry* saved-entry)
                    (set! *task-return* saved-return)
@@ -5600,6 +5624,19 @@
                 (pending-call-matches? pending name index env))
               (cdr entry)))))
 
+(define (run-accept-with-priority stmt env args caller-env caller-priority)
+  (let* ((own-active (current-active-priority))
+         (saved-active own-active)
+         (rendezvous-priority
+          (if (and caller-priority (> caller-priority own-active))
+              caller-priority
+              own-active)))
+    (set-active-priority! rendezvous-priority)
+    (guard (e (#t (set-active-priority! saved-active) (raise e)))
+      (let ((signal (accept-bind-and-run stmt env args caller-env)))
+        (set-active-priority! saved-active)
+        signal))))
+
 (define (accept-bind-and-run stmt env args caller-env)
   (let* ((raw-params (list-ref stmt 3))
          (params
@@ -5656,9 +5693,11 @@
                  (begin
                    (clear-task-wait! *current-task*)
                    (let ((signal
-                          (accept-bind-and-run
+                          (run-accept-with-priority
                            stmt env (list-ref pending 2)
-                           (list-ref pending 3))))
+                           (list-ref pending 3)
+                           (and (>= (length pending) 9)
+                                (list-ref pending 8)))))
                      (resume-pending-call pending)
                      (yield-current-task! #f)
                      signal))
@@ -5679,10 +5718,14 @@
            (loop))
           (else
            (clear-task-wait! *current-task*)
-           (let ((signal
-                  (accept-bind-and-run stmt env args caller-env)))
-             (yield-current-task! #f)
-             signal)))))))
+           (let ((caller-priority
+                  (and (>= (length *current-task-entry*) 5)
+                       (list-ref *current-task-entry* 4))))
+             (let ((signal
+                    (run-accept-with-priority
+                     stmt env args caller-env caller-priority)))
+               (yield-current-task! #f)
+               signal))))))))
 
 (define (activate-task! task)
   (if (not (memq task *activated-tasks*))
@@ -10919,6 +10962,11 @@
                         (resolve-protected-operation op env))
                       (cadddr decl)))
             (components (car (cddddr decl)))
+            (ceiling-expr (and (>= (length decl) 6) (list-ref decl 5)))
+            (_ (when ceiling-expr
+                 (set! *protected-ceilings*
+                       (cons (cons name (eval-expr ceiling-expr env))
+                             *protected-ceilings*))))
             (template
              (preelaborate-protected-components
               components discriminants env))
@@ -10942,6 +10990,11 @@
                         (resolve-protected-operation op env))
                       (cadddr decl)))
             (components (car (cddddr decl)))
+            (ceiling-expr (and (>= (length decl) 6) (list-ref decl 5)))
+            (_ (when ceiling-expr
+                 (set! *protected-ceilings*
+                       (cons (cons name (eval-expr ceiling-expr env))
+                             *protected-ceilings*))))
             (template
              (preelaborate-protected-components
               components discriminants env))
@@ -11797,6 +11850,7 @@
     ((task-type-decl)
      (let* ((progenitors (if (>= (length decl) 4) (cadddr decl) '()))
             (raw-discs (if (>= (length decl) 5) (list-ref decl 4) '()))
+            (priority-expr (if (>= (length decl) 6) (list-ref decl 5) #f))
             (discriminants (resolve-task-discriminants raw-discs env))
             (interfaces
              (apply append
@@ -11806,24 +11860,42 @@
                                    (or (interfaces-of (type-name pt)) '()))))
                          progenitors))))
        (register-type-interfaces! (cadr decl) interfaces)
+       (when priority-expr
+         (set! *task-type-priorities*
+               (cons (cons (cadr decl) (eval-expr priority-expr env))
+                     *task-type-priorities*)))
        (define-type! (cadr decl)
                      (make-task-type (cadr decl) (caddr decl)
                                      discriminants '()) env)))
     ((task-decl)
      (let* ((raw-discs (if (>= (length decl) 4) (cadddr decl) '()))
+            (priority-expr (if (>= (length decl) 5) (list-ref decl 4) #f))
             (discriminants (resolve-task-discriminants raw-discs env))
             (type (make-task-type (cadr decl) (caddr decl)
-                                  discriminants '())))
+                                  discriminants '()))
+            (task (make-task-value type)))
+       (when priority-expr
+         (set! *task-type-priorities*
+               (cons (cons (cadr decl) (eval-expr priority-expr env))
+                     *task-type-priorities*)))
+       (task-value-set-priority!
+        task (if priority-expr (eval-expr priority-expr env)
+                 (current-priority)))
        (define-object! (cadr decl)
-                       (make-cell type #t (make-task-value type))
+                       (make-cell type #t task)
                        env)))
     ((task-body-decl)
      (let* ((name (cadr decl))
             (info (vector (caddr decl) (cadddr decl) env)))
        (set! *task-bodies* (cons (cons name info) *task-bodies*))
        (let ((type (lookup-type name env)))
+         ;; Entryless task types without discriminants or a priority keep the
+         ;; historical eager body execution; all others run on activation so
+         ;; their actual discriminants and activation priority are available.
          (when (and type (task-type? type)
-                    (null? (task-type-entries type)))
+                    (null? (task-type-entries type))
+                    (null? (task-type-discriminants type))
+                    (not (assq name *task-type-priorities*)))
            (let ((task-env (cons (make-frame) env)))
              (exec-declarations (caddr decl) task-env)
              (execute-body (cadddr decl) task-env))))))
@@ -13123,6 +13195,8 @@
   (set! *generic-subprogram-formals* '())
   (set! *package-instance-origins* '())
   (set! *task-bodies* '())
+  (set! *task-type-priorities* '())
+  (set! *protected-ceilings* '())
   (set! *activated-tasks* '())
   (set! *task-waits* '())
   (set! *task-pending-calls* '())

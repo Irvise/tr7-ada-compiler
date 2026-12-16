@@ -238,7 +238,8 @@ documented below and in `docs/known-issues.md`.
   Entry barriers block and retry through cooperative task suspension.
 - Tasking support: task/task type declarations and bodies, entries and
   entry families, task activation running to the first blocking point,
-  `accept` statements, `select` alternatives with `else`/`terminate`/delay
+  `accept` statements, activation-time and rendezvous active-priority
+  inheritance, protected ceiling checks, `select` alternatives with `else`/`terminate`/delay
   branches (accept/delay alternatives may carry trailing statements and
   `goto` out of the select), entry `'Count`, resumable cooperative task
   execution via continuations, accept
@@ -610,8 +611,12 @@ documented below and in `docs/known-issues.md`.
   current or supplied task, with `System.Priority`,
   `System.Interrupt_Priority`, and `System.Default_Priority` using a
   0..30 priority range centered at 15. `pragma Priority` and
-  `pragma Interrupt_Priority` set the current base priority, and newly
-  activated tasks inherit their activator's priority.
+  `pragma Interrupt_Priority` are accepted on declarations, task
+  specifications, and protected specifications; they set base/ceiling
+  priorities. Newly activated tasks inherit their activator's active
+  priority (boosted by their own base priority), rendezvous participants
+  inherit the caller's active priority, and protected calls above the
+  object's ceiling raise `Program_Error`.
 - `Ada.Containers.Doubly_Linked_Lists` and child `Generic_Sorting`: generic
   `List`/`Cursor` types, `Empty_List`, `No_Element`, `Append`, `Prepend`,
   `Length`, `Is_Empty`, `First`/`Last`, `First_Element`/`Last_Element`,

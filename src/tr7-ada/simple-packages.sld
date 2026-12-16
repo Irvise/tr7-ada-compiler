@@ -2,6 +2,7 @@
 (define-library (tr7-ada simple-packages)
   (export install-calendar-package! install-real-time-package! install-synchronous-task-control-package! install-dynamic-priorities-package! install-exceptions-package! install-directories-package!
           current-priority set-current-priority!
+          current-active-priority set-active-priority!
           install-assertions-package!
           install-command-line-package!
           install-environment-variables-package!
@@ -446,6 +447,12 @@
     (mirror-package! 'ada.directories.hierarchical_file_names child env)))
 
 (define *main-priority* 15)
+(define *active-priority* #f)
+
+(define (current-active-priority)
+  (or *active-priority* (current-priority)))
+(define (set-active-priority! priority)
+  (set! *active-priority* priority))
 
 (define (current-priority)
   (cond ((and *current-task* (task-value? *current-task*))
@@ -460,6 +467,7 @@
 (define (install-dynamic-priorities-package! env)
   (let ((frame (make-frame)))
     (set! *main-priority* 15)
+    (set! *active-priority* #f)
     (define-proc!
      'get_priority
      (builtin "ada.dynamic_priorities.get_priority"

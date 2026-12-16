@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-278 passed, 0 failed, 0 skipped
+279 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -147,7 +147,7 @@ Covered by the differential suite:
 | `synchronous_task_control` | `Ada.Synchronous_Task_Control` suspension state, `Set_True`/`Set_False`, `Suspend_Until_True`, and task wakeup |
 | `containers_vectors`, `containers_vectors_refs`, `containers_vectors_extra` | `Ada.Containers.Vectors` operations, references, indexing, iterators/for-of, `Generic_Sorting`, callbacks, resizing/move/swap, and `&` concatenation |
 | `containers_lists` | `Ada.Containers.Doubly_Linked_Lists` operations, cursors, splice/swap-links, callbacks, and `Generic_Sorting` |
-| `dynamic_priorities`, `priority_pragma` | `System.Priority`/`Interrupt_Priority`/`Default_Priority`, `Ada.Dynamic_Priorities`, and `pragma Priority` inheritance |
+| `dynamic_priorities`, `priority_pragma`, `priority_inheritance` | `System.Priority`/`Interrupt_Priority`/`Default_Priority`, `Ada.Dynamic_Priorities`, `pragma Priority`/`Interrupt_Priority`, task activation/rendezvous priority inheritance, and protected ceiling checks |
 | `directories_names` | `Ada.Directories.Hierarchical_File_Names` path decomposition/composition/predicates, plus `Full_Name`, `Delete_File`, and `Name_Case_Equivalence` |
 | `wide_text_io` | `Ada.Wide_Text_IO` wide-character and wide-string file I/O |
 | `delta_aggregates` | Ada 2022 record, array and string delta aggregates |
@@ -241,7 +241,7 @@ cases, broader standard file/device semantics and many predefined library
 packages are not implemented. See `docs/compiler.md`.
 
 ACATS is vendored as `third_party/acats`. `make acats` runs the expected-pass
-list in `tests/acats/passing.txt`; the current bootstrap passes 1043 official
+list in `tests/acats/passing.txt`; the current bootstrap passes 1045 official
 tests covering derived types, scalar/wide-character handling, string and
 editing packages, host-backed Text_IO, controlled/tagged/tasking/protected
 objects, generics, aggregates, access types, tasking, and predefined numerics.

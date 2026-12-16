@@ -234,13 +234,30 @@
           (list 'generic-object-decl names mode type default))))))
 
 (define (parse-protected-operation-list)
-  (let loop ((ops '()))
+  (let loop ((ops '()) (priority #f))
     (cond
       ((peek-keyword? 'entry)
-       (loop (cons (parse-entry-declaration) ops)))
+       (loop (cons (parse-entry-declaration) ops) priority))
       ((or (peek-keyword? 'procedure) (peek-keyword? 'function))
-       (loop (cons (parse-subprogram) ops)))
-      (else (reverse ops)))))
+       (loop (cons (parse-subprogram) ops) priority))
+      ((peek-keyword? 'pragma)
+       (let ((decl (parse-pragma-declaration)))
+         (if (and decl (eq? (car decl) 'priority-pragma))
+             (loop ops (cadr decl))
+             (loop ops priority))))
+      (else (cons (reverse ops) priority)))))
+
+(define (parse-task-items)
+  (let loop ((entries '()) (priority #f))
+    (cond
+      ((peek-keyword? 'entry)
+       (loop (cons (parse-entry-declaration) entries) priority))
+      ((peek-keyword? 'pragma)
+       (let ((decl (parse-pragma-declaration)))
+         (if (and decl (eq? (car decl) 'priority-pragma))
+             (loop entries (cadr decl))
+             (loop entries priority))))
+      (else (cons (reverse entries) priority)))))
 
 (define (parse-protected-entry-body)
   (expect-keyword! 'entry)
@@ -300,7 +317,9 @@
            (list 'protected-type-stub name discriminants)
            (begin
              (expect-keyword! 'is)
-             (let ((ops (parse-protected-operation-list))
+             (let* ((parsed (parse-protected-operation-list))
+                   (ops (car parsed))
+                   (priority (cdr parsed))
                    (components '()))
                (when (accept-keyword! 'private)
                  (set! components (parse-declarations)))
@@ -308,7 +327,7 @@
                (accept-ident!)
                (expect-value! ";")
                (list 'protected-type-decl name discriminants
-                     ops components))))))
+                     ops components priority))))))
     (else
      (let ((name (expect-ident!))
            (discriminants
@@ -319,15 +338,17 @@
            (list 'protected-stub name discriminants)
            (begin
              (expect-keyword! 'is)
-             (let ((ops (parse-protected-operation-list))
-                   (components '()))
+             (let* ((parsed (parse-protected-operation-list))
+                    (ops (car parsed))
+                    (priority (cdr parsed))
+                    (components '()))
                (when (accept-keyword! 'private)
                  (set! components (parse-declarations)))
                (expect-keyword! 'end)
                (accept-ident!)
                (expect-value! ";")
                (list 'protected-decl name discriminants
-                     ops components))))))))
+                     ops components priority))))))))
 
 (define (parse-task-unit)
   (expect-keyword! 'task)
@@ -347,12 +368,14 @@
                  (set! progenitors
                        (cons (parse-type-spec) (parse-progenitors)))
                  (expect-keyword! 'with))
-               (let ((entries (parse-task-entries)))
+               (let* ((parsed (parse-task-items))
+                      (entries (car parsed))
+                      (priority (cdr parsed)))
                  (expect-keyword! 'end)
                  (accept-ident!)
                  (expect-value! ";")
                  (list 'task-type-decl name entries progenitors
-                       discriminants)))))))
+                       discriminants priority)))))))
     ((accept-keyword! 'body)
      (let ((name (expect-ident!)))
        (expect-keyword! 'is)
@@ -381,11 +404,13 @@
            (list 'task-decl name '() discriminants)
            (begin
              (expect-keyword! 'is)
-             (let ((entries (parse-task-entries)))
+             (let* ((parsed (parse-task-items))
+                    (entries (car parsed))
+                    (priority (cdr parsed)))
                (expect-keyword! 'end)
                (accept-ident!)
                (expect-value! ";")
-               (list 'task-decl name entries discriminants))))))))
+               (list 'task-decl name entries discriminants priority))))))))
 
 (define (parse-select-statement)
   (expect-keyword! 'select)
