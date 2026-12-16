@@ -19,6 +19,7 @@
           container-concat-values
           install-vector-sorting-package!
           install-list-package!
+          install-bounded-list-package!
           install-ordered-maps-package!
           install-hashed-maps-package!
           install-bounded-maps-package!
@@ -183,18 +184,36 @@
     (else (ada-internal-error "expected Cursor or vector index"))))
 
 (define (container-vector-index-location vec key)
-  (if (and (container-vector-value? vec)
-           (map-info-for-container vec))
-      (map-map-key-location vec key)
-      (let* ((info (container-info-from-vector vec))
-             (offset (container-key-offset key info)))
-        (container-element-location vec offset info))))
+  (cond
+    ((and (container-vector-value? vec)
+          (map-info-for-container vec))
+     (map-map-key-location vec key))
+    ((and (container-vector-value? vec)
+          (list-info-for-container vec))
+     (let ((node (if (container-cursor-value? key)
+                     (list-cursor-node key)
+                     (let* ((items (list-items vec))
+                            (idx (if (exact-integer-value? key)
+                                     key -1)))
+                       (and (>= idx 0) (< idx (vector-length items))
+                            (vector-ref items idx))))))
+       (if (not node)
+           (raise-constraint! "list index does not designate an element")
+           (list-node-location node))))
+    (else
+     (let* ((info (container-info-from-vector vec))
+            (offset (container-key-offset key info)))
+       (container-element-location vec offset info)))))
 
 (define (container-vector-index-value vec key)
-  (if (and (container-vector-value? vec)
-           (map-info-for-container vec))
-      (copy-value (location-get (map-map-key-location vec key)))
-      (location-get (container-vector-index-location vec key))))
+  (cond
+    ((and (container-vector-value? vec)
+          (map-info-for-container vec))
+     (copy-value (location-get (map-map-key-location vec key))))
+    ((and (container-vector-value? vec)
+          (list-info-for-container vec))
+     (copy-value (location-get (container-vector-index-location vec key))))
+    (else (location-get (container-vector-index-location vec key)))))
 
 (define (container-reference-value? value)
   (and (record-value? value)
@@ -227,15 +246,26 @@
          (elem-type (container-vector-type-element vt)))
     (if (not (map-info-for-type vt))
         (container-storage-set-tampered! storage #t))
-    (if (map-info-for-type vt)
-        (let loop ((i (if reverse? (- n 1) 0)) (acc '()))
-          (if (or (and reverse? (< i 0)) (and (not reverse?) (>= i n)))
-              (reverse acc)
-              (let ((offset i))
-                (loop (+ i (if reverse? -1 1))
-                      (cons (map-node-element-location
-                             (vector-ref items offset))
-                            acc)))))
+    (cond
+      ((map-info-for-type vt)
+       (let loop ((i (if reverse? (- n 1) 0)) (acc '()))
+         (if (or (and reverse? (< i 0)) (and (not reverse?) (>= i n)))
+             (reverse acc)
+             (let ((offset i))
+               (loop (+ i (if reverse? -1 1))
+                     (cons (map-node-element-location
+                            (vector-ref items offset))
+                           acc))))))
+      ((list-info-for-type vt)
+       (let loop ((i (if reverse? (- n 1) 0)) (acc '()))
+         (if (or (and reverse? (< i 0)) (and (not reverse?) (>= i n)))
+             (reverse acc)
+             (let ((offset i))
+               (loop (+ i (if reverse? -1 1))
+                     (cons (list-node-location
+                            (vector-ref items offset))
+                           acc))))))
+      (else
         (let loop ((i (if reverse? (- n 1) 0)) (acc '()))
           (if (or (and reverse? (< i 0)) (and (not reverse?) (>= i n)))
               (reverse acc)
@@ -245,7 +275,7 @@
                              elem-type #t
                              (lambda () (vector-ref items offset))
                              (lambda (v) (vector-set! items offset (copy-value v))))
-                            acc))))))))
+                            acc)))))))))
 
 (define (container-copy-items items)
   (let* ((n (vector-length items))
@@ -795,19 +825,27 @@
          (vec (vector-ref iter 2))
          (start (vector-ref iter 3))
          (n (container-length vec))
+         (is-list? (and (>= (length info) 9) (eq? (list-ref info 8) 'list)))
+         (records? (and (>= (length info) 9) (eq? (list-ref info 8) 'map)))
+         (items (container-items vec))
          (start-offset
           (cond
             ((and (container-cursor-value? start)
                   (container-cursor-storage start))
-             (container-cursor-index start))
+             (if is-list?
+                 (list-node-index items (list-cursor-node start))
+                 (container-cursor-index start)))
             ((container-cursor-value? start) -1)
             (reverse? (- n 1))
             (else 0))))
     (let loop ((offset start-offset) (acc '()))
-      (if (or (< offset 0) (>= offset n))
+      (if (or (not offset) (< offset 0) (>= offset n))
           (reverse acc)
           (loop (+ offset (if reverse? -1 1))
-                (cons (container-cursor-at vec offset info) acc))))))
+                (cons (if is-list?
+                          (list-cursor-at vec (vector-ref items offset) info)
+                          (container-cursor-at vec offset info))
+                      acc))))))
 
 (define (container-vector-iterator-cursor-type iter)
   (container-info-cursor-type (vector-ref iter 1)))
@@ -822,19 +860,26 @@
 
 (define (container-vector-cursors vec info start reverse?)
   (let* ((n (container-length vec))
+         (is-list? (and (>= (length info) 9) (eq? (list-ref info 8) 'list)))
+         (items (container-items vec))
          (start-offset
           (cond
             ((and (container-cursor-value? start)
                   (container-cursor-storage start))
-             (container-cursor-index start))
+             (if is-list?
+                 (list-node-index items (list-cursor-node start))
+                 (container-cursor-index start)))
             ((container-cursor-value? start) -1)
             (reverse? (- n 1))
             (else 0))))
     (let loop ((offset start-offset) (acc '()))
-      (if (or (< offset 0) (>= offset n))
+      (if (or (not offset) (< offset 0) (>= offset n))
           (reverse acc)
           (loop (+ offset (if reverse? -1 1))
-                (cons (container-cursor-at vec offset info) acc))))))
+                (cons (if is-list?
+                          (list-cursor-at vec (vector-ref items offset) info)
+                          (container-cursor-at vec offset info))
+                      acc))))))
 
 (define (container-op-query args info env update?)
   (let* ((named-index (container-named-expr args 'index))
@@ -1193,6 +1238,24 @@
   (let ((entry (assq name *list-package-registry*)))
     (and entry (cdr entry))))
 
+(define (list-info-for-container vec)
+  (let ((type (container-vector-value-type vec)))
+    (let loop ((entries *list-package-registry*))
+      (cond ((null? entries) #f)
+            ((eq? (type-name (container-info-vector-type (cdar entries)))
+                  (type-name type))
+             (cdar entries))
+            (else (loop (cdr entries)))))))
+
+(define (list-info-for-type type)
+  (let loop ((entries *list-package-registry*))
+    (cond ((null? entries) #f)
+          ((and (container-vector-type? type)
+                (eq? (type-name (container-info-vector-type (cdar entries)))
+                     (type-name type)))
+           (cdar entries))
+          (else (loop (cdr entries))))))
+
 (define (list-node-type info) (container-info-node-type info))
 (define (list-node-value node)
   (location-get (record-field-location node 'value)))
@@ -1276,17 +1339,33 @@
   (let* ((vec (container-vector-expr args env))
          (expr (container-arg-expr args 'new_item 1))
          (value (container-eval-expr expr env))
-         (node (list-make-node info value)))
+         (count-expr (or (container-named-expr args 'count)
+                         (container-arg-expr args 'count 2)))
+         (count (max 0 (if count-expr (container-eval-expr count-expr env) 1)))
+         (old (list-items vec))
+         (n (vector-length old)))
     (container-check-tampering! vec)
-    (let* ((old (list-items vec))
-           (n (vector-length old))
-           (new (make-vector (+ n 1))))
+    (container-check-capacity! vec (+ n count))
+    (let ((new (make-vector (+ n count))))
       (if prepend?
-          (begin (vector-set! new 0 node)
-                 (let loop ((i 0)) (when (< i n) (vector-set! new (+ i 1) (vector-ref old i)) (loop (+ i 1)))))
           (begin
-            (let loop ((i 0)) (when (< i n) (vector-set! new i (vector-ref old i)) (loop (+ i 1))))
-            (vector-set! new n node)))
+            (let loop ((i 0))
+              (when (< i count)
+                (vector-set! new i (list-make-node info value))
+                (loop (+ i 1))))
+            (let loop ((i 0))
+              (when (< i n)
+                (vector-set! new (+ count i) (vector-ref old i))
+                (loop (+ i 1)))))
+          (begin
+            (let loop ((i 0))
+              (when (< i n)
+                (vector-set! new i (vector-ref old i))
+                (loop (+ i 1))))
+            (let loop ((i 0))
+              (when (< i count)
+                (vector-set! new (+ n i) (list-make-node info value))
+                (loop (+ i 1))))))
       (list-set-items! vec new))
     #f))
 (define (list-op-prepend args info env) (list-op-prepend-core args info env #t))
@@ -1380,19 +1459,54 @@
          (saved (container-storage-tampered? storage))
          (items (list-items vec))
          (n (vector-length items))
-         (callback (container-callback-procedure
-                    (container-eval-expr (container-arg-expr args 'process 1) env))))
-    (container-storage-set-tampered! storage #t)
-    (guard (e (#t (container-storage-set-tampered! storage saved) (raise e)))
-      (let loop ((i (if reverse? (- n 1) 0)))
-        (when (and (>= i 0) (< i n))
-          (let ((cursor (list-cursor-at vec (vector-ref items i) info)))
-            (container-call-location callback
-                                     (make-cell (container-info-cursor-type info) #f cursor)
-                                     env))
-          (loop (+ i (if reverse? -1 1))))))
-    (container-storage-set-tampered! storage saved)
-    #f))
+         (named-process (container-named-expr args 'process))
+         (second-expr (container-arg-expr args 'start 1))
+         (second-value (and second-expr (container-eval-expr second-expr env)))
+         (is-callback? (or named-process
+                           (and second-value
+                                (not (container-cursor-value? second-value)))))
+         (callback (and is-callback?
+                        (container-callback-procedure
+                         (if named-process
+                             (container-eval-expr named-process env)
+                             second-value)))))
+    (if is-callback?
+        (begin
+          (container-storage-set-tampered! storage #t)
+          (guard (e (#t (container-storage-set-tampered! storage saved)
+                        (raise e)))
+            (let loop ((i (if reverse? (- n 1) 0)))
+              (when (and (>= i 0) (< i n))
+                (let ((cursor (list-cursor-at vec (vector-ref items i) info)))
+                  (container-call-location
+                   callback
+                   (make-cell (container-info-cursor-type info) #f cursor)
+                   env))
+                (loop (+ i (if reverse? -1 1))))))
+          (container-storage-set-tampered! storage saved)
+          #f)
+        (vector 'container-vector-iterator info vec second-value))))
+(define (list-op-reference args info env constant?)
+  (let* ((pos-expr (or (container-named-expr args 'position)
+                       (container-arg-expr args 'position 0)))
+         (cursor (container-eval-expr pos-expr env))
+         (node (and (container-cursor-value? cursor)
+                    (list-cursor-node cursor)))
+         (storage (and (container-cursor-value? cursor)
+                       (container-cursor-storage cursor))))
+    (when (or (not node) (not storage))
+      (raise-constraint! "Reference applied to No_Element"))
+    (let* ((location (list-node-location node))
+           (ref-type (if constant?
+                         (container-info-constant-reference-type info)
+                         (container-info-reference-type info)))
+           (access-type (container-info-element-access-type info))
+           (access (make-access-value access-type location)))
+      (container-storage-set-tampered! storage #t)
+      (make-record-value
+       ref-type
+       (list (cons 'element (make-cell access-type #t access)))))))
+
 (define (list-op-reverse args info env)
   (let* ((vec (container-vector-expr args env)) (items (list-items vec))
          (n (vector-length items)))
@@ -1439,6 +1553,8 @@
          (nodes (make-vector (max 0 count)))
          (pos-expr (container-named-expr args 'position)))
     (container-check-tampering! vec)
+    (container-check-capacity! vec (+ (vector-length (list-items vec))
+                                      (max 0 count)))
     (let loop ((i 0))
       (when (< i (max 0 count))
         (vector-set! nodes i (list-make-node info item))
@@ -1576,6 +1692,8 @@
                     source-items))
                (m (vector-length moved)))
           (container-check-tampering! source)
+          (container-check-capacity! target
+                                     (+ (vector-length target-items) m))
           (if (not pos-expr)
               (list-set-items! source (make-vector 0)))
           (let ((new-target (make-vector (+ (vector-length target-items) m))))
@@ -1641,6 +1759,7 @@
          (out (make-vector (+ na nb))))
     (container-check-tampering! target)
     (container-check-tampering! source)
+    (container-check-capacity! target (+ na nb))
     (let loop ((i 0) (j 0) (k 0))
       (cond
         ((and (< i na) (< j nb))
@@ -1655,20 +1774,35 @@
          (list-set-items! source (make-vector 0)))))
     #f))
 
-(define (install-list-package! name frame env element-type)
-  (let* ((pkg (symbol->string name))
+(define (install-list-package! name frame env element-type . bounded-arg)
+  (let* ((bounded? (and (pair? bounded-arg) (car bounded-arg)))
+         (pkg (symbol->string name))
          (index-type (lookup-type 'integer env))
          (list-type (make-container-vector-type
                      (string->symbol (string-append pkg ".list"))
-                     element-type index-type #f 0))
+                     element-type index-type #f 0
+                     (if bounded? 'bounded #f)))
          (cursor-type (make-container-cursor-type
                        (string->symbol (string-append pkg ".cursor"))
                        list-type))
+         (element-access-type
+          (make-access-type
+           (string->symbol (string-append pkg ".element_access"))
+           element-type))
+         (constant-ref-type
+          (make-record-type
+           (string->symbol (string-append pkg ".constant_reference_type"))
+           (list (list 'element element-access-type))))
+         (ref-type
+          (make-record-type
+           (string->symbol (string-append pkg ".reference_type"))
+           (list (list 'element element-access-type))))
          (node-type (make-record-type
                      (string->symbol (string-append pkg ".node"))
                      (list (list 'value element-type))))
          (info (append (container-info list-type cursor-type index-type
-                                       element-type 0 #f #f #f)
+                                       element-type 0 constant-ref-type
+                                       ref-type element-access-type)
                        (list 'list node-type)))
          (params (container-broad-params info))
          (bool-type (lookup-type 'boolean env)))
@@ -1676,6 +1810,8 @@
     (mark-tagged-type! (type-name cursor-type) #f)
     (define-type! 'list list-type (list frame))
     (define-type! 'cursor cursor-type (list frame))
+    (define-type! 'constant_reference_type constant-ref-type (list frame))
+    (define-type! 'reference_type ref-type (list frame))
     (define-object! 'empty_list
                     (make-cell list-type #f
                                (make-container-vector-value
@@ -1706,6 +1842,8 @@
       (list 'previous cursor-type 'list_previous)
       (list 'has_element bool-type 'list_has_element)
       (list 'replace_element #f 'list_replace)
+      (list 'reference ref-type 'list_reference)
+      (list 'constant_reference constant-ref-type 'list_constant_reference)
       (list 'query_element #f 'list_query)
       (list 'update_element #f 'list_query)
       (list 'iterate #f 'list_iterate)
@@ -1727,6 +1865,9 @@
     (register-list-package! name info)
     (register-package-frame! name frame)
     (mirror-package! name frame env)))
+
+(define (install-bounded-list-package! name frame env element-type)
+  (install-list-package! name frame env element-type #t))
 
 
 ;;; Ada.Containers.Ordered_Maps support
@@ -2440,7 +2581,8 @@
   (let* ((info (vector-ref iterator 1))
          (vec (vector-ref iterator 2))
          (storage (container-vector-storage vec)))
-    (if (map-info? info)
+    (if (or (map-info? info)
+            (and (>= (length info) 9) (eq? (list-ref info 8) 'list)))
         (let ((saved (container-storage-tampered? storage)))
           (container-storage-set-tampered! storage #t)
           (list storage saved))
@@ -3529,6 +3671,8 @@
     ((list_previous) (list-op-previous arg-asts info caller-env))
     ((list_has_element) (list-op-has-element arg-asts info caller-env))
     ((list_replace) (list-op-replace arg-asts info caller-env))
+    ((list_reference) (list-op-reference arg-asts info caller-env #f))
+    ((list_constant_reference) (list-op-reference arg-asts info caller-env #t))
     ((list_query) (list-op-query arg-asts info caller-env))
     ((list_iterate) (list-op-iterate arg-asts info caller-env #f))
     ((list_reverse_iterate) (list-op-iterate arg-asts info caller-env #t))

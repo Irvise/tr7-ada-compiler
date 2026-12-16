@@ -150,11 +150,12 @@ authoritative feature matrix is `docs/compiler.md`.
   than an open-addressed hash table. `Ada.Containers.Ordered_Sets` and its `Generic_Keys` child
   support ordered sets, set algebra and operators, indexing/references,
   key-preserving updates and tampering checks. `Ada.Containers.Bounded_Vectors`,
+  `Ada.Containers.Bounded_Doubly_Linked_Lists`,
   `Ada.Containers.Bounded_Ordered_Maps`, and
   `Ada.Containers.Bounded_Hashed_Maps` support bounded storage limits,
-  capacity-aware copy/merge, hash/equivalence callbacks, and
-  `Capacity_Error` when growth exceeds capacity. Other container packages
-  (such as bounded lists and remaining set/tree/queue containers), full
+  capacity-aware copy/merge/splice, hash/equivalence callbacks, references,
+  and `Capacity_Error` when growth exceeds capacity. Other container packages
+  (such as remaining set/tree/queue containers), full
   tampering finalization semantics, other Text_IO child packages, complex arrays, matrices/vectors
   and other library packages remain absent. The random generator sequence and state encoding are
   implementation defined and do not match GNAT's Mersenne Twister

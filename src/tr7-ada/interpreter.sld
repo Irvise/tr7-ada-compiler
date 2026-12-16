@@ -12170,6 +12170,13 @@
                      '=)))
            (install-ordered-sets-package!
             name frame env element-type less-comparator eq-comparator)))
+        ((or (eq? resolved 'ada.containers.bounded_doubly_linked_lists)
+             (eq? (symbol-last-suffix resolved) 'bounded_doubly_linked_lists))
+         (let* ((frame (make-frame))
+                (element-spec (container-actual-spec actual-specs 'element_type 0))
+                (element-type (resolve-type-spec
+                               (generic-type-actual-spec element-spec) env)))
+           (install-bounded-list-package! name frame env element-type)))
         ((or (eq? resolved 'ada.containers.doubly_linked_lists)
              (eq? (symbol-last-suffix resolved) 'doubly_linked_lists))
          (let* ((frame (make-frame))
