@@ -663,12 +663,14 @@ documented below and in `docs/known-issues.md`.
   exclude/find/floor/ceiling/contains/equivalent-keys,
   `Constant_Reference`, `Reference_Preserving_Key`, and
   `Update_Element_Preserving_Key` with key-change detection.
-- `Ada.Containers.Bounded_Vectors` and `Bounded_Ordered_Maps`: generic
-  bounded containers whose `Vector`/`Map` objects accept the `Capacity`
-  discriminant constraint, preallocate bounded storage, raise
+- `Ada.Containers.Bounded_Vectors`, `Bounded_Ordered_Maps`, and
+  `Bounded_Hashed_Maps`: generic bounded containers whose `Vector`/`Map`
+  objects accept the `Capacity` (and hash `Modulus`) discriminant
+  constraints, preallocate bounded storage, raise
   `Ada.Containers.Capacity_Error` on growth beyond capacity, and support the
   corresponding vector/map operations including references, indexing,
-  iterators/for-of, generic sorting/merge, copy, and capacity reservation.
+  iterators/for-of, generic sorting/merge, hash/equivalence callbacks,
+  `Default_Modulus`, copy, and capacity reservation.
 - `Ada.Wide_Text_IO`: host-backed wide-character/wide-string file I/O by
   sharing the `Ada.Text_IO` file model, with wide-character `Get` and
   wide-string `Get`/`Put`/`Get_Line`/`Put_Line` operations.

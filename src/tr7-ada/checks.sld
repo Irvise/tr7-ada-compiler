@@ -112,7 +112,7 @@
   '(ada system standard interfaces ascii
     calendar real_time synchronous_task_control dynamic_priorities tags exceptions assertions finalization text_io integer_text_io
     directories hierarchical_file_names wide_text_io
-    containers vectors doubly_linked_lists ordered_maps hashed_maps bounded_ordered_maps bounded_vectors ordered_sets generic_keys
+    containers vectors doubly_linked_lists ordered_maps hashed_maps bounded_ordered_maps bounded_hashed_maps bounded_vectors ordered_sets generic_keys
     command_line environment_variables complex_io
     float_text_io editing strings maps fixed unbounded latin_1 handling
     characters conversions numerics float_random discrete_random
@@ -355,7 +355,7 @@
     copy query_element update_element reverse_iterate insert_vector set_length insert_space append_vector swap to_vector
     assign move is_sorted sort merge include exclude key equivalent_keys floor ceiling first_key last_key
     replace constant_reference reference inserted union intersection difference symmetric_difference
-    equivalent_sets overlap is_subset equivalent_elements reference_preserving_key update_element_preserving_key
+    equivalent_sets overlap is_subset equivalent_elements default_modulus reference_preserving_key update_element_preserving_key
     time_span time_span_first time_span_last time_span_zero time_span_unit time_first time_last to_duration to_time_span nanoseconds microseconds milliseconds split
     exists iterate set
     controlled convert count create current_error current_input current_output data_error

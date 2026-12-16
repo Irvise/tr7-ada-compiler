@@ -1964,10 +1964,21 @@
           (specialize-protected-type-with-constraints base constraints env))
          ((and (container-vector-type? base)
                (container-vector-type-bounded? base))
-          (let* ((constraint (if (and (= (length constraints) 1))
-                                 (car constraints)
-                                 (ada-internal-error
-                                  "bounded container needs one Capacity constraint")))
+          (let* ((capacity-constraint
+                  (let loop ((cs constraints))
+                    (cond
+                      ((null? cs) #f)
+                      ((and (pair? (car cs))
+                            (eq? (car (car cs)) 'named-constraint)
+                            (eq? (cadr (car cs)) 'capacity))
+                       (car cs))
+                      (else (loop (cdr cs))))))
+                 (constraint
+                  (or capacity-constraint
+                      (if (= (length constraints) 1)
+                          (car constraints)
+                          (ada-internal-error
+                           "bounded container needs a Capacity constraint"))))
                  (expr (if (and (pair? constraint)
                                 (eq? (car constraint) 'named-constraint))
                            (caddr constraint)
@@ -12190,6 +12201,38 @@
            (install-bounded-maps-package!
             name frame env key-type element-type
             less-comparator eq-comparator)))
+        ((or (eq? resolved 'ada.containers.bounded_hashed_maps)
+             (eq? (symbol-last-suffix resolved) 'bounded_hashed_maps))
+         (let* ((frame (make-frame))
+                (key-spec (container-actual-spec actual-specs 'key_type 0))
+                (element-spec (container-actual-spec actual-specs 'element_type 1))
+                (hash-spec (container-actual-spec actual-specs 'hash 2))
+                (eq-spec (container-actual-spec actual-specs 'equivalent_keys 3))
+                (key-type (resolve-type-spec
+                           (generic-type-actual-spec key-spec) env))
+                (element-type (resolve-type-spec
+                               (generic-type-actual-spec element-spec) env))
+                (hash-proc (and hash-spec
+                                (generic-actual-function-procedure
+                                 hash-spec env)))
+                (eq-proc (and eq-spec
+                              (generic-actual-function-procedure eq-spec env)))
+                (hash-fn (if hash-proc
+                             (container-hash-function-closure
+                              hash-proc key-type env)
+                             (lambda (v) 0)))
+                (eq-comparator
+                 (cond
+                   (eq-proc
+                    (container-function-value-closure
+                     eq-proc key-type env))
+                   (eq-spec
+                    (container-comparator-symbol
+                     (generic-actual-expression eq-spec)))
+                   (else '=))))
+           (install-bounded-hashed-maps-package!
+            name frame env key-type element-type
+            eq-comparator hash-fn)))
         ((or (eq? resolved 'ada.containers.hashed_maps)
              (eq? (symbol-last-suffix resolved) 'hashed_maps))
          (let* ((frame (make-frame))

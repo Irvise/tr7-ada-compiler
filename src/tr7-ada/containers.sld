@@ -22,6 +22,7 @@
           install-ordered-maps-package!
           install-hashed-maps-package!
           install-bounded-maps-package!
+          install-bounded-hashed-maps-package!
           install-ordered-sets-package!
           install-generic-keys-package!
           container-set-binary-op
@@ -2353,8 +2354,15 @@
          (cap-expr (or (container-named-expr args 'capacity)
                        (container-arg-expr args 'capacity 1)))
          (cap (container-eval-expr cap-expr env)))
+    (container-check-capacity! vec cap)
     (container-ensure-capacity! (container-vector-storage vec) cap)
     #f))
+
+(define (map-op-default-modulus args info env)
+  (let* ((cap-expr (or (container-named-expr args 'capacity)
+                       (container-arg-expr args 'capacity 0)))
+         (cap (if cap-expr (container-eval-expr cap-expr env) 0)))
+    (max 1 cap)))
 
 (define (map-op-copy args info env)
   (let* ((source-expr (or (container-named-expr args 'source)
@@ -2546,6 +2554,12 @@
       (list 'reference ref-type 'map_reference)
       (list 'constant_reference constant-ref-type 'map_constant_reference)
       (list 'copy map-type 'map_copy)))
+    (when (and bounded? hashed?)
+      (define-proc!
+       'default_modulus
+       (make-procedure 'default_modulus params count-type #f
+                       (list 'container-op 'map_default_modulus info) env)
+       (list frame)))
     (register-map-package! name info)
     (register-package-frame! name frame)
     (mirror-package! name frame env)))
@@ -2564,6 +2578,11 @@
                                        less-comparator eq-comparator)
   (install-map-package! name frame env key-type element-type
                         less-comparator eq-comparator #f #f #t))
+
+(define (install-bounded-hashed-maps-package!
+         name frame env key-type element-type eq-comparator hash-fn)
+  (install-map-package! name frame env key-type element-type
+                        '< eq-comparator #t hash-fn #t))
 
 
 ;;; Ada.Containers.Ordered_Sets and Generic_Keys support
@@ -3604,6 +3623,7 @@
     ((gk_constant_reference) (gk-op-reference arg-asts info caller-env #f))
     ((gk_reference_preserving_key) (gk-op-reference arg-asts info caller-env #t))
     ((gk_update_preserving_key) (gk-op-update-preserving-key arg-asts info caller-env))
+    ((map_default_modulus) (map-op-default-modulus arg-asts info caller-env))
     ((map_capacity) (map-op-capacity arg-asts info caller-env))
     ((map_reserve) (map-op-reserve arg-asts info caller-env))
     ((map_copy) (map-op-copy arg-asts info caller-env))
