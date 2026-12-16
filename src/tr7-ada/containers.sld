@@ -25,6 +25,7 @@
           install-bounded-maps-package!
           install-bounded-hashed-maps-package!
           install-ordered-sets-package!
+          install-bounded-sets-package!
           install-generic-keys-package!
           container-set-binary-op
           container-eval-expr-typed)
@@ -3167,14 +3168,17 @@
         (container-storage-set-items! storage out)))))
 
 (define (install-ordered-sets-package! name frame env element-type
-                                       less-comparator eq-comparator)
-  (let* ((pkg (symbol->string name))
+                                       less-comparator eq-comparator
+                                       . bounded-arg)
+  (let* ((bounded? (and (pair? bounded-arg) (car bounded-arg)))
+         (pkg (symbol->string name))
          (count-type (or (lookup-type 'count_type env)
                          (lookup-type 'integer env)))
          (bool-type (lookup-type 'boolean env))
          (set-type (make-container-vector-type
                     (string->symbol (string-append pkg ".set"))
-                    element-type element-type #f 0))
+                    element-type element-type #f 0
+                    (if bounded? 'bounded #f)))
          (cursor-type (make-container-cursor-type
                        (string->symbol (string-append pkg ".cursor"))
                        set-type))
@@ -3274,6 +3278,11 @@
     (register-map-package! name info)
     (register-package-frame! name frame)
     (mirror-package! name frame env)))
+
+(define (install-bounded-sets-package! name frame env element-type
+                                       less-comparator eq-comparator)
+  (install-ordered-sets-package! name frame env element-type
+                                 less-comparator eq-comparator #t))
 
 ;;; Generic_Keys child package for Ordered_Sets / Ordered_Maps extension
 

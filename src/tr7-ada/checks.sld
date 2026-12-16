@@ -112,7 +112,7 @@
   '(ada system standard interfaces ascii
     calendar real_time synchronous_task_control dynamic_priorities tags exceptions assertions finalization text_io integer_text_io
     directories hierarchical_file_names wide_text_io
-    containers vectors doubly_linked_lists bounded_doubly_linked_lists ordered_maps hashed_maps bounded_ordered_maps bounded_hashed_maps bounded_vectors ordered_sets generic_keys
+    containers vectors doubly_linked_lists bounded_doubly_linked_lists ordered_maps hashed_maps bounded_ordered_maps bounded_hashed_maps bounded_vectors bounded_ordered_sets ordered_sets generic_keys
     command_line environment_variables complex_io
     float_text_io editing strings maps fixed unbounded latin_1 handling
     characters conversions numerics float_random discrete_random

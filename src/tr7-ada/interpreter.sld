@@ -12150,6 +12150,26 @@
            (install-generic-keys-package!
             name frame env parent-resolved key-type key-fn
             less-comparator eq-comparator)))
+        ((or (eq? resolved 'ada.containers.bounded_ordered_sets)
+             (eq? (symbol-last-suffix resolved) 'bounded_ordered_sets))
+         (let* ((frame (make-frame))
+                (element-spec (container-actual-spec actual-specs 'element_type 0))
+                (less-spec (container-actual-spec actual-specs '< 1))
+                (eq-spec (container-actual-spec actual-specs '= 2))
+                (element-type (resolve-type-spec
+                               (generic-type-actual-spec element-spec) env))
+                (less-comparator
+                 (if less-spec
+                     (container-comparator-symbol
+                      (generic-actual-expression less-spec))
+                     '<))
+                (eq-comparator
+                 (if eq-spec
+                     (container-comparator-symbol
+                      (generic-actual-expression eq-spec))
+                     '=)))
+           (install-bounded-sets-package!
+            name frame env element-type less-comparator eq-comparator)))
         ((or (eq? resolved 'ada.containers.ordered_sets)
              (eq? (symbol-last-suffix resolved) 'ordered_sets))
          (let* ((frame (make-frame))
