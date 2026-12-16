@@ -8,12 +8,12 @@ procedure Containers_Hashed_Maps is
 
    function Hash (Key : Integer) return Ada.Containers.Hash_Type is
    begin
-      return Ada.Containers.Hash_Type (Key) * 17;
+      return Ada.Containers.Hash_Type (Key / 10);
    end Hash;
 
    function Equivalent (Left, Right : Integer) return Boolean is
    begin
-      return Left = Right;
+      return Left / 10 = Right / 10;
    end Equivalent;
 
    package Maps is new Ada.Containers.Hashed_Maps
@@ -37,12 +37,16 @@ begin
    Put_Line (Boolean'Image (M.Capacity >= 6));
    Put_Line (Boolean'Image (M.Contains (30)));
 
+   Put_Line (Boolean'Image (M.Contains (24)));
+   Put_Line (Integer'Image (M.Element (Key => 26)));
    C := M.Find (Key => 30);
    D := M.Find (Key => 20);
    Put_Line (Integer'Image (M.Element (Key => 30)));
    Put_Line (Integer'Image (Maps.Key (C)));
    Put_Line (Boolean'Image (Maps.Equivalent_Keys (Left => C, Right => 30)));
    Put_Line (Boolean'Image (Maps.Equivalent_Keys (Left => C, Right => D)));
+   C := M.Find (Key => 23);
+   Put_Line (Integer'Image (Maps.Key (C)));
 
    M.Insert (Key => 20, New_Item => 99, Position => C, Inserted => Inserted);
    Put_Line (Boolean'Image (Inserted));

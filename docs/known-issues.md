@@ -143,10 +143,11 @@ authoritative feature matrix is `docs/compiler.md`.
   maps, floor/ceiling/find, references/indexing, iteration/callbacks/for-of,
   copy/move/assign and tampering checks. `Ada.Containers.Hashed_Maps`
   supports the keyed map operations, capacity/reserve, references/indexing,
-  iteration/for-of, copy/move/assign and equivalent-key forms, but uses
-  ordered storage rather than real hash buckets, so hash-order iteration and
-  custom Hash/Equivalent_Keys runtime behavior are approximated by default
-  equality/order. `Ada.Containers.Ordered_Sets` and its `Generic_Keys` child
+  iteration/for-of, copy/move/assign and equivalent-key forms, invoking the
+  actual `Hash` and `Equivalent_Keys` callbacks and maintaining entries in
+  hash-ordered storage with collision/equivalence lookup; its capacity
+  bookkeeping and concrete bucket layout are implementation-defined rather
+  than an open-addressed hash table. `Ada.Containers.Ordered_Sets` and its `Generic_Keys` child
   support ordered sets, set algebra and operators, indexing/references,
   key-preserving updates and tampering checks. Other container packages, full
   tampering finalization semantics, other Text_IO child packages, complex arrays, matrices/vectors

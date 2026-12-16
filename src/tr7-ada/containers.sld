@@ -1677,17 +1677,22 @@
 (define (map-info-key-type info) (list-ref info 10))
 (define (map-info-less info) (list-ref info 11))
 (define (map-info-equal info) (list-ref info 12))
+(define (map-info-hashed? info)
+  (and (>= (length info) 14) (list-ref info 13)))
+(define (map-info-hash-fn info) (list-ref info 13))
 
 (define (map-key-less? info a b)
   (container-sort-less? (map-info-less info) a b))
 
 (define (map-key-equal? info a b)
   (let ((cmp (map-info-equal info)))
-    (if (memq cmp '(< <= > >= = /=))
-        (if (eq? cmp '=)
-            (value-equal? a b)
-            (compare-values a b cmp))
-        (value-equal? a b))))
+    (cond
+      ((procedure? cmp) (if (cmp a b) #t #f))
+      ((memq cmp '(< <= > >= = /=))
+       (if (eq? cmp '=)
+           (value-equal? a b)
+           (compare-values a b cmp)))
+      (else (value-equal? a b)))))
 
 (define (map-node-key node)
   (location-get (record-field-location node 'key)))
@@ -1733,19 +1738,36 @@
 
 (define (map-lower-bound info items key)
   (let ((n (vector-length items)))
-    (let loop ((i 0))
-      (if (>= i n)
-          n
-          (if (map-key-less? info (map-node-key (vector-ref items i)) key)
-              (loop (+ i 1))
-              i)))))
+    (if (map-info-hashed? info)
+        (let* ((hash-fn (map-info-hash-fn info))
+               (target (hash-fn key)))
+          (let loop ((i 0))
+            (if (>= i n)
+                n
+                (let ((h (hash-fn (map-node-key (vector-ref items i)))))
+                  (if (and (number? h) (number? target) (<= h target))
+                      (loop (+ i 1))
+                      i)))))
+        (let loop ((i 0))
+          (if (>= i n)
+              n
+              (if (map-key-less? info (map-node-key (vector-ref items i)) key)
+                  (loop (+ i 1))
+                  i))))))
 
 (define (map-find-index-by-key info items key)
-  (let ((i (map-lower-bound info items key)))
-    (if (and (< i (vector-length items))
-             (map-key-equal? info (map-node-key (vector-ref items i)) key))
-        i
-        #f)))
+  (if (map-info-hashed? info)
+      (let ((n (vector-length items)))
+        (let loop ((i 0))
+          (cond ((>= i n) #f)
+                ((map-key-equal? info (map-node-key (vector-ref items i)) key)
+                 i)
+                (else (loop (+ i 1))))))
+      (let ((i (map-lower-bound info items key)))
+        (if (and (< i (vector-length items))
+                 (map-key-equal? info (map-node-key (vector-ref items i)) key))
+            i
+            #f))))
 
 (define (map-insert-node! vec info index node)
   (let* ((old (map-items vec))
@@ -2304,7 +2326,8 @@
     (container-storage-set-tampered! (car token) (cadr token))))
 
 (define (install-map-package! name frame env key-type element-type
-                              less-comparator eq-comparator hashed?)
+                              less-comparator eq-comparator hashed?
+                              . hash-arg)
   (let* ((pkg (symbol->string name))
          (count-type (or (lookup-type 'count_type env)
                          (lookup-type 'integer env)))
@@ -2336,7 +2359,10 @@
                                        element-type 0 constant-ref-type
                                        ref-type element-access-type)
                        (list 'map node-type key-type
-                             less-comparator eq-comparator)))
+                             less-comparator eq-comparator)
+                       (if (and (pair? hash-arg) (car hash-arg))
+                           (list (car hash-arg))
+                           '())))
          (params (append
                   (container-broad-params info)
                   (list (list 'key 'in key-type #t)
@@ -2414,9 +2440,9 @@
                         less-comparator eq-comparator #f))
 
 (define (install-hashed-maps-package! name frame env key-type element-type
-                                      eq-comparator)
+                                      eq-comparator hash-fn)
   (install-map-package! name frame env key-type element-type
-                        '< eq-comparator #t))
+                        '< eq-comparator #t hash-fn))
 
 
 ;;; Ada.Containers.Ordered_Sets and Generic_Keys support

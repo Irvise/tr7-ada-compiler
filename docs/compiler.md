@@ -646,10 +646,9 @@ documented below and in `docs/known-issues.md`.
   cursor/key forms), `Find`/`Contains`, `Delete`/`Exclude`/`Clear`,
   `Next`/`Has_Element`, `Reference`/`Constant_Reference`,
   `Query_Element`/`Update_Element`, `Iterate`/`for ... of`,
-  `Assign`/`Move`/`Copy`, and tampering checks. Entries are stored in an
-  ordered representation rather than true hash buckets; `Hash` and custom
-  `Equivalent_Keys` actuals are accepted, with hash-order iteration and
-  non-default equivalence approximated.
+  `Assign`/`Move`/`Copy`, and tampering checks. The generic `Hash` and
+  `Equivalent_Keys` actual functions are invoked for storage ordering and
+  key lookup, including collisions and non-default equivalence relations.
 - `Ada.Containers.Ordered_Sets` and child `Generic_Keys`: generic `Set`/
   `Cursor` types, `Empty_Set`, `No_Element`, `Insert`/`Include`/`Replace`/
   `Replace_Element`, `Length`/`Is_Empty`, `First`/`Last`,

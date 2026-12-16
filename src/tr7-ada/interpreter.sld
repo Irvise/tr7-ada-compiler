@@ -637,6 +637,21 @@
                             (car (overload-set-procs proc))))
                       (else #f)))))))
 
+(define (container-function-value-closure proc key-type env)
+  (lambda (a b)
+    (eval-procedure-call
+     proc
+     (list (list 'pos (list 'pref-location (make-cell key-type #f a)))
+           (list 'pos (list 'pref-location (make-cell key-type #f b))))
+     env)))
+
+(define (container-hash-function-closure proc key-type env)
+  (lambda (value)
+    (eval-procedure-call
+     proc
+     (list (list 'pos (list 'pref-location (make-cell key-type #f value))))
+     env)))
+
 (define (container-actual-spec actuals name position)
   (or (let loop ((as actuals))
         (cond ((null? as) #f)
@@ -12122,18 +12137,33 @@
          (let* ((frame (make-frame))
                 (key-spec (container-actual-spec actual-specs 'key_type 0))
                 (element-spec (container-actual-spec actual-specs 'element_type 1))
+                (hash-spec (container-actual-spec actual-specs 'hash 2))
                 (eq-spec (container-actual-spec actual-specs 'equivalent_keys 3))
                 (key-type (resolve-type-spec
                            (generic-type-actual-spec key-spec) env))
                 (element-type (resolve-type-spec
                                (generic-type-actual-spec element-spec) env))
+                (hash-proc (and hash-spec
+                                (generic-actual-function-procedure
+                                 hash-spec env)))
+                (eq-proc (and eq-spec
+                              (generic-actual-function-procedure eq-spec env)))
+                (hash-fn (if hash-proc
+                             (container-hash-function-closure
+                              hash-proc key-type env)
+                             (lambda (v) 0)))
                 (eq-comparator
-                 (if eq-spec
-                     (container-comparator-symbol
-                      (generic-actual-expression eq-spec))
-                     '=)))
+                 (cond
+                   (eq-proc
+                    (container-function-value-closure
+                     eq-proc key-type env))
+                   (eq-spec
+                    (container-comparator-symbol
+                     (generic-actual-expression eq-spec)))
+                   (else '=))))
            (install-hashed-maps-package!
-            name frame env key-type element-type eq-comparator)))
+            name frame env key-type element-type
+            eq-comparator hash-fn)))
         ((or (eq? resolved 'ada.containers.ordered_maps)
              (eq? (symbol-last-suffix resolved) 'ordered_maps))
          (let* ((frame (make-frame))
