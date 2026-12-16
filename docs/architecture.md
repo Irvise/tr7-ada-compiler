@@ -32,6 +32,15 @@ The pipeline lives in standard Scheme libraries under `src/tr7-ada/`:
   procedure/builtin descriptors, overload sets and type-name accessors
 - `types.sld` -- type and value descriptors, constructors/accessors, enum/
   array/access/record helpers and discrete-position utilities
+- `representations.sld` -- type representation-clause storage, record/array
+  layout calculation, size/alignment queries and representation inheritance
+- `attributes.sld` -- pure discrete-domain iteration, numeric `'Value`
+  parsing, range normalization and floating-attribute helpers
+- `controlled.sld` -- controlled tree initialization/adjustment/finalization,
+  finalization ordering and master-unwind cleanup, using an evaluator callback
+  hook for primitive operation dispatch
+- `container-support.sld` -- shared container evaluator callbacks, metadata
+  accessors, registry lookup and tamper-tracking helpers
 - `env.sld` -- frames, namespaces, lookup, visibility helpers, package frames/
   aliases/mirroring, `use` import logic and definition helpers
 - `checks.sld` -- AST legality checks for duplicate declarations/parameters/
@@ -62,8 +71,11 @@ The pipeline lives in standard Scheme libraries under `src/tr7-ada/`:
 - `containers.sld` -- `Ada.Containers` vectors/lists/maps/sets/queues/holders/
   trees (definite, bounded and indefinite), sorting, `Generic_Keys` and
   container operation dispatch
-- `interpreter.sld` -- semantic packages, evaluator and execution (remaining
-  systems are being split into predefined-package and evaluator modules)
+- `interpreter.sld` -- semantic packages, evaluator and execution facade;
+  representation, attribute, controlled-runtime and shared container-support
+  systems are extracted into the leaf libraries listed above, while the
+  remaining evaluator core keeps type resolution, attributes/operators tied
+  to expressions, predefined package dispatch, declarations and statements
 
 `src/ada.scm` is the thin CLI dispatcher. The full and front-end-only drivers
 share `cli.sld` for option parsing, source loading and error formatting while

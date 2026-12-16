@@ -21,6 +21,12 @@ Latest result:
 312 passed, 0 failed, 0 skipped
 ```
 
+Latest full curated ACATS rerun:
+
+```
+1106 passed, 0 failed, 0 skipped
+```
+
 Covered by the differential suite:
 
 | Test | Exercises |

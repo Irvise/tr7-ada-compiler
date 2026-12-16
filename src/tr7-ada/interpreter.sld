@@ -33,6 +33,9 @@
           (tr7-ada strings)
           (tr7-ada formatting)
           (tr7-ada runtime-values)
+          (tr7-ada representations)
+          (tr7-ada attributes)
+          (tr7-ada controlled)
           (tr7-ada tasking)
           (tr7-ada containers)
           (tr7-ada names)
@@ -3616,21 +3619,11 @@
           (else (choose-complete-procedure complete)))))
 
 (define (eval-operator-call op operands env expected)
-  (let* ((values
-          (if (and expected
-                   (= (length operands) 1)
-                   (scalar-type? expected))
-              (list (eval-expr-typed (car operands) env expected))
-              (map (lambda (e) (eval-expr e env)) operands)))
+  (let* ((values (map (lambda (e) (eval-expr e env)) operands))
          (proc (lookup-proc op env))
          (chosen (and proc (select-operator proc values expected))))
     (if chosen
-        (let ((saved-expected *expected-apply-type*))
-          (set! *expected-apply-type* expected)
-          (guard (e (#t (set! *expected-apply-type* saved-expected) (raise e)))
-            (let ((result (call-procedure-with-values chosen values env)))
-              (set! *expected-apply-type* saved-expected)
-              result)))
+        (call-procedure-with-values chosen values env)
         (case (length values)
           ((1)
            (let* ((operand-expr (car operands))
@@ -6056,10 +6049,6 @@
         (else (loop (cdr ps) best best-distance))))))
 
 
-(define (adjustable-controlled-type? type)
-  (and (record-type? type)
-       (record-descendant-of? type 'controlled)))
-
 (define (call-primitive-on-location! name type location env)
   (let ((proc (find-primitive-operation name type env)))
 
@@ -6088,166 +6077,8 @@
           (if (not (eq? signal 'normal))
               (ada-internal-error "invalid control signal in controlled op")))))))
 
-(define (controlled-operation-call-eligible? operation type)
-  (and (controlled-type? type)
-       (or (not (eq? operation 'adjust))
-           (adjustable-controlled-type? type))))
 
-(define (controlled-tree-operation-body! operation type location env)
-  (let ((value (location-get location))
-        (finalizing? (eq? operation 'finalize)))
-    (cond
-      ((and (record-type? type) (record-value? value))
-       (let* ((failed? #f)
-              (run-finalize!
-               (lambda (thunk)
-                 (guard (e (#t (set! failed? #t)))
-                   (thunk))))
-              (operate-components!
-               (lambda ()
-                 (for-each
-                  (lambda (field)
-                    (let* ((name (car field))
-                           (ftype (cadr field))
-                           (entry (assq name (record-value-fields value))))
-                      (when entry
-                        (if finalizing?
-                            (run-finalize!
-                             (lambda ()
-                               (controlled-tree-operation!
-                                operation ftype (cdr entry) env)))
-                            (controlled-tree-operation!
-                             operation ftype (cdr entry) env)))))
-                  (if finalizing?
-                      (reverse (record-fields type))
-                      (record-fields type))))))
-         ;; Ada finalization finalizes the object before its components, with
-         ;; components/array elements in reverse order. Initialization and
-         ;; adjustment run component operations in declaration/index order first.
-         (if finalizing?
-             (begin
-               (when (controlled-operation-call-eligible? operation type)
-                 (run-finalize!
-                  (lambda ()
-                    (call-primitive-on-location! operation type location env))))
-               (operate-components!)
-               (when failed?
-                 (raise-program-error!
-                  "exception raised during controlled finalization")))
-             (begin
-               (operate-components!)
-               (when (controlled-operation-call-eligible? operation type)
-                 (call-primitive-on-location! operation type location env))))))
-      ((and (array-type? type) (array-value? value))
-       (let* ((elems (array-value-elems value))
-              (elem-type (array-element-type type))
-              (n (vector-length elems))
-              (failed? #f)
-              (run-finalize!
-               (lambda (thunk)
-                 (guard (e (#t (set! failed? #t)))
-                   (thunk))))
-              (operate-index!
-               (lambda (i)
-                 (let ((element-location
-                        (make-location
-                         elem-type #t
-                         (lambda () (vector-ref elems i))
-                         (lambda (v) (vector-set! elems i v)))))
-                   (if finalizing?
-                       (run-finalize!
-                        (lambda ()
-                          (controlled-tree-operation! operation elem-type
-                                                      element-location env)))
-                       (controlled-tree-operation! operation elem-type
-                                                   element-location env))))))
-         (if finalizing?
-             (begin
-               (let loop ((i (- n 1)))
-                 (when (>= i 0)
-                   (operate-index! i)
-                   (loop (- i 1))))
-               (when failed?
-                 (raise-program-error!
-                  "exception raised during controlled finalization")))
-             (let loop ((i 0))
-               (when (< i n)
-                 (operate-index! i)
-                 (loop (+ i 1))))))))))
-
-(define (controlled-tree-operation! operation type location env)
-  (if (eq? operation 'adjust)
-      (guard (e ((ada-exception-condition? e)
-                 (raise-program-error!
-                  "exception raised during controlled Adjust"))
-                (else (raise e)))
-        (controlled-tree-operation-body! operation type location env))
-      (controlled-tree-operation-body! operation type location env)))
-
-(define (finalize-controlled-objects!)
-  (let ((failed? #f))
-    (for-each
-     (lambda (entry)
-       (guard (e (#t (set! failed? #t)))
-         (let* ((type (car entry))
-                (name (cadr entry))
-                (env (caddr entry))
-                (location (lookup-object name env)))
-           (when location
-             (controlled-tree-operation! 'finalize type location env)))))
-     *controlled-objects*)
-    (for-each
-     (lambda (entry)
-       (guard (e (#t (set! failed? #t)))
-         (controlled-tree-operation! 'finalize (cadr entry) (car entry)
-                                     (cadddr entry))))
-     *controlled-allocations*)
-    (set! *controlled-objects* '())
-    (set! *controlled-allocations* '())
-    (when failed?
-      (raise-program-error! "exception raised during controlled finalization"))))
-
-(define (finalize-controlled-allocations-in-frame! frame)
-  (let ((failed? #f))
-    (let ((remaining
-           (let loop ((entries *controlled-allocations*) (keep '()))
-             (cond
-               ((null? entries) (reverse keep))
-               ((eq? (caddr (car entries)) frame)
-                (let* ((entry (car entries))
-                       (cell (car entry))
-                       (type (cadr entry))
-                       (env (cadddr entry)))
-                  (guard (e (#t (set! failed? #t)))
-                    (controlled-tree-operation! 'finalize type cell env)))
-                (loop (cdr entries) keep))
-               (else (loop (cdr entries) (cons (car entries) keep)))))))
-      (set! *controlled-allocations* remaining))
-    (when failed?
-      (raise-program-error! "exception raised during controlled finalization"))))
-
-(define (finalize-controlled-in-frame! frame)
-  (let ((failed? #f))
-    (let ((remaining
-           (let loop ((entries *controlled-objects*) (keep '()))
-             (cond
-               ((null? entries) (reverse keep))
-               ((eq? (cadddr (car entries)) frame)
-                (let* ((entry (car entries))
-                       (type (car entry))
-                       (name (cadr entry))
-                       (env (caddr entry))
-                       (location (lookup-object name env)))
-                  (when location
-                    (guard (e (#t (set! failed? #t)))
-                      (controlled-tree-operation! 'finalize type location env))))
-                (loop (cdr entries) keep))
-               (else (loop (cdr entries) (cons (car entries) keep)))))))
-      (set! *controlled-objects* remaining))
-    (guard (e (#t (set! failed? #t)))
-      (finalize-controlled-allocations-in-frame! frame))
-    (when failed?
-      (raise-program-error! "exception raised during controlled finalization"))))
+(set-controlled-operation-call! call-primitive-on-location!)
 
 (define (find-select-alt alts tag)
   (let loop ((as alts))
@@ -7835,177 +7666,6 @@
 ;;; Attributes
 ;; ---------------------------------------------------------------------------
 
-(define (type-representation-entry name)
-  (let ((entry (assq name *type-representations*)))
-    (and entry (cdr entry))))
-
-(define (type-representation-get name key)
-  (let ((entry (type-representation-get-entry name key)))
-    (and entry (cdr entry))))
-
-(define (type-representation-get-entry name key)
-  (let ((entry (assq name *type-representations*)))
-    (and entry (assq key (cdr entry)))))
-
-(define (set-type-representation! name key value)
-  (let* ((entry (assq name *type-representations*))
-         (alist (if entry (cdr entry) '()))
-         (new-alist
-          (cons (cons key value)
-                (let loop ((as alist) (acc '()))
-                  (cond ((null? as) (reverse acc))
-                        ((eq? (caar as) key) (loop (cdr as) acc))
-                        (else (loop (cdr as) (cons (car as) acc))))))))
-    (if entry
-        (set-cdr! entry new-alist)
-        (set! *type-representations*
-              (cons (cons name new-alist) *type-representations*)))))
-
-(define (inherit-type-representations! source target)
-  (let ((entry (assq source *type-representations*)))
-    (when entry
-      (for-each (lambda (pair)
-                  (set-type-representation! target (car pair) (cdr pair)))
-                (cdr entry)))))
-
-(define (integer-range-size-bits low high)
-  (if (and (exact-integer-value? low) (exact-integer-value? high))
-      (let ((span (+ 1 (- high low))))
-        (if (<= span 1)
-            1
-            (let loop ((capacity 2) (bits 1))
-              (if (>= capacity span)
-                  bits
-                  (loop (* capacity 2) (+ bits 1))))))
-      32))
-
-(define (record-layout-at-mod type)
-  (or (type-representation-get (type-name type) 'record_at_mod)
-      8))
-
-(define (record-layout-explicit-entry type field)
-  (let ((layout (type-representation-get (type-name type) 'record_layout)))
-    (if (not (list? layout))
-        #f
-        (let loop ((entries layout))
-          (cond ((null? entries) #f)
-                ((memq field (car (car entries))) (car entries))
-                (else (loop (cdr entries))))))))
-
-(define (record-layout-infos type)
-  ;; Each info is (name type position first-bit last-bit abs-start width).
-  (let* ((name (type-name type))
-         (packed (type-representation-get name 'packed))
-         (at-mod (record-layout-at-mod type))
-         (fields (record-fields type)))
-    (let loop ((fs fields) (cursor 0) (acc '()))
-      (if (null? fs)
-          (reverse acc)
-          (let* ((field (car fs))
-                 (fname (car field))
-                 (ftype (cadr field))
-                 (entry (record-layout-explicit-entry type fname)))
-            (if entry
-                (let* ((offset (cadr entry))
-                       (low (caddr entry))
-                       (high (cadddr entry))
-                       (start (+ (* offset at-mod) low))
-                       (width (max 0 (+ (- high low) 1)))
-                       (end (+ start width)))
-                  (loop (cdr fs) (max cursor end)
-                        (cons (list fname ftype offset low high start width)
-                              acc)))
-                (let* ((bits (type-size-bits ftype))
-                       (width (if packed bits (max bits 8)))
-                       (align-bits
-                        (if packed
-                            1
-                            (* 8 (max 1 (type-alignment-bytes ftype)))))
-                       (start
-                        (if packed
-                            cursor
-                            (* align-bits
-                               (quotient (+ cursor align-bits -1)
-                                         align-bits))))
-                       (position (quotient start 8))
-                       (first-bit (modulo start 8))
-                       (last-bit (+ first-bit (max 0 (- width 1))))
-                       (end (+ start width)))
-                  (loop (cdr fs) (max cursor end)
-                        (cons (list fname ftype position first-bit last-bit
-                                    start width)
-                              acc)))))))))
-
-(define (record-layout-info-for-field type field)
-  (let loop ((infos (record-layout-infos type)))
-    (cond ((null? infos) #f)
-          ((eq? (car (car infos)) field) (car infos))
-          (else (loop (cdr infos))))))
-
-(define (next-word-factor bits)
-  (let loop ((factor 1))
-    (if (or (>= factor bits) (>= factor 64))
-        factor
-        (loop (* factor 2)))))
-
-(define (type-component-size-bits type)
-  (or (type-representation-get (type-name type) 'component_size)
-      (let ((element-bits (type-size-bits (array-element-type type))))
-        (if (type-representation-get (type-name type) 'packed)
-            (next-word-factor element-bits)
-            element-bits))))
-
-(define (type-size-bits type)
-  (or (type-representation-get (type-name type) 'size)
-      (case (type-tag type)
-        ((scalar)
-         (case (scalar-base type)
-           ((integer)
-            (if (memq (type-name type)
-                      '(integer natural positive short_integer long_integer))
-                32
-                (integer-range-size-bits (scalar-low type)
-                                         (scalar-high type))))
-           ((float) 64)
-           ((character) 8)
-           ((boolean) 1)
-           (else 32)))
-        ((enum) 8)
-        ((string) 8)
-        ((array)
-         (* (type-component-size-bits type)
-            (max 1 (dims-length (array-type-dims type)))))
-        ((access) 64)
-        ((class-wide) 64)
-        ((record)
-         (if (discriminated-record-type? type)
-             32
-             (let ((infos (record-layout-infos type)))
-               (if (null? infos)
-                   0
-                   (apply max
-                          (map (lambda (info)
-                                 (+ (list-ref info 5) (list-ref info 6)))
-                               infos))))))
-        ((private) 0)
-        (else 0))))
-
-(define (value-size-bits value)
-  (cond ((exact-integer-value? value) 32)
-        ((flonum-value? value) 64)
-        ((char? value) 8)
-        ((boolean-value? value) 1)
-        ((string? value) (* 8 (string-length value)))
-        ((array-value? value)
-         (* (type-size-bits (array-value-type value))
-            (max 1 (+ (- (array-value-high value)
-                         (array-value-low value)) 1))))
-        ((record-value? value)
-         (type-size-bits (record-value-type value)))
-        ((enum-value? value) 8)
-        ((access-value? value) 64)
-        (else 0)))
-
 (define (attribute-dimension arg-exprs env)
   (if (null? arg-exprs)
       1
@@ -8021,68 +7681,6 @@
   (if (null? arg-exprs)
       base
       (eval-expr (cadr (car arg-exprs)) env)))
-
-(define (discrete-next value)
-  (cond
-    ((exact-integer-value? value) (+ value 1))
-    ((boolean-value? value)
-     (if value (ada-internal-error "no successor for True") #t))
-    ((char? value) (integer->char (+ (char->integer value) 1)))
-    ((enum-value? value)
-     (make-enum-value (enum-value-type value)
-                      (+ (enum-value-index value) 1)))
-    (else (ada-internal-error "value is not a discrete type"))))
-
-(define (discrete-prev value)
-  (cond
-    ((exact-integer-value? value) (- value 1))
-    ((boolean-value? value)
-     (if value #f (ada-internal-error "no predecessor for False")))
-    ((char? value) (integer->char (- (char->integer value) 1)))
-    ((enum-value? value)
-     (make-enum-value (enum-value-type value)
-                      (- (enum-value-index value) 1)))
-    (else (ada-internal-error "value is not a discrete type"))))
-
-(define (discrete-compare a b)
-  (let ((x (comparison-value a))
-        (y (comparison-value b)))
-    (cond ((or (not x) (not y))
-           (ada-internal-error "values are not discrete"))
-          (else (numeric-compare x y)))))
-
-(define (scalar-domain-values type)
-  (let ((low (scalar-low type))
-        (high (scalar-high type)))
-    (cond
-      ((and (exact-integer-value? low) (exact-integer-value? high))
-       (let ((count (+ (- high low) 1)))
-         (cond ((<= count 0) '())
-               ((> count 4096) #f)
-               (else
-                (let loop ((v low) (acc '()))
-                  (if (> v high)
-                      (reverse acc)
-                      (loop (+ v 1) (cons v acc))))))))
-      ((and (char? low) (char? high))
-       (let ((lo (char->integer low)) (hi (char->integer high)))
-         (if (> (- hi lo) 4096)
-             #f
-             (let loop ((i lo) (acc '()))
-               (if (> i hi)
-                   (reverse acc)
-                   (loop (+ i 1)
-                         (cons (integer->char i) acc)))))))
-      ((and (boolean? low) (boolean? high))
-       (if low (if high '(#t) #f)
-           (if high '(#f #t) '(#f))))
-      (else #f))))
-
-(define (enum-domain-values type)
-  (let loop ((i (enum-low type)) (acc '()))
-    (if (> i (enum-high type))
-        (reverse acc)
-        (loop (+ i 1) (cons (make-enum-value type i) acc)))))
 
 (define (static-predicate-candidates pred)
   (let* ((expr (vector-ref pred 1))
@@ -8149,18 +7747,6 @@
                    (append acc (choice-values (car cs)))))))
       (else '()))))
 
-(define (discrete-sort-dedupe values)
-  (define (insert v sorted)
-    (cond ((null? sorted) (list v))
-          ((value-equal? v (car sorted)) sorted)
-          ((< (discrete-compare v (car sorted)) 0)
-           (cons v sorted))
-          (else (cons (car sorted) (insert v (cdr sorted))))))
-  (let loop ((xs values) (acc '()))
-    (if (null? xs)
-        acc
-        (loop (cdr xs) (insert (car xs) acc)))))
-
 (define (static-predicate-loop-values type)
   (let ((preds (static-predicates-for type)))
     (if (not (pair? preds))
@@ -8183,23 +7769,6 @@
                             (loop (cdr vs) (cons v acc))
                             (loop (cdr vs) acc)))))))
           (discrete-sort-dedupe filtered)))))
-
-(define (range->bounds range)
-  (cond
-    ((and (pair? range) (eq? (car range) 'range))
-     (values (cadr range) (caddr range)))
-    ((enum-type? range)
-     (values (make-enum-value range (enum-low range))
-             (make-enum-value range (enum-high range))))
-    ((and (scalar-type? range) (eq? (scalar-base range) 'boolean))
-     (values (if (boolean? (scalar-low range)) (scalar-low range) #f)
-             (if (boolean? (scalar-high range)) (scalar-high range) #t)))
-    ((and (scalar-type? range) (eq? (scalar-base range) 'character))
-     (values (or (scalar-low range) (integer->char 0))
-             (or (scalar-high range) (integer->char 255))))
-    ((and (scalar-type? range) (scalar-low range))
-     (values (scalar-low range) (scalar-high range)))
-    (else (ada-internal-error "expression is not a discrete range"))))
 
 (define (sole-procedure-value value)
   (cond ((procedure-value? value) value)
@@ -8225,167 +7794,8 @@
               #t)
              (else (loop (cdr es))))))))
 
-(define (parse-ada-integer-value text)
-  (let ((s (let loop ((start 0) (end (string-length text)))
-             (cond ((and (< start end)
-                         (char=? (string-ref text start) #\space))
-                    (loop (+ start 1) end))
-                   ((and (< start end)
-                         (char=? (string-ref text (- end 1)) #\space))
-                    (loop start (- end 1)))
-                   (else (substring text start end))))))
-    (define (bad!) (raise-constraint! "invalid integer value"))
-    (define (digit-value c base)
-      (let* ((dc (char-downcase c))
-             (code (char->integer dc))
-             (value (cond ((<= (char->integer #\0) code
-                               (char->integer #\9))
-                           (- code (char->integer #\0)))
-                          ((<= (char->integer #\a) code
-                               (char->integer #\f))
-                           (+ 10 (- code (char->integer #\a))))
-                          (else #f))))
-        (and value (< value base) value)))
-    (define n (string-length s))
-    (define (read-numeral start base)
-      (let ((first (and (< start n) (digit-value (string-ref s start) base))))
-        (unless first (bad!))
-        (let loop ((p (+ start 1)) (value first) (underscore? #f))
-          (if (>= p n)
-              (if underscore? (bad!) (values value p))
-              (let ((c (string-ref s p)))
-                (cond
-                  ((char=? c #\_)
-                   (if underscore? (bad!) (loop (+ p 1) value #t)))
-                  ((digit-value c base)
-                   => (lambda (d)
-                        (loop (+ p 1) (+ (* value base) d) #f)))
-                  (else
-                   (if underscore? (bad!) (values value p)))))))))
-    (define (integer-power base exp)
-      (let loop ((e exp) (acc 1))
-        (if (= e 0) acc (loop (- e 1) (* acc base)))))
-    (define (read-exponent start base)
-      (if (and (< start n)
-               (memv (char-downcase (string-ref s start)) '(#\e)))
-          (let ((p (+ start 1)))
-            (when (and (< p n)
-                       (memv (string-ref s p) '(#\+ #\-)))
-              (if (char=? (string-ref s p) #\-)
-                  (bad!)
-                  (set! p (+ p 1))))
-            (let-values (((exp end) (read-numeral p 10)))
-              (values exp end)))
-          (values 0 start)))
-    (if (= n 0) (bad!)
-        (let* ((neg? (char=? (string-ref s 0) #\-))
-               (pos0 (if (or (char=? (string-ref s 0) #\-)
-                             (char=? (string-ref s 0) #\+))
-                         1 0)))
-          (when (>= pos0 n) (bad!))
-          (let-values (((first end) (read-numeral pos0 10)))
-            (cond
-              ((and (< end n)
-                    (memv (string-ref s end) '(#\# #\:)))
-               (let* ((delim (string-ref s end))
-                      (base first))
-                 (unless (and (>= base 2) (<= base 16)) (bad!))
-                 (let-values (((digits p) (read-numeral (+ end 1) base)))
-                   (unless (and (< p n) (char=? (string-ref s p) delim))
-                     (bad!))
-                   (let-values (((exp last) (read-exponent (+ p 1) base)))
-                     (unless (= last n) (bad!))
-                     (let ((value (* digits (integer-power base exp))))
-                       (if neg? (- value) value))))))
-              (else
-               (let-values (((exp last) (read-exponent end 10)))
-                 (unless (= last n) (bad!))
-                 (let ((value (* first (integer-power 10 exp))))
-                   (if neg? (- value) value))))))))))
-
-(define (floating-scalar-type? type)
-  (and (scalar-type? type)
-       (eq? (scalar-base type) 'float)
-       (not (scalar-delta type))
-       (not (eq? (type-name type) 'duration))))
-
-(define (floating-effective-digits type)
-  (let ((digits (or (scalar-digits type) 6)))
-    (max 1 (min 15 digits))))
-
-(define (floating-exponent-fraction value)
-  (let ((v (asan-flonum value)))
-    (if (= v 0.0)
-        (cons 0 0.0)
-        (let* ((e (+ 1 (flonum-binary-exponent (abs v))))
-               (fraction (* v (expt 2.0 (- e)))))
-          (cons e fraction)))))
-
-(define (floating-rounding-away value)
-  (let ((v (asan-flonum value)))
-    (asan-flonum
-     (if (>= v 0.0)
-         (floor (+ v 0.5))
-         (ceiling (- v 0.5))))))
-
-(define (floating-adjacent value towards)
-  (let ((x (asan-flonum value))
-        (y (asan-flonum towards)))
-    (cond
-      ((= x y) x)
-      ((= x 0.0)
-       (if (> y 0.0) 4.9406564584124654e-324
-           -4.9406564584124654e-324))
-      ((< x y) (+ x (flonum-ulp x)))
-      (else (- x (flonum-ulp x))))))
-
-(define (floating-leading-part value count)
-  (let ((x (asan-flonum value))
-        (n (exact count)))
-    (cond ((= x 0.0) x)
-          ((<= n 0) (if (< x 0.0) -0.0 0.0))
-          ((>= n 53) x)
-          (else
-           (let* ((exp (car (floating-exponent-fraction x)))
-                  (step (expt 2.0 (- exp n))))
-             (* (asan-flonum (truncate (/ x step))) step))))))
-
 (define (attribute-arg-values arg-exprs env)
   (map (lambda (assoc) (eval-expr (cadr assoc) env)) arg-exprs))
-
-(define (type-alignment-bytes type)
-  (or (type-representation-get (type-name type) 'alignment)
-      (case (type-tag type)
-        ((scalar)
-         (case (scalar-base type)
-           ((integer)
-            (if (memq (type-name type)
-                      '(integer natural positive short_integer long_integer))
-                4
-                (let* ((bits
-                        (or (type-representation-get (type-name type) 'size)
-                            (integer-range-size-bits
-                             (scalar-low type) (scalar-high type)))))
-                  (cond ((<= bits 8) 1)
-                        ((<= bits 16) 2)
-                        ((<= bits 32) 4)
-                        (else 8)))))
-           ((float) 8)
-           ((character) 1)
-           ((boolean) 1)
-           (else 4)))
-        ((enum) 1)
-        ((string) 1)
-        ((array) (type-alignment-bytes (array-element-type type)))
-        ((access class-wide) 8)
-        ((record)
-         (let loop ((fields (record-fields type)) (best 1))
-           (if (null? fields)
-               best
-               (loop (cdr fields)
-                     (max best
-                          (type-alignment-bytes (cadr (car fields))))))))
-        (else 1))))
 
 (define (attribute-prefix-type base-expr base0 env)
   (cond
@@ -11688,16 +11098,8 @@
            (let ((op (cadr target)))
              (cond
                ((= (length arg-asts) 1)
-                (let ((expected
-                       (and *expected-apply-type*
-                            (scalar-type? *expected-apply-type*)
-                            *expected-apply-type*)))
-                  (eval-unary
-                   op
-                   (if expected
-                       (eval-expr-typed (cadr (car arg-asts))
-                                        caller-env expected)
-                       (eval-expr (cadr (car arg-asts)) caller-env)))))
+                (eval-unary op (eval-expr (cadr (car arg-asts))
+                                          caller-env)))
                ((= (length arg-asts) 2)
                 (eval-binary op (cadr (car arg-asts))
                              (cadr (cadr arg-asts)) caller-env))

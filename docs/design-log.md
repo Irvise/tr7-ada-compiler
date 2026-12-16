@@ -88,3 +88,26 @@ code, and factored shell harness job control into `tools/common.sh`. Further
 cleanup should continue peeling low-risk leaf helpers out of `interpreter.sld`
 and consolidating duplicated container registries/tamper/vector-splicing
 helpers while preserving the 294 differential and 1083 ACATS baseline.
+
+
+## 2026-12-16 -- third structure review and extraction pass
+
+Completed a staged structural refactor without changing the public entry
+points:
+
+- Extracted representation-clause storage, record/array layout, component
+  layout, size and alignment helpers into `(tr7-ada representations)`.
+- Extracted pure discrete-domain, numeric `'Value` parsing, range and floating
+  attribute helpers into `(tr7-ada attributes)`.
+- Extracted controlled-type tree operations, finalization ordering, master
+  unwinding and finalization hooks into `(tr7-ada controlled)`, using a
+  callback hook to avoid an import cycle with primitive operation dispatch.
+- Extracted shared container evaluator callbacks, metadata/registry accessors,
+  capacity helpers and initial tamper helpers into `(tr7-ada container-support)`.
+- Kept `(tr7-ada interpreter)` as the public facade and evaluator core; the
+  remaining large subsystems are expression/operator dispatch, predefined
+  package instantiation dispatch, declarations and statements.
+
+Verification after the extraction: 312 differential tests, 13 focused ACATS
+checks, and a full rerun of the 1106-entry curated ACATS passing list all pass
+with zero failures or skips.
