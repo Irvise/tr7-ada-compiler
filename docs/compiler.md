@@ -586,8 +586,9 @@ documented below and in `docs/known-issues.md`.
   `Time_Span_First`/`Last`/`Zero`/`Unit`, comparisons and arithmetic,
   `Clock` (monotonic simulated ticks), `Time_Of`, `Split`, `To_Duration`,
   `To_Time_Span`, `Nanoseconds`, `Microseconds`, and `Milliseconds`.
-- `Ada.Containers.Vectors` and child `Generic_Sorting`: generic
-  `Vector`/`Cursor` types, `Empty_Vector`, `No_Element`, `No_Index`,
+- `Ada.Containers.Vectors`, `Indefinite_Vectors`, and child
+  `Generic_Sorting`: generic `Vector`/`Cursor` types (including indefinite
+  element types such as `String`), `Empty_Vector`, `No_Element`, `No_Index`,
   `Append`/`Append_Vector`, `Prepend`, `Length`, `Is_Empty`,
   `Capacity`/`Reserve_Capacity`, `First_Index`/`Last_Index`,
   `First`/`Last`, `First_Element`/`Last_Element`, `Element`,

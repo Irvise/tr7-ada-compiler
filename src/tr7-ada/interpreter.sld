@@ -12519,6 +12519,16 @@
                 (element-type (resolve-type-spec
                                (generic-type-actual-spec element-spec) env)))
            (install-holder-package! name frame env element-type)))
+        ((or (eq? resolved 'ada.containers.indefinite_vectors)
+             (eq? (symbol-last-suffix resolved) 'indefinite_vectors))
+         (let* ((frame (make-frame))
+                (index-spec (container-actual-spec actual-specs 'index_type 0))
+                (element-spec (container-actual-spec actual-specs 'element_type 1))
+                (index-type (resolve-type-spec
+                             (generic-type-actual-spec index-spec) env))
+                (element-type (resolve-type-spec
+                               (generic-type-actual-spec element-spec) env)))
+           (install-vectors-package! name frame env index-type element-type)))
         ((or (eq? resolved 'ada.containers.vectors)
              (eq? (symbol-last-suffix resolved) 'vectors))
          (let* ((frame (make-frame))
