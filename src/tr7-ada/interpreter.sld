@@ -514,7 +514,7 @@
       (else #f))))
 
 (define (frame-lookup-type frame name)
-  (let ((entry (assq name (frame-slot frame 1))))
+  (let ((entry (frame-lookup-entry frame 1 name)))
     (and entry (cdr entry))))
 
 (define (container-comparator-symbol expr)
@@ -4649,11 +4649,14 @@
                     (eval-binary op (caddr expr) (cadddr expr)
                                  env expected)))
                (modulus
-                (or (and expected (modulus-for-type expected))
-                    (and (memq op '(+ - * / ** mod rem))
-                         (guard (e (#t #f))
-                           (binary-modular-modulus
-                            #f (caddr expr) (cadddr expr) env))))))
+                (and (not (and expected
+                               (scalar-type? expected)
+                               (not (modulus-for-type expected))))
+                     (or (and expected (modulus-for-type expected))
+                         (and (memq op '(+ - * / ** mod rem))
+                              (guard (e (#t #f))
+                                (binary-modular-modulus
+                                 #f (caddr expr) (cadddr expr) env)))))))
           (if (and modulus (exact-integer-value? result))
               (modulo result modulus)
               result)))
@@ -5984,7 +5987,7 @@
                    (cond
                      ((null? frames) (reverse acc))
                      (else
-                      (let ((entry (assq name (frame-slot (car frames) 2))))
+                      (let ((entry (frame-lookup-entry (car frames) 2 name)))
                         (if entry
                             (let ((value (cdr entry)))
                               (loop (cdr frames)
@@ -7258,14 +7261,17 @@
       ((null? frames)
        (reverse acc))
       (else
-       (let ((entry (assq name (frame-slot (car frames) 2))))
+       (let ((entry (frame-lookup-entry (car frames) 2 name)))
          (if entry
              (let ((value (cdr entry)))
                (loop (cdr frames)
-                     (append acc
-                             (if (overload-set? value)
-                                 (overload-set-procs value)
-                                 (list value)))))
+                     (let add ((xs (if (overload-set? value)
+                                       (overload-set-procs value)
+                                       (list value)))
+                               (acc acc))
+                       (if (null? xs)
+                           acc
+                           (add (cdr xs) (cons (car xs) acc))))))
              (loop (cdr frames) acc)))))))
 
 (define (dispatch-candidates all base-proc)
@@ -9536,6 +9542,15 @@
          left-type)))
 
 (define (calendar-operator-proc op left-expr right-expr env expected)
+  (let ((expected-name (and (pair? expected) (type-name expected))))
+    (if (and expected-name
+             (scalar-type? expected)
+             (not (memq expected-name
+                        '(ada.calendar.time duration
+                          ada.calendar.arithmetic.day_count
+                          ada.calendar.arithmetic.leap_seconds_count)))
+             (not (eq? (scalar-base expected) 'boolean)))
+        #f
   (let* ((left-type (guard (e (#t #f))
                       (infer-expression-type left-expr env)))
          (right-type (guard (e (#t #f))
@@ -9548,7 +9563,7 @@
          (package-proc
           (lambda (package-name)
             (let* ((frame (find-package-frame package-name))
-                   (entry (and frame (assq op (frame-slot frame 2)))))
+                   (entry (and frame (frame-lookup-entry frame 2 op))))
               (and entry (cdr entry))))))
     (and (memq op '(+ -))
          (cond
@@ -9562,7 +9577,7 @@
                           'ada.calendar.arithmetic.day_count))
                 (package-proc 'ada.calendar.arithmetic)
                 (package-proc 'ada.calendar)))
-           (else #f)))))
+           (else #f)))))))
 
 (define (eval-binary op left-expr right-expr env . expected-arg)
   (let* ((expected (and (pair? expected-arg) (car expected-arg)))
@@ -13274,19 +13289,18 @@
       (else (loop (cdr rest) (+ index 1))))))
 
 (define (execute-statements stmts env)
-  (define (run-from rest)
+  (let loop ((rest stmts))
     (if (null? rest)
         'normal
         (let ((signal (execute-statement (car rest) env)))
           (cond
-            ((eq? signal 'normal) (run-from (cdr rest)))
+            ((eq? signal 'normal) (loop (cdr rest)))
             ((and (pair? signal) (eq? (car signal) 'goto))
              (let ((index (find-label-index (cadr signal) stmts)))
                (if index
-                   (run-from (list-tail stmts index))
+                   (loop (list-tail stmts index))
                    signal)))
-            (else signal)))))
-  (run-from stmts))
+            (else signal))))))
 
 (define (dispatch-exception condition handlers env
                               saved-return-type saved-stack)
@@ -13338,6 +13352,16 @@
                     (else (raise e)))
             (execute-statements body env)))
         (execute-statements stmts env))))
+
+(define (ast-has-target-name? expr)
+  (cond ((not (pair? expr)) #f)
+        ((eq? (car expr) 'target-name) #t)
+        (else
+         (let loop ((xs expr))
+           (cond ((not (pair? xs))
+                  (ast-has-target-name? xs))
+                 ((ast-has-target-name? (car xs)) #t)
+                 (else (loop (cdr xs))))))))
 
 (define (eval-assignment-source type expr env)
   (if (and (array-type? type)
@@ -13497,54 +13521,85 @@
   (set! *current-stmt* stmt)
   (case (car stmt)
     ((assign)
-     (let* ((saved-rhs-hint *assignment-rhs-expr*)
-            (target (begin
-                      (set! *assignment-rhs-expr* (caddr stmt))
-                      (guard (e (#t
-                                 (set! *assignment-rhs-expr* saved-rhs-hint)
-                                 (raise e)))
-                        (let ((loc (eval-lvalue (cadr stmt) env)))
-                          (set! *assignment-rhs-expr* saved-rhs-hint)
-                          loc))))
+     (let* ((rhs-expr (caddr stmt))
+            (saved-rhs-hint *assignment-rhs-expr*)
+            (target
+             (begin
+               (set! *assignment-rhs-expr* rhs-expr)
+               (if (and (pair? (cadr stmt)) (eq? (car (cadr stmt)) 'name))
+                   (let ((loc (eval-lvalue (cadr stmt) env)))
+                     (set! *assignment-rhs-expr* saved-rhs-hint)
+                     loc)
+                   (guard (e (#t
+                              (set! *assignment-rhs-expr* saved-rhs-hint)
+                              (raise e)))
+                     (let ((loc (eval-lvalue (cadr stmt) env)))
+                       (set! *assignment-rhs-expr* saved-rhs-hint)
+                       loc)))))
             (nominal-type (location-type target))
-            (old-value (location-get target))
-            (_ (container-check-assignment-tamper! old-value))
-            (type (effective-assignment-type nominal-type old-value))
-            (value
-             (let ((saved-target *assignment-target-location*))
-               (set! *assignment-target-location* target)
-               (guard (e (#t
-                          (set! *assignment-target-location* saved-target)
-                          (raise e)))
-                 (let ((result
-                        (eval-assignment-source type (caddr stmt) env)))
-                   (set! *assignment-target-location* saved-target)
-                   result))))
-            (value (let ((entry (and (scalar-type? type)
-                                     (assq (type-name type) *modular-types*))))
-                     (if (and entry (exact-integer-value? value))
-                         (modulo value (cdr entry))
-                         value)))
-            (coerced
-             (container-preserve-assignment!
-              old-value
-              (copy-value
-               (coerce-record-assignment
-                type
-                (coerce-array-assignment
-                 type
-                 (require-type type value "assignment")
-                 env))))))
-       (check-record-discriminant-assignment!
-        type coerced target
-        (access-designated-assignment-target? (cadr stmt) env))
-       (if (controlled-contains? type)
-           (controlled-tree-operation! 'finalize type target env))
-       (location-set! target
-                      (register-string-bound-for-type! type coerced))
-       (when (controlled-contains? type)
-         (controlled-tree-operation! 'adjust type target env))
-       'normal))
+            (old-value (location-get target)))
+       (if (and (scalar-type? nominal-type)
+                (not (assq (type-name nominal-type) *modular-types*))
+                (not (controlled-contains? nominal-type)))
+           (let* ((type (effective-assignment-type nominal-type old-value))
+                  (value
+                   (if (ast-has-target-name? rhs-expr)
+                       (let ((saved-target *assignment-target-location*))
+                         (set! *assignment-target-location* target)
+                         (guard (e (#t
+                                    (set! *assignment-target-location*
+                                          saved-target)
+                                    (raise e)))
+                           (let ((result
+                                  (eval-assignment-source
+                                   type rhs-expr env)))
+                             (set! *assignment-target-location* saved-target)
+                             result)))
+                       (eval-assignment-source type rhs-expr env))))
+             (location-set! target
+                            (require-type type value "assignment"))
+             'normal)
+           (let* ((_ (container-check-assignment-tamper! old-value))
+                  (type (effective-assignment-type nominal-type old-value))
+                  (value
+                   (if (ast-has-target-name? rhs-expr)
+                       (let ((saved-target *assignment-target-location*))
+                         (set! *assignment-target-location* target)
+                         (guard (e (#t
+                                    (set! *assignment-target-location*
+                                          saved-target)
+                                    (raise e)))
+                           (let ((result
+                                  (eval-assignment-source
+                                   type rhs-expr env)))
+                             (set! *assignment-target-location* saved-target)
+                             result)))
+                       (eval-assignment-source type rhs-expr env)))
+                  (value (let ((entry (and (scalar-type? type)
+                                           (assq (type-name type) *modular-types*))))
+                           (if (and entry (exact-integer-value? value))
+                               (modulo value (cdr entry))
+                               value)))
+                  (coerced
+                   (container-preserve-assignment!
+                    old-value
+                    (copy-value
+                     (coerce-record-assignment
+                      type
+                      (coerce-array-assignment
+                       type
+                       (require-type type value "assignment")
+                       env))))))
+             (check-record-discriminant-assignment!
+              type coerced target
+              (access-designated-assignment-target? (cadr stmt) env))
+             (if (controlled-contains? type)
+                 (controlled-tree-operation! 'finalize type target env))
+             (location-set! target
+                            (register-string-bound-for-type! type coerced))
+             (when (controlled-contains? type)
+               (controlled-tree-operation! 'adjust type target env))
+             'normal))))
     ((call-stmt)
      (let ((saved *statement-call*))
        (set! *statement-call* #t)
@@ -13620,52 +13675,75 @@
             (if (not valid)
                 'normal
                 (let ((loop-env (cons frame env)))
-                  (define (past-end? value)
-                    (if reverse?
-                        (<= (discrete-compare value high) 0)
-                        (>= (discrete-compare value high) 0)))
-                  (define (next-value value)
-                    (if reverse?
-                        (discrete-prev value)
-                        (discrete-next value)))
-                  (define (run-one value)
-                    (location-set! cell value)
-                    (execute-statements body loop-env))
-                  (define (run-candidates values)
-                    (if (null? values)
-                        'normal
-                        (let ((signal (run-one (car values))))
-                          (cond
-                            ((eq? signal 'normal)
-                             (run-candidates (cdr values)))
-                            ((and (pair? signal) (eq? (car signal) 'exit)
-                                  (or (not (cadr signal))
-                                      (eq? (cadr signal) #f)))
-                             'normal)
-                            (else signal)))))
-                  (if static-values
-                      (run-candidates
-                       (if reverse?
-                           (reverse static-values)
-                           static-values))
+                  (if (and (not range-type)
+                           (not reverse?)
+                           (exact-integer-value? low)
+                           (exact-integer-value? high))
                       (let loop ((value low))
-                        (if (and range-type
-                                 (not (value-satisfies-static-predicates?
-                                       range-type value)))
-                            (if (past-end? value)
-                                'normal
-                                (loop (next-value value)))
-                            (let ((signal (run-one value)))
-                              (cond
-                                ((eq? signal 'normal)
-                                 (if (past-end? value)
-                                     'normal
-                                     (loop (next-value value))))
-                                ((and (pair? signal) (eq? (car signal) 'exit)
-                                      (or (not (cadr signal))
-                                          (eq? (cadr signal) #f)))
-                                 'normal)
-                                (else signal))))))))))))))
+                        (if (> value high)
+                            'normal
+                            (begin
+                              (location-set! cell value)
+                              (let ((signal
+                                     (execute-statements body loop-env)))
+                                (cond
+                                  ((eq? signal 'normal)
+                                   (loop (+ value 1)))
+                                  ((and (pair? signal)
+                                        (eq? (car signal) 'exit)
+                                        (or (not (cadr signal))
+                                            (eq? (cadr signal) #f)))
+                                   'normal)
+                                  (else signal))))))
+                      (let ()
+                        (define (past-end? value)
+                          (if reverse?
+                              (<= (discrete-compare value high) 0)
+                              (>= (discrete-compare value high) 0)))
+                        (define (next-value value)
+                          (if reverse?
+                              (discrete-prev value)
+                              (discrete-next value)))
+                        (define (run-one value)
+                          (location-set! cell value)
+                          (execute-statements body loop-env))
+                        (define (run-candidates values)
+                          (if (null? values)
+                              'normal
+                              (let ((signal (run-one (car values))))
+                                (cond
+                                  ((eq? signal 'normal)
+                                   (run-candidates (cdr values)))
+                                  ((and (pair? signal)
+                                        (eq? (car signal) 'exit)
+                                        (or (not (cadr signal))
+                                            (eq? (cadr signal) #f)))
+                                   'normal)
+                                  (else signal)))))
+                        (if static-values
+                            (run-candidates
+                             (if reverse?
+                                 (reverse static-values)
+                                 static-values))
+                            (let loop ((value low))
+                              (if (and range-type
+                                       (not (value-satisfies-static-predicates?
+                                             range-type value)))
+                                  (if (past-end? value)
+                                      'normal
+                                      (loop (next-value value)))
+                                  (let ((signal (run-one value)))
+                                    (cond
+                                      ((eq? signal 'normal)
+                                       (if (past-end? value)
+                                           'normal
+                                           (loop (next-value value))))
+                                      ((and (pair? signal)
+                                            (eq? (car signal) 'exit)
+                                            (or (not (cadr signal))
+                                                (eq? (cadr signal) #f)))
+                                       'normal)
+                                      (else signal))))))))))))))))
     ((for-of)
      (let* ((var (cadr stmt))
             (reverse? (caddr stmt))

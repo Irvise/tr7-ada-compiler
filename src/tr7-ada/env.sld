@@ -4,6 +4,7 @@
     make-frame
     frame-slot
     frame-set-slot!
+    frame-lookup-entry
     hide-procedure!
     procedure-hidden?
     mark-hidden!
@@ -36,16 +37,45 @@
     apply-use-clauses!)
   (import (scheme base)
           (scheme char)
+          (srfi 69)
           (tr7-ada util)
           (tr7-ada state)
           (tr7-ada values)
           (tr7-ada types))
   (begin
 
-;; A frame is #(objects types procedures), each an alist name -> binding.
-(define (make-frame) (vector '() '() '() '()))
+;; A frame is #(objects types procedures hidden caches... counts...).
+;; The three name spaces remain alists for ordered iteration/mirroring, but
+;; large frames get lazy O(1) hash indexes for lookups.  Counts are maintained
+;; incrementally so lookup does not scan the alist just to pick the strategy.
+(define frame-hash-threshold 12)
+(define (make-frame) (vector '() '() '() '() #f #f #f 0 0 0))
 (define (frame-slot frame index) (vector-ref frame index))
-(define (frame-set-slot! frame index value) (vector-set! frame index value))
+(define (frame-set-slot! frame index value . count-arg)
+  (vector-set! frame index value)
+  (when (< index 3)
+    (vector-set! frame (+ 4 index) #f)
+    (vector-set! frame (+ 7 index)
+                 (if (pair? count-arg) (car count-arg) (length value)))))
+(define (frame-index-for frame namespace slot)
+  (let ((cached (vector-ref frame (+ 4 namespace))))
+    (if cached
+        cached
+        (let ((table (make-hash-table eq?)))
+          ;; Slot lists are newest-first; iterate oldest-first so the newest
+          ;; binding wins if a legacy duplicate name remains in the alist.
+          (for-each (lambda (entry)
+                      (unless (hash-table-exists? table (car entry))
+                        (hash-table-set! table (car entry) entry)))
+                    (reverse slot))
+          (vector-set! frame (+ 4 namespace) table)
+          table))))
+(define (frame-lookup-entry frame namespace name)
+  (if (> (vector-ref frame (+ 7 namespace)) frame-hash-threshold)
+      (let ((slot (frame-slot frame namespace)))
+        (hash-table-ref/default (frame-index-for frame namespace slot)
+                                name #f))
+      (assq name (frame-slot frame namespace))))
 
 (define (hide-procedure! proc)
   (unless (memq proc *hidden-procedures*)
@@ -134,7 +164,7 @@
               (let ((short (or (program-qualified-suffix name)
                                (inherited-child-name name))))
                 (and short (lookup-binding short env namespace)))))
-        (let ((entry (assq name (frame-slot (car frames) namespace))))
+        (let ((entry (frame-lookup-entry (car frames) namespace name)))
           (if entry
               (cdr entry)
               (loop (cdr frames)))))))
@@ -152,37 +182,38 @@
                     (loop (+ i 1))))))))
 
 (define (lookup-proc name env)
-  (let loop ((frames env) (acc '()))
-    (if (null? frames)
-        (cond ((null? acc)
-               (let ((expanded (expand-package-alias name)))
-                 (or (and expanded (lookup-proc expanded env))
-                     (let ((short (or (program-qualified-suffix name)
-                                      (inherited-child-name name))))
-                       (and short (lookup-proc short env))))))
-              ((null? (cdr acc)) (car acc))
-              (else (make-overload-set (reverse acc))))
-        (let ((entry (assq name (frame-slot (car frames) 2))))
-          (if entry
-              (let ((value (cdr entry)))
-                (if (qualified-symbol? name)
-                    value
-                    (loop (cdr frames)
-                          (let ((new (if (overload-set? value)
-                                         (overload-set-procs value)
-                                         (list value))))
-                            (let add ((xs new) (acc acc))
-                              (cond ((null? xs) acc)
-                                    ((let loop ((ys acc))
-                                       (cond ((null? ys) #f)
-                                             ((same-procedure-binding?
-                                               (car xs) (car ys)) #t)
-                                             (else (loop (cdr ys)))))
-                                     (add (cdr xs) acc))
-                                    (else
-                                     (add (cdr xs)
-                                          (append acc (list (car xs)))))))))))
-              (loop (cdr frames) acc))))))
+  (let ((qualified? (qualified-symbol? name)))
+    (let loop ((frames env) (acc '()))
+      (if (null? frames)
+          (cond ((null? acc)
+                 (let ((expanded (expand-package-alias name)))
+                   (or (and expanded (lookup-proc expanded env))
+                       (let ((short (or (program-qualified-suffix name)
+                                        (inherited-child-name name))))
+                         (and short (lookup-proc short env))))))
+                ((null? (cdr acc)) (car acc))
+                (else (make-overload-set acc)))
+          (let ((entry (frame-lookup-entry (car frames) 2 name)))
+            (if entry
+                (let ((value (cdr entry)))
+                  (if qualified?
+                      value
+                      (loop (cdr frames)
+                            (let ((new (if (overload-set? value)
+                                           (overload-set-procs value)
+                                           (list value))))
+                              (let add ((xs new) (acc acc))
+                                (cond ((null? xs) acc)
+                                      ((let loop ((ys acc))
+                                         (cond ((null? ys) #f)
+                                               ((same-procedure-binding?
+                                                 (car xs) (car ys)) #t)
+                                               (else (loop (cdr ys)))))
+                                       (add (cdr xs) acc))
+                                      (else
+                                       (add (cdr xs)
+                                            (cons (car xs) acc)))))))))
+                (loop (cdr frames) acc)))))))
 
 (define (anonymous-profile-type-name? name)
   (and (symbol? name)
@@ -264,16 +295,25 @@
                            (else (loop (cdr ps) (cons (car ps) acc)))))
                        new-procs))
                (combined (make-overload-set procs)))
-          (frame-set-slot! frame namespace
-                           (cons (cons name combined) slot))
+          (let ((new-slot
+                 (cons (cons name combined)
+                       (let loop ((s slot) (acc '()))
+                         (cond ((null? s) (reverse acc))
+                               ((eq? (caar s) name) (loop (cdr s) acc))
+                               (else (loop (cdr s) (cons (car s) acc))))))))
+            (frame-set-slot! frame namespace new-slot
+                             (vector-ref frame (+ 7 namespace))))
           combined)
-        (begin
-          (frame-set-slot! frame namespace
-                           (cons (cons name value)
-                                 (let loop ((s slot) (acc '()))
-                                   (cond ((null? s) (reverse acc))
-                                         ((eq? (caar s) name) (loop (cdr s) acc))
-                                         (else (loop (cdr s) (cons (car s) acc)))))))
+        (let ((new-slot
+               (cons (cons name value)
+                     (let loop ((s slot) (acc '()))
+                       (cond ((null? s) (reverse acc))
+                             ((eq? (caar s) name) (loop (cdr s) acc))
+                             (else (loop (cdr s) (cons (car s) acc))))))))
+          (frame-set-slot! frame namespace new-slot
+                           (if entry
+                               (vector-ref frame (+ 7 namespace))
+                               (+ 1 (vector-ref frame (+ 7 namespace)))))
           value))))
 
 (define (define-object! name location env)
@@ -299,14 +339,14 @@
   (let ((text (string-append (symbol->string prefix) ".")))
     (let loop ((namespace 0))
       (when (< namespace 3)
-        (frame-set-slot!
-         frame namespace
-         (let loop ((s (frame-slot frame namespace)) (acc '()))
-           (cond ((null? s) (reverse acc))
-                 ((and (symbol? (caar s))
-                       (string-prefix? text (symbol->string (caar s))))
-                  (loop (cdr s) acc))
-                 (else (loop (cdr s) (cons (car s) acc))))))
+        (let ((new-slot
+               (let loop ((s (frame-slot frame namespace)) (acc '()))
+                 (cond ((null? s) (reverse acc))
+                       ((and (symbol? (caar s))
+                             (string-prefix? text (symbol->string (caar s))))
+                        (loop (cdr s) acc))
+                       (else (loop (cdr s) (cons (car s) acc)))))))
+          (frame-set-slot! frame namespace new-slot (length new-slot)))
         (loop (+ namespace 1))))))
 
 (define (mirror-package! package-name frame env)
@@ -369,7 +409,7 @@
           (if (and (pair? combine-builtins) (car combine-builtins)
                    (= namespace 2)
                    (builtin? visible))
-              (let ((entry (assq name (frame-slot target-frame namespace))))
+              (let ((entry (frame-lookup-entry target-frame namespace name)))
                 (if (and entry
                          (or (builtin? (cdr entry))
                              (overload-set? (cdr entry))))

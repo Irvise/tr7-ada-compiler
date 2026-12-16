@@ -255,7 +255,8 @@ Covered by the differential suite:
 Full tasking/rendezvous semantics, real protected-entry queuing, advanced
 generic contracts, true separate compilation, full controlled/tagged edge
 cases, broader standard file/device semantics and many predefined library
-packages are not implemented. See `docs/compiler.md`.
+packages are not implemented. See `docs/compiler.md` and the performance
+review/checkpoint notes in `docs/performance.md`.
 
 ACATS is vendored as `third_party/acats`. `make acats` runs the expected-pass
 list in `tests/acats/passing.txt`; the current bootstrap passes 1092 official
