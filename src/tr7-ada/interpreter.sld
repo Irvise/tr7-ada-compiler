@@ -10530,12 +10530,15 @@
          (string-append
           "generic package actual not found: "
           (if pkg-name (symbol->string pkg-name) "<invalid>")))
-        (let* ((formal-target (caddr formal))
-               (origin-entry (and pkg-name
-                                  (assq pkg-name *package-instance-origins*)))
-               (origin (and origin-entry (cdr origin-entry))))
+        (let* ((raw-target (caddr formal))
+               (formal-target
+                (if (symbol? raw-target)
+                    (resolve-package-template-target raw-target)
+                    raw-target))
+               (origin (or (package-instance-origin pkg-name)
+                           pkg-name)))
           (when (and (symbol? formal-target)
-                     (not (equal? (or origin pkg-name) formal-target)))
+                     (not (equal? origin formal-target)))
             (ada-internal-error
              (string-append
               "generic formal package actual '"
@@ -10640,6 +10643,10 @@
                       (pkg-frame (cadr resolved)))
                  (mirror-package! formal-name pkg-frame clone-env)
                  (register-package-frame! formal-name pkg-frame)
+                 (let* ((actual-name (car resolved))
+                        (actual-origin (or (package-instance-origin actual-name)
+                                           actual-name)))
+                   (record-package-origin! formal-name actual-origin))
                  (for-each
                   (lambda (type-entry)
                     (let ((type-name (car type-entry))
@@ -11587,6 +11594,68 @@
     ((function-result-initializer-expression? init env) #f)
     (else 'adjust)))
 
+(define (package-instance-origin name . start-seen)
+  (let ((initial-seen (if (pair? start-seen) (car start-seen) '())))
+    (let loop ((n name) (seen initial-seen))
+      (and (symbol? n)
+           (not (memq n seen))
+           (let ((entry (assq n *package-instance-origins*)))
+             (if entry
+                 (let* ((next (cdr entry))
+                        (resolved (package-instance-origin next (cons n seen))))
+                   (or resolved next))
+                 #f))))))
+
+(define (package-ancestor-frames name)
+  (let loop ((parent (package-parent-name name)) (acc '()))
+    (if parent
+        (let ((frame (find-package-frame parent)))
+          (loop (package-parent-name parent)
+                (if frame (append acc (list frame)) acc)))
+        acc)))
+
+(define (record-package-origin! name origin)
+  (when (and (symbol? name) (symbol? origin))
+    (set! *package-instance-origins*
+          (cons (cons name origin) *package-instance-origins*))))
+
+(define (replace-package-first-component name replacement)
+  (let* ((text (symbol->string name))
+         (dot (let loop ((i 0))
+                (cond ((>= i (string-length text)) #f)
+                      ((char=? (string-ref text i) #\.) i)
+                      (else (loop (+ i 1)))))))
+    (if dot
+        (string->symbol
+         (string-append (symbol->string replacement)
+                        (substring text dot (string-length text))))
+        replacement)))
+
+(define (resolve-package-template-target target)
+  (if (not (symbol? target))
+      target
+      (let* ((text (symbol->string target))
+             (dot (let loop ((i 0))
+                    (cond ((>= i (string-length text)) #f)
+                          ((char=? (string-ref text i) #\.) i)
+                          (else (loop (+ i 1)))))))
+        (if dot
+            (let* ((prefix (string->symbol (substring text 0 dot)))
+                   (alias (package-instance-origin prefix)))
+              (if alias
+                  (replace-package-first-component target alias)
+                  target))
+            target))))
+
+(define (find-generic-package-template-resolved target)
+  (or (find-generic-package-template target)
+      (let ((resolved (resolve-package-template-target target)))
+        (and (not (eq? resolved target))
+             (find-generic-package-template resolved)))
+      (let ((suffix (and (symbol? target)
+                         (symbol-last-suffix target))))
+        (and suffix (find-generic-package-template suffix)))))
+
 (define (generic-template-visible-type-names decls)
   (let loop ((ds decls) (acc '()))
     (cond
@@ -11600,22 +11669,28 @@
 
 (define (install-placeholder-formal-package! formal env)
   (let* ((formal-name (cadr formal))
-         (target (caddr formal))
-         (template
-          (or (find-generic-package-template target)
-              (let ((suffix (and (symbol? target)
-                                 (symbol-last-suffix target))))
-                (and suffix
-                     (find-generic-package-template suffix))))))
+         (raw-target (caddr formal))
+         (target (resolve-package-template-target raw-target))
+         (template (find-generic-package-template-resolved raw-target)))
     (if (not template)
         (ada-internal-error
          (string-append "unknown generic formal package target: "
-                        (symbol->string target)))
+                        (symbol->string raw-target)))
         (let* ((spec (vector-ref template 3))
                (decls (if (and (pair? spec) (>= (length spec) 3))
                           (caddr spec)
                           '()))
-               (type-names (generic-template-visible-type-names decls))
+               (formals (vector-ref template 2))
+               (type-names (unique-names
+                            (append (generic-template-visible-type-names decls)
+                                    (let loop ((fs formals) (acc '()))
+                                      (cond ((null? fs) (reverse acc))
+                                            ((and (pair? (car fs))
+                                                  (eq? (car (car fs)) 'type-decl)
+                                                  (symbol? (cadr (car fs))))
+                                             (loop (cdr fs)
+                                                   (cons (cadr (car fs)) acc)))
+                                            (else (loop (cdr fs) acc)))))))
                (frame (make-frame)))
           (for-each
            (lambda (type-name)
@@ -11624,6 +11699,8 @@
            type-names)
           (register-package-frame! formal-name frame)
           (mirror-package! formal-name frame env)
+          (record-package-origin! formal-name
+                                  (vector-ref template 1))
           frame))))
 
 (define (exec-declaration decl env)
@@ -12379,10 +12456,12 @@
                                               generic-actual-value))))
                                actual-specs))
                   (object-bindings
-                   (map (lambda (spec)
-                          (cons (cadr spec)
-                                (eval-expr (caddr spec) env)))
-                        object-specs))
+                   (if generic-formals
+                       '()
+                       (map (lambda (spec)
+                              (cons (cadr spec)
+                                    (eval-expr (caddr spec) env)))
+                            object-specs)))
                   (target (or (lookup-proc target-name env)
                               (ada-internal-error
                                (string-append "generic subprogram not found: "
@@ -13287,9 +13366,7 @@
            (mirror-package! name frame env)))
         (else
      (let* ((template
-             (or (find-generic-package-template target)
-                 (let ((suffix (symbol-last-suffix target)))
-                   (and suffix (find-generic-package-template suffix)))
+             (or (find-generic-package-template-resolved target)
                  (ada-internal-error
                   (string-append "unknown generic package "
                                  (symbol->string target)))))
@@ -13299,7 +13376,9 @@
             (body-stmts (vector-ref template 5))
             (formal-frame (make-frame))
             (frame (make-frame))
-            (penv (cons frame (cons formal-frame env))))
+            (ancestor-frames (package-ancestor-frames name))
+            (penv (cons frame (cons formal-frame
+                                    (append ancestor-frames env)))))
        (if (not (= (length formals) (length actual-specs)))
            (ada-internal-error "generic package actual count mismatch"))
        (for-each
@@ -13336,7 +13415,11 @@
                     (pkg-frame (cadr resolved)))
                (mirror-package! (cadr formal) pkg-frame
                                 (list formal-frame))
-               (register-package-frame! (cadr formal) pkg-frame)))
+               (register-package-frame! (cadr formal) pkg-frame)
+               (record-package-origin!
+                (cadr formal)
+                (or (package-instance-origin (car resolved))
+                    (car resolved)))))
             (else
              (let* ((name (cadr formal))
                     (mode (caddr formal))
@@ -13360,6 +13443,25 @@
                                                 value)
                                      (list formal-frame))))))))
         formals actual-specs)
+       ;; Use clauses in the generic formal part are visible throughout the
+       ;; instantiated package.
+       (for-each
+        (lambda (formal)
+          (when (and (pair? formal)
+                     (eq? (car formal) 'use-clause))
+            (import-package! (cadr formal) frame env)))
+        (vector-ref template 2))
+       ;; Generic formal types are visible as declarations of each instance
+       ;; (for qualified names such as Instance.Element_Type and to make
+       ;; formal-package visible parts include the template formal part).
+       (for-each
+        (lambda (formal)
+          (when (and (pair? formal) (eq? (car formal) 'type))
+            (let* ((fname (cadr formal))
+                   (entry (frame-lookup-entry formal-frame 1 fname)))
+              (when entry
+                (define-in-frame! frame 1 fname (cdr entry))))))
+        formals)
        (register-package-frame! name frame)
        (apply-use-clauses! (cadddr spec) frame env)
        (exec-declarations (caddr spec) penv)
@@ -13369,15 +13471,15 @@
                   (if captured
                       (cons frame
                             (cons formal-frame
-                                  (append captured env)))
+                                  (append ancestor-frames
+                                          (append captured env))))
                       penv))))
            (exec-declarations body-decls body-env)
            (let ((signal (execute-body body-stmts body-env)))
              (when (not (eq? signal 'normal))
                (ada-internal-error
                 "invalid control signal in generic package body")))))
-       (set! *package-instance-origins*
-             (cons (cons name target) *package-instance-origins*))
+       (record-package-origin! name (vector-ref template 1))
        (mirror-package! name frame env))))))
     ((separate-body-stub)
      (let ((unit (or (find-separate-unit (cadr decl))
@@ -13402,6 +13504,9 @@
              (set! *package-aliases* (cons (cons name target) *package-aliases*))
              (when frame
                (register-package-frame! name frame)
+               (record-package-origin! name
+                                       (or (package-instance-origin target)
+                                           target))
                (remove-qualified-bindings! (car env) name)
                (mirror-package! name frame env)))
            (ada-internal-error "renamed package not found"))))
@@ -14376,15 +14481,21 @@
     template))
 
 (define (run-package-spec! unit env)
-  (let* ((name (cadr unit))
-         (decls (caddr unit))
-         (contexts (cadddr unit))
-         (frame (make-frame))
-         (penv (package-scope-env frame name env)))
-    (register-package-frame! name frame)
-    (apply-use-clauses! contexts frame env)
-    (exec-declarations decls penv)
-    (mirror-package! name frame env)))
+  (if (memq (car unit) '(package-instantiation package-rename))
+      (let ((contexts (if (eq? (car unit) 'package-instantiation)
+                          (list-ref unit 4)
+                          (cadddr unit))))
+        (apply-use-clauses! contexts (car env) env)
+        (exec-declaration unit env))
+      (let* ((name (cadr unit))
+             (decls (caddr unit))
+             (contexts (cadddr unit))
+             (frame (make-frame))
+             (penv (package-scope-env frame name env)))
+        (register-package-frame! name frame)
+        (apply-use-clauses! contexts frame env)
+        (exec-declarations decls penv)
+        (mirror-package! name frame env))))
 
 (define (run-package-body! unit env)
   (let* ((name (cadr unit))
@@ -14418,9 +14529,15 @@
 
 
 (define (package-unit-contexts unit)
-  (if (eq? (car unit) 'package-body)
-      (if (>= (length unit) 5) (list-ref unit 4) '())
-      (if (>= (length unit) 4) (cadddr unit) '())))
+  (case (car unit)
+    ((package-body)
+     (if (>= (length unit) 5) (list-ref unit 4) '()))
+    ((package-instantiation)
+     (if (>= (length unit) 5) (list-ref unit 4) '()))
+    ((package-rename)
+     (if (>= (length unit) 4) (cadddr unit) '()))
+    (else
+     (if (>= (length unit) 4) (cadddr unit) '()))))
 
 (define (order-package-units specs bodies)
   (let ((spec-table (map (lambda (u) (cons (cadr u) u)) specs))
@@ -14484,6 +14601,18 @@
           (set! visiting-bodies (remove-name name visiting-bodies))
           (set! done-bodies (cons name done-bodies))
           (set! result (cons (list 'body body) result)))))
+    ;; Generic package template bodies must be attached before any
+    ;; instantiation of those templates is elaborated.
+    (for-each
+     (lambda (body)
+       (let ((spec-entry (assq (cadr body) spec-table)))
+         (when (and spec-entry
+                    (let ((decls (caddr (cdr spec-entry))))
+                      (and (pair? decls)
+                           (pair? (car decls))
+                           (eq? (caar decls) 'generic-declaration))))
+           (emit-body body))))
+     bodies)
     (for-each emit-spec specs)
     (for-each emit-body bodies)
     (reverse result)))
@@ -14579,7 +14708,8 @@
             (set! *separate-units*
                   (cons (cons (separate-unit-name body) body)
                         *separate-units*))))
-         ((package-spec) (set! specs (cons unit specs)))
+         ((package-spec package-instantiation package-rename)
+          (set! specs (cons unit specs)))
          ((package-body) (set! bodies (cons unit bodies)))
          ((subprogram-unit) (set! subprograms (cons unit subprograms)))
          ((program)

@@ -69,13 +69,15 @@ authoritative feature matrix is `docs/compiler.md`.
   ACATS tests accept this implementation limit.
 - Generic support includes formal scalar/enumeration types, formal objects,
   generic package formal subprograms with basic runtime profile conformance
-  checks, basic formal packages with simple actual-instance checks, visible
-  declaration/use-clause propagation, and generic-formal-part `use` clauses,
-  generic subprogram/package instantiation, top-level generic subprogram
-  specs, and formal subprogram defaults bounded by `is <>`; full generic
-  formal-package actual-parameter contract matching, full formal subprogram
-  default resolution and complete generic contract checking are not
-  implemented.
+  checks, formal packages with visible declaration/use-clause propagation,
+  generic-formal-part `use` clauses, formal-package actual parts with
+  explicit formal type/object/subprogram actual syntax, generic
+  subprogram/package instantiation, child generic templates/instances,
+  library-level package instantiations and renames, top-level generic
+  subprogram specs, and formal subprogram defaults bounded by `is <>`;
+  full semantic checking of generic formal-package actual-parameter
+  contracts, full formal subprogram default resolution and complete generic
+  contract checking are not implemented.
 - Elaboration order follows package spec/body context dependencies and honors
   basic `pragma Elaborate`/`Elaborate_All` context clauses in topological
   dependency order; more complex circular elaboration dependencies and
@@ -218,7 +220,7 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## ACATS
 
-One thousand one hundred nine tests are listed as passing (see `tests/acats/passing.txt`). Many tests still
+One thousand one hundred thirteen tests are listed as passing (see `tests/acats/passing.txt`). Many tests still
 fail at unsupported declarations such as advanced generic contracts,
 asynchronous tasking and remaining library packages. The harness is
 honest about this: `make acats` runs only the currently passing list.

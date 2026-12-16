@@ -24,7 +24,7 @@ Latest result:
 Latest full curated ACATS rerun:
 
 ```
-1109 passed, 0 failed, 0 skipped
+1113 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -252,6 +252,8 @@ Covered by the differential suite:
 | ACATS `c761007` | asynchronous select semantics, deferred nested task activation, task master completion/termination, and task-local/protected controlled finalization |
 | ACATS `cc70a01` | generic formal package visible declarations, package-scoped use clauses inside generic bodies, and formal-package exports to generic package declarations/bodies |
 | ACATS `cc70b01` | `use` clauses in generic formal parts, formal-package visibility in generic subprogram specs/bodies, and formal-package actual-instance/template matching during instantiation |
+| ACATS `cc70b02`, `cc70002` | formal-package actual parts with explicit formal type/object/subprogram actuals and generic-formal-part use clauses |
+| ACATS `cc70c01`, `cc70001` | formal packages passed as actuals to nested generic instances, child generic templates/instances, and library-level package instantiations/renames |
 | `abstract_dispatch` | abstract tagged types, abstract primitives, overrides and derived dispatch |
 | `interface_dispatch` | interface declarations, multiple inheritance and class-wide interface dispatch |
 | `named_exception_handler` | named exception choice parameters, `Ada.Exceptions` name/message queries |
@@ -286,7 +288,7 @@ packages are not implemented. See `docs/compiler.md` and the performance
 review/checkpoint notes in `docs/performance.md`.
 
 ACATS is vendored as `third_party/acats`. `make acats` runs the expected-pass
-list in `tests/acats/passing.txt`; the current bootstrap passes 1109 official
+list in `tests/acats/passing.txt`; the current bootstrap passes 1113 official
 tests covering derived types, scalar/wide-character handling, string and
 editing packages, host-backed Text_IO, controlled/tagged/tasking/protected
 objects, generics, aggregates, access types, tasking, and predefined numerics.

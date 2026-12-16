@@ -127,3 +127,18 @@ Completed a second low-risk extraction/cleanup pass:
 - Remaining large modules are the evaluator/package core in `interpreter.sld`
   and the container implementations in `containers.sld`; further splitting
   those requires evaluator callback APIs or a staged container-family split.
+
+
+## 2026-12-16 -- generic formal-package actuals, child templates, and library instantiations
+
+- Preserved top-level package instantiations and renames as proper
+  compilation units instead of mis-parsing them as package bodies.
+- Elaborated generic template bodies before instantiations, resolved child
+  generic template names through parent instance origins, and exposed generic
+  formal types as instance declarations.
+- Applied generic-formal-part use clauses at package instantiation, resolved
+  formal-package template aliases, and propagated package origins through
+  formal bindings and package renames.
+- Added a GNAT-differential multi-unit test for formal-package actual parts,
+  use clauses in generic formal parts, and library-level instantiations.
+- ACATS `cc70b02`, `cc70c01`, `cc70001`, and `cc70002` now pass.
