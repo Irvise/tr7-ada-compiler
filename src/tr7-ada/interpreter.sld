@@ -934,7 +934,17 @@
                args 'sub_second 7 (list-ref values 6) env)
               (when has-leap?
                 (calendar-split-set-out!
-                 args 'leap_second 8 #f env))))))))
+                 args 'leap_second 8 #f env)))))))
+      ((eq? variant 'arithmetic-difference)
+       (let* ((left-expr (assoc-arg-expr args 'left 0))
+              (right-expr (assoc-arg-expr args 'right 1))
+              (left (eval-expr left-expr env))
+              (right (eval-expr right-expr env))
+              (values (calendar-arithmetic-difference-values left right)))
+         (calendar-split-set-out! args 'days 2 (list-ref values 0) env)
+         (calendar-split-set-out! args 'seconds 3 (list-ref values 1) env)
+         (calendar-split-set-out!
+          args 'leap_seconds 4 (list-ref values 2) env))))
     #f))
 
 (define (execute-real-time-split args env)
@@ -1149,6 +1159,7 @@
     (install-calendar-package! env)
     (install-calendar-formatting-package! env)
     (install-calendar-time-zones-package! env)
+    (install-calendar-arithmetic-package! env)
     (install-real-time-package! env)
     (install-synchronous-task-control-package! env)
     (install-dynamic-priorities-package! env)
@@ -3451,7 +3462,9 @@
 (define (operator-match? proc values expected)
   (if (builtin? proc)
       (not (and (member (builtin-name proc)
-                        '("ada.calendar.+" "ada.calendar.-"))
+                        '("ada.calendar.+" "ada.calendar.-"
+                          "ada.calendar.arithmetic.+"
+                          "ada.calendar.arithmetic.-"))
                 (not (= (length values) 2))))
       (and (or (not expected)
                (let ((ret (procedure-return proc)))
@@ -8658,9 +8671,13 @@
            (infer-expression-type arg-expr env)))))
 
 (define (infer-apply-expression-type expr env)
-  (let ((base (cadr expr))
-        (args (caddr expr)))
+  (let* ((base (cadr expr))
+         (args (caddr expr))
+         (dotted-base (and (pair? base) (dotted-name base)))
+         (dotted-type (and dotted-base
+                           (lookup-type dotted-base env))))
     (cond
+      (dotted-type dotted-type)
       ((and (pair? base) (eq? (car base) 'name))
        (let* ((name (cadr base))
               (type (lookup-type name env)))
@@ -9341,27 +9358,40 @@
          (eq? (type-name left-type) (type-name right-type))
          left-type)))
 
-(define (calendar-operator-proc op left-expr right-expr env)
+(define (calendar-operator-proc op left-expr right-expr env expected)
   (let* ((left-type (guard (e (#t #f))
                       (infer-expression-type left-expr env)))
          (right-type (guard (e (#t #f))
                        (infer-expression-type right-expr env)))
-         (uses-time?
-          (or (and (pair? left-type)
-                   (eq? (type-name left-type) 'ada.calendar.time))
-              (and (pair? right-type)
-                   (eq? (type-name right-type) 'ada.calendar.time)))))
-    (and uses-time?
-         (memq op '(+ -))
-         (let* ((frame (find-package-frame 'ada.calendar))
-                (entry (and frame (assq op (frame-slot frame 2)))))
-           (and entry (cdr entry))))))
+         (left-name (and (pair? left-type) (type-name left-type)))
+         (right-name (and (pair? right-type) (type-name right-type)))
+         (time? (lambda (name) (eq? name 'ada.calendar.time)))
+         (day-count? (lambda (name)
+                       (eq? name 'ada.calendar.arithmetic.day_count)))
+         (package-proc
+          (lambda (package-name)
+            (let* ((frame (find-package-frame package-name))
+                   (entry (and frame (assq op (frame-slot frame 2)))))
+              (and entry (cdr entry))))))
+    (and (memq op '(+ -))
+         (cond
+           ((or (day-count? left-name) (day-count? right-name))
+            (package-proc 'ada.calendar.arithmetic))
+           ((or (time? left-name) (time? right-name))
+            (if (and (eq? op '-)
+                     (time? left-name) (time? right-name)
+                     (pair? expected)
+                     (eq? (type-name expected)
+                          'ada.calendar.arithmetic.day_count))
+                (package-proc 'ada.calendar.arithmetic)
+                (package-proc 'ada.calendar)))
+           (else #f)))))
 
 (define (eval-binary op left-expr right-expr env . expected-arg)
-  (let ((expected (and (pair? expected-arg) (car expected-arg)))
-        (calendar-proc (and (memq op '(+ -))
-                            (calendar-operator-proc
-                             op left-expr right-expr env))))
+  (let* ((expected (and (pair? expected-arg) (car expected-arg)))
+         (calendar-proc (and (memq op '(+ -))
+                             (calendar-operator-proc
+                              op left-expr right-expr env expected))))
     (if calendar-proc
         (eval-procedure-call
          calendar-proc

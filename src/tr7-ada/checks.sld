@@ -217,6 +217,7 @@
     decimal_output state_type storage_offset stream_access wide_bounded_string
     year_number month_number day_number day_duration hour_number minute_number
     second_number second_duration day_name time_offset
+    day_count leap_seconds_count
     wide_wide_bounded_string bounded_wide_string bounded_wide_wide_string
     unbounded_wide_string unbounded_wide_wide_string character_mapping_function
     wide_character_mapping_function wide_wide_character_mapping_function
@@ -329,7 +330,7 @@
     storage_error string strings system tag tag_error tags tail
     tasking_error text_io time time_error time_of hour minute second sub_second
     seconds_of day_of_week local_image local_time_offset utc_time_offset
-    unknown_zone_error leap_second
+    unknown_zone_error leap_second difference days leap_seconds
     monday tuesday wednesday thursday friday saturday sunday
     to_basic to_bounded_string to_bounded_wide_string to_character
     to_domain to_iso_646 to_lower to_mapping to_picture to_range to_ranges to_sequence

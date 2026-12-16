@@ -2,7 +2,7 @@
 ;;; Synchronous_Task_Control, Dynamic_Priorities, Exceptions, Directories,
 ;;; Assertions, Command_Line, Environment_Variables, Task_Identification, Tags.
 (define-library (tr7-ada simple-packages)
-  (export install-calendar-package! install-calendar-formatting-package! install-calendar-time-zones-package! calendar-split-time-values calendar-split-day-duration-values install-real-time-package! install-synchronous-task-control-package! install-dynamic-priorities-package! install-exceptions-package! install-directories-package!
+  (export install-calendar-package! install-calendar-formatting-package! install-calendar-time-zones-package! install-calendar-arithmetic-package! calendar-split-time-values calendar-split-day-duration-values calendar-arithmetic-difference-values install-real-time-package! install-synchronous-task-control-package! install-dynamic-priorities-package! install-exceptions-package! install-directories-package!
           current-priority set-current-priority!
           current-active-priority set-active-priority!
           install-assertions-package!
@@ -293,6 +293,21 @@
     (list year month day
           (car fields) (cadr fields) (caddr fields) (cadddr fields)
           secs)))
+
+(define (calendar-arithmetic-difference-values left right)
+  (let* ((raw (* (- (calendar-number left) (calendar-number right))
+                 86400.0))
+         (negative? (< raw 0.0))
+         (microseconds (exact (round (* (abs raw) 1000000.0))))
+         (day-us 86400000000)
+         (days (quotient microseconds day-us))
+         (rem-us (remainder microseconds day-us))
+         (secs (/ (inexact rem-us) 1000000.0)))
+    (list (if negative? (- days) days)
+          (cond ((= secs 0.0) 0.0)
+                (negative? (- secs))
+                (else secs))
+          0)))
 
 (define (formatting-time-image entries)
   (let* ((date (calendar-named entries 'date 0 #f))
@@ -717,6 +732,49 @@
      (list frame))
     (register-package-frame! 'ada.calendar.time_zones frame)
     (mirror-package! 'ada.calendar.time_zones frame env)))
+
+(define (install-calendar-arithmetic-package! env)
+  (let* ((frame (make-frame))
+         (day-count-type
+          (make-scalar-type 'ada.calendar.arithmetic.day_count
+                            'integer -182634 182634))
+         (leap-count-type
+          (make-scalar-type 'ada.calendar.arithmetic.leap_seconds_count
+                            'integer -2047 2047)))
+    (define-type! 'day_count day-count-type (list frame))
+    (define-type! 'leap_seconds_count leap-count-type (list frame))
+    (define-proc!
+     'difference
+     (builtin "ada.calendar.arithmetic.difference"
+              (lambda args #f) '(calendar-split arithmetic-difference))
+     (list frame))
+    (define-proc!
+     '+
+     (builtin "ada.calendar.arithmetic.+"
+              (lambda (args)
+                (let ((left (calendar-number (car args)))
+                      (right (calendar-number (cadr args))))
+                  (cond
+                    ((and (>= left 300000.0) (>= right 300000.0))
+                     (raise-constraint! "Time + Time is not defined"))
+                    ((>= left 300000.0) (+ left right))
+                    ((>= right 300000.0) (+ left right))
+                    (else
+                     (raise-constraint!
+                      "Day_Count + Day_Count is not defined"))))))
+     (list frame))
+    (define-proc!
+     '-
+     (builtin "ada.calendar.arithmetic.-"
+              (lambda (args)
+                (let ((left (calendar-number (car args)))
+                      (right (calendar-number (cadr args))))
+                  (if (and (>= left 300000.0) (>= right 300000.0))
+                      (car (calendar-arithmetic-difference-values left right))
+                      (- left right)))))
+     (list frame))
+    (register-package-frame! 'ada.calendar.arithmetic frame)
+    (mirror-package! 'ada.calendar.arithmetic frame env)))
 
 (define (install-assertions-package! env)
   (let* ((frame (make-frame))

@@ -235,7 +235,9 @@ documented below and in `docs/known-issues.md`.
   `Constraint_Error`/`Time_Error` range checks. `Ada.Calendar.Time_Zones`
   provides `Time_Offset`, `Local_Time_Offset` and `UTC_Time_Offset` with a
   fixed UTC (zero-offset) model and no host timezone database.
-  `Ada.Calendar.Arithmetic` and leap-second tracking remain unsupported.
+  `Ada.Calendar.Arithmetic` provides `Day_Count`/`Leap_Seconds_Count`,
+  `Difference`, and Time/Day_Count `"+"`/`"-"` operators; leap-second
+  accounting is fixed at zero and no leap-second table is maintained.
 - Tagged record equality compares components shared by the operand views,
   allowing parent-view equality of type extensions.
 - Labeled statements and labeled block/loop endings.
