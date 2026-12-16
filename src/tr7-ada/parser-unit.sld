@@ -408,6 +408,17 @@
 
 (define (parse-select-statement)
   (expect-keyword! 'select)
+  (if (and (not (peek-keyword? 'accept))
+           (not (peek-keyword? 'terminate))
+           (not (peek-keyword? 'delay)))
+      (let ((trigger (parse-statement)))
+        (expect-keyword! 'then)
+        (expect-keyword! 'abort)
+        (let ((body (parse-statements '(end))))
+          (expect-keyword! 'end)
+          (expect-keyword! 'select)
+          (expect-value! ";")
+          (list 'async-select-stmt trigger body)))
   (let loop ((alts '()))
     (let* ((alt
             (cond
@@ -444,7 +455,7 @@
          (expect-keyword! 'end)
          (expect-keyword! 'select)
          (expect-value! ";")
-         (list 'select-stmt (reverse alts)))))))
+         (list 'select-stmt (reverse alts))))))))
 
 (define (parse-accept-statement)
   (expect-keyword! 'accept)

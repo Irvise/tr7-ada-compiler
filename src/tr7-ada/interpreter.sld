@@ -14362,6 +14362,8 @@
                      value)))
            (list 'return value))))
     ((accept-stmt) (execute-accept-stmt stmt env))
+    ((async-select-stmt)
+     (execute-statement (cadr stmt) env))
     ((select-stmt) (execute-select-stmt stmt env))
     ((delay-stmt)
      (if *current-task*

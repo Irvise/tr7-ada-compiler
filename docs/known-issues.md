@@ -55,11 +55,13 @@ authoritative feature matrix is `docs/compiler.md`.
 
 - Tasking/protected support is cooperative rather than truly concurrent:
   entries, families, select/else/terminate/delay alternatives with trailing
-  statements, entry `'Count`, delay statements, abort, protected objects,
-  pending multi-caller entry-call queueing with caller resumption, queued
-  calls matched by selective accepts, nested block task activation, and
-  draining runnable task tails on master completion exist, but timing,
-  preemption and many entry-queue/select edge cases remain simulated.
+  statements, parsing of asynchronous `select ... then abort` syntax, entry `'Count`,
+  delay statements, abort, protected objects, pending multi-caller entry-call
+  queueing with caller resumption, queued calls matched by selective accepts,
+  nested block task activation, and draining runnable task tails on master
+  completion exist, but timing, preemption, asynchronous abort transfer,
+  nested task activation/termination/finalization, and many entry-queue/select
+  edge cases remain simulated or incomplete.
 - Array default allocation rejects more than 5,000,000 components with
   `Storage_Error` instead of attempting unbounded allocation; the large-array
   ACATS tests accept this implementation limit.
