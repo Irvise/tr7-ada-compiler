@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-266 passed, 0 failed, 0 skipped
+267 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -141,6 +141,7 @@ Covered by the differential suite:
 | `unchecked_deallocation_test` | named generic actuals and controlled designated-object finalization for `Ada.Unchecked_Deallocation` |
 | `complex_io` | `Ada.Text_IO.Complex_IO` string/file `Put` and `Get`, `Layout_Error`, and `Data_Error` handling |
 | `environment_variables` | `Ada.Environment_Variables` existence/value/default queries, set/clear, and callback iteration |
+| `modular_io_test` | `Ada.Text_IO.Modular_IO` base/width formatting, file/string input, and modular range `Data_Error` |
 | `delta_aggregates` | Ada 2022 record, array and string delta aggregates |
 | `base_conversion` | `T'Base(X)` view conversions and predicate-aware membership after ignored assertion policy |
 | `controlled_return` | controlled function result adjustment before local finalization and returned access-valued components surviving finalization |
@@ -232,7 +233,7 @@ cases, broader standard file/device semantics and many predefined library
 packages are not implemented. See `docs/compiler.md`.
 
 ACATS is vendored as `third_party/acats`. `make acats` runs the expected-pass
-list in `tests/acats/passing.txt`; the current bootstrap passes 1029 official
+list in `tests/acats/passing.txt`; the current bootstrap passes 1030 official
 tests covering derived types, scalar/wide-character handling, string and
 editing packages, host-backed Text_IO, controlled/tagged/tasking/protected
 objects, generics, aggregates, access types, tasking, and predefined numerics.

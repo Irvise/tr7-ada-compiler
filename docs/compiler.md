@@ -573,10 +573,12 @@ documented below and in `docs/known-issues.md`.
   non-In_File files or writing In_File files, and Text_IO exception names
   visible through qualified package names.
 - `Ada.Integer_Text_IO` and `Ada.Float_Text_IO` `Put`/`Get`, plus generic
-  `Integer_IO`, `Float_IO`, `Fixed_IO`, `Decimal_IO`, and `Enumeration_IO`
-  instantiation. Formatted Put supports width/base, Fore/Aft/Exp, and output
-  to strings; numeric Get reads from a file, a source string, or the current
-  input stream (`Set_Input`).
+  `Integer_IO`, `Modular_IO`, `Float_IO`, `Fixed_IO`, `Decimal_IO`, and
+  `Enumeration_IO` instantiation. Formatted Put supports width/base,
+  Fore/Aft/Exp, and output to strings; numeric Get reads from a file, a
+  source string, or the current input stream (`Set_Input`). Modular Get
+  raises `Data_Error` outside the modular base range and input tokenization
+  stops before a trailing sign.
 - `Ada.Command_Line`: `Argument_Count` (currently zero arguments from the
   host invocation), `Argument` with range checks, `Command_Name`,
   `Exit_Status` (`Success`/`Failure`) and `Set_Exit_Status`.

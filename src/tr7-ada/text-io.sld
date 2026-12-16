@@ -346,6 +346,13 @@
                     (text-file-sync-position! file)
                     (list->string (reverse chars)))
              (loop #f chars)))
+        ((and started
+              (or (char=? ch #\+) (char=? ch #\-))
+              (let ((previous (car chars)))
+                (not (or (char=? previous #\e) (char=? previous #\E)))))
+         (text-file-unread-char file)
+         (text-file-sync-position! file)
+         (list->string (reverse chars)))
         (else (loop #t (cons ch chars)))))))
 
 (define (ada-parse-number token)
@@ -1080,6 +1087,7 @@
                  ((float_io) 'float)
                  ((fixed_io) 'fixed)
                  ((decimal_io) 'decimal)
+                 ((modular_io) 'modular)
                  (else (ada-internal-error
                         "unknown numeric IO instance"))))
          (integer-type (lookup-type 'integer env))
@@ -1088,7 +1096,7 @@
       ((enumeration)
        (define-object! 'default_width
                        (make-cell integer-type #t 0) (list frame)))
-      ((integer)
+      ((integer modular)
        (define-object! 'default_width
                        (make-cell integer-type #t 11) (list frame))
        (define-object! 'default_base
@@ -1119,7 +1127,7 @@
               (lambda (args) #f)
               data)
      (list frame))
-    (when (memq kind '(integer float fixed decimal))
+    (when (memq kind '(integer modular float fixed decimal))
       (define-proc!
        'get
        (builtin (string-append (symbol->string suffix) ".get")

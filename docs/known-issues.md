@@ -126,7 +126,7 @@ authoritative feature matrix is `docs/compiler.md`.
   host-backed `Ada.Text_IO` files, `Ada.Strings.Wide_Fixed`,
   `Ada.Strings.Wide_Bounded`, `Ada.Strings.Wide_Unbounded` (partial), and
   Character/Wide_Character handling. Basic standard input/output/error
-  streams, numeric Get, Integer_IO/Float_IO/Fixed_IO/Decimal_IO/
+  streams, numeric Get, Integer_IO/Modular_IO/Float_IO/Fixed_IO/Decimal_IO/
   Enumeration_IO formatting and input, Float_Random/Discrete_Random,
   scalar elementary functions, Complex_Types/Complex_Elementary_Functions,
   and `Ada.Text_IO.Complex_IO` complex file/string I/O are implemented;
@@ -143,7 +143,7 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## ACATS
 
-One thousand twenty-nine tests pass today (see `tests/acats/passing.txt`). Many tests still
+One thousand thirty tests pass today (see `tests/acats/passing.txt`). Many tests still
 fail at unsupported declarations such as advanced generic contracts,
 asynchronous tasking and remaining library packages. The harness is
 honest about this: `make acats` runs only the currently passing list.

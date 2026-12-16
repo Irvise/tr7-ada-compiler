@@ -1047,7 +1047,22 @@
 ;; ---------------------------------------------------------------------------
 
 
-(define (execute-numeric-get args env)
+(define (numeric-get-target-value proc item-location value)
+  (let* ((data (and proc (builtin-data proc)))
+         (kind (and (pair? data) (cadr data)))
+         (type (location-type item-location)))
+    (if (and (eq? kind 'modular)
+             (scalar-type? type)
+             (or (not (exact-integer-value? value))
+                 (and (scalar-low type)
+                      (< value (scalar-low type)))
+                 (and (scalar-high type)
+                      (> value (scalar-high type)))))
+        (raise (list 'ada-exception *data-error*
+                     "modular input outside base range"))
+        (numeric-target-value item-location value))))
+
+(define (execute-numeric-get proc args env)
   (let* ((raw-first (and (pair? args)
                          (assoc-value-expr (car args))))
          (first-value (and raw-first (eval-expr raw-first env)))
@@ -1070,7 +1085,7 @@
               (lower (string-lower-bound first-value)))
          (when value
            (location-set! item-location
-                          (numeric-target-value item-location value)))
+                          (numeric-get-target-value proc item-location value)))
          (when last-expr
            (let ((last-location (eval-lvalue last-expr env)))
              (location-set!
@@ -1084,7 +1099,7 @@
               (value (text-input-number file)))
          (when value
            (location-set! item-location
-                          (numeric-target-value item-location value)))
+                          (numeric-get-target-value proc item-location value)))
          #f)))))
 
 (define (evaluate-raw-args args env)
@@ -1150,7 +1165,7 @@
                          (else #f)))
            (image
             (case kind
-              ((integer)
+              ((integer modular)
                (let* ((width (if to-mode
                                  (string-length (cdr to-entry))
                                  (numeric-param
@@ -6928,7 +6943,7 @@
             result))
          ((eq? kind 'get)
           (set! *statement-call* #f)
-          (let ((result (execute-numeric-get args env)))
+          (let ((result (execute-numeric-get proc args env)))
             (set! *statement-call* saved-statement-call)
             result))
          ((eq? kind 'put)
@@ -11702,7 +11717,7 @@
                  (resolve-discrete-random-actual actual-specs env)))
            (install-discrete-random-package! name result-type frame env)))
         ((memq (symbol-last-suffix resolved)
-               '(enumeration_io integer_io float_io fixed_io decimal_io))
+               '(enumeration_io integer_io modular_io float_io fixed_io decimal_io))
          (let* ((frame (make-frame))
                 (suffix (symbol-last-suffix resolved))
                 (actual (car actual-specs))
