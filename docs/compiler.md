@@ -189,7 +189,8 @@ documented below and in `docs/known-issues.md`.
   `Ada.Numerics.Generic_Complex_Types`: `Complex` record and `Imaginary`
   types, `i`/`j`, component accessors and setters, Cartesian/polar
   construction, modulus/argument, conjugate, mixed real/imaginary/complex
-  arithmetic, comparisons, `"**"` with integer exponents, and `"abs"`.
+  arithmetic, comparisons, `"**"` with integer, real, and complex exponents
+  (including named `Left`/`Right` arguments), and `"abs"`.
 - `Ada.Numerics.Complex_Elementary_Functions` and generic
   `Ada.Numerics.Generic_Complex_Elementary_Functions`: complex `Sqrt`,
   `Log`, `Exp` (including `Imaginary`), `"**"`, trigonometric, inverse
@@ -539,7 +540,8 @@ documented below and in `docs/known-issues.md`.
     `'Position`, `'First_Bit`, `'Last_Bit` (approximate values)
   - `'Digits`, `'Machine_Emax`, `'Machine_Emin`, `'Machine_Mantissa`,
     `'Machine_Overflows`, `'Machine_Radix`, `'Machine_Rounds`,
-    `'Machine_Rounding`
+    `'Machine_Rounding`, `'Signed_Zeros` (reported as false because the
+    numeric model does not preserve signed-zero distinctions)
   - `'Tag`, `'External_Tag`, `'Access`, `'Value`, `'Width`
   - Real-to-integer conversions round to nearest with ties away from zero
     and raise catchable `Constraint_Error` when the operand is outside the

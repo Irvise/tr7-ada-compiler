@@ -7656,6 +7656,7 @@
       ((machine_mantissa) 53)
       ((machine_overflows) #f)
       ((machine_radix) 2)
+      ((signed_zeros) #f)
       ((machine_rounds)
        (if (and (scalar-type? base)
                 (eq? (scalar-base base) 'float)
