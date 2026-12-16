@@ -30,7 +30,7 @@ provided under `tests/acats/support/`. Many
 ACATS tests still use features outside the supported subset, so expect early
 failures. A test is only meaningful once `docs/compiler.md` lists the features it needs.
 
-Known passes are tracked in `tests/acats/passing.txt` (1105 tests currently).
+Known passes are tracked in `tests/acats/passing.txt` (1106 tests currently).
 
 ## Roadmap to ACATS
 

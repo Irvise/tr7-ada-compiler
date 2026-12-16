@@ -89,7 +89,9 @@ authoritative feature matrix is `docs/compiler.md`.
   implemented; edge-case tagged dispatch remains.
 - Floating `'Succ`/`'Pred` use IEEE-style adjacent representable steps based on
   the TR7 double exponent; ordinary fixed `'Small`/`'Delta` and conversion
-  rounding retain the documented predefined-target approximations.
+  rounding retain the documented predefined-target approximations. Negative
+  zero is preserved through unary negation and complex `Sqrt` branch selection,
+  though some formatted numeric images still print positive zero formatting.
 - Conditional and case expressions in overloaded call arguments are resolved
   against all branch literals when an enumeration literal is ambiguous across
   candidate types; broader dependent-expression overload/legality rules remain
@@ -210,7 +212,7 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## ACATS
 
-One thousand one hundred five tests are listed as passing (see `tests/acats/passing.txt`). Many tests still
+One thousand one hundred six tests are listed as passing (see `tests/acats/passing.txt`). Many tests still
 fail at unsupported declarations such as advanced generic contracts,
 asynchronous tasking and remaining library packages. The harness is
 honest about this: `make acats` runs only the currently passing list.

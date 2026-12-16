@@ -159,7 +159,10 @@ documented below and in `docs/known-issues.md`.
   by their `Finalize` operation. Controlled objects allocated through named
   access types are tracked against the access type's declaration master and
   finalized at master exit (unless already freed with
-  `Ada.Unchecked_Deallocation`), including on exception unwinding.
+  `Ada.Unchecked_Deallocation`), including on exception unwinding. Exceptions
+  raised by `Initialize` propagate normally, exceptions raised during
+  `Adjust`/`Finalize` are mapped to `Program_Error`, and remaining components
+  continue finalizing after a component finalization failure.
 - Composite `out`/`in out` parameters alias actual storage through a formal
   subtype view and are checked against the actual subtype constraints and
   predicates on return. Explicit conversions and qualified expressions perform
@@ -318,7 +321,9 @@ documented below and in `docs/known-issues.md`.
   representation clauses are parsed; Size/Alignment/Storage_Size/Component_Size,
   record component Position/First_Bit/Last_Bit, fixed-point Small,
   External_Tag, and packed/component-size array layout are reflected in
-  attribute queries. Enumeration representation codes are used by
+  attribute queries; derived record types inherit parent representation
+  layouts, packing, and size information, and length-clause expressions use
+  integer/real overload categories. Enumeration representation codes are used by
   `Ada.Unchecked_Conversion`, which is implemented for scalar, enumeration,
   modular, record, and packed array bit-pattern conversions. Default and
   explicit record layouts drive component attributes, record Size, and

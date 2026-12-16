@@ -513,13 +513,23 @@
           (cons (/ (+ (* (car a) c) (* (cdr a) d)) den)
                 (/ (- (* (cdr a) c) (* (car a) d)) den))))))
 
+(define (flonum-negative-zero? x)
+  (and (real? x)
+       (= x 0.0)
+       (let ((text (number->string x)))
+         (and (> (string-length text) 0)
+              (char=? (string-ref text 0) #\-)))))
+
 (define (cp-sqrt z)
   (let ((x (car z)) (y (cdr z)))
     (cond
       ((= y 0.0)
        (cond ((> x 0.0) (cons (sqrt x) 0.0))
              ((= x 0.0) (cons 0.0 0.0))
-             (else (cons 0.0 (sqrt (- x))))))
+             (else
+              (let ((r (sqrt (- x))))
+                (cons 0.0
+                      (if (flonum-negative-zero? y) (- r) r))))))
       ((= x 0.0)
        (let ((r (sqrt (/ (abs y) 2.0))))
          (cons r (if (> y 0.0) r (- r)))))

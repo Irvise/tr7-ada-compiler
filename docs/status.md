@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-310 passed, 0 failed, 0 skipped
+312 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -157,6 +157,8 @@ Covered by the differential suite:
 | `controlled_initialization` | controlled object initialization semantics: default `Initialize`, copy `Adjust`, aggregate initializers without bogus adjustment, and single adjustment of function-result initializers |
 | `controlled_allocator_finalization` | named access-type allocation master ownership, retained allocator finalization at access-type scope exit, `Unchecked_Deallocation` cleanup, and exception-unwind finalization |
 | `discriminated_controlled_extension` | discriminants on derived controlled/tagged type extensions, inherited primitive controlled operations, same-named package-local parent/derived type chains, and discriminated controlled finalization order |
+| `controlled_exception_semantics` | nullary subprogram `'Access`, exception propagation from `Initialize`, `Program_Error` mapping for `Adjust`/`Finalize`, and continued finalization after component finalization failures |
+| `negative_zero_complex_sqrt` | negative-zero preservation through real conversion/operator handling and branch selection in complex `Sqrt` |
 | `synchronous_task_control` | `Ada.Synchronous_Task_Control` suspension state, `Set_True`/`Set_False`, `Suspend_Until_True`, and task wakeup |
 | `containers_vectors`, `containers_vectors_refs`, `containers_vectors_extra` | `Ada.Containers.Vectors` operations, references, indexing, iterators/for-of, `Generic_Sorting`, callbacks, resizing/move/swap, and `&` concatenation |
 | `containers_lists` | `Ada.Containers.Doubly_Linked_Lists` operations, cursors, splice/swap-links, callbacks, and `Generic_Sorting` |
@@ -238,6 +240,8 @@ Covered by the differential suite:
 | `controlled_finalization_order` | controlled finalization order for records/arrays, and finalization on block/procedure exception unwinding |
 | `controlled_allocator_finalization` | controlled allocations finalized at access-type master exit, deallocation, and exception unwinding |
 | `discriminated_controlled_extension` | discriminated controlled extensions and package-local same-name derived controlled types |
+| `controlled_exception_semantics` | controlled operation exception handling and nullary access-to-procedure values |
+| `negative_zero_complex_sqrt` | negative-zero complex square-root branch selection |
 | `abstract_dispatch` | abstract tagged types, abstract primitives, overrides and derived dispatch |
 | `interface_dispatch` | interface declarations, multiple inheritance and class-wide interface dispatch |
 | `named_exception_handler` | named exception choice parameters, `Ada.Exceptions` name/message queries |
@@ -272,7 +276,7 @@ packages are not implemented. See `docs/compiler.md` and the performance
 review/checkpoint notes in `docs/performance.md`.
 
 ACATS is vendored as `third_party/acats`. `make acats` runs the expected-pass
-list in `tests/acats/passing.txt`; the current bootstrap passes 1105 official
+list in `tests/acats/passing.txt`; the current bootstrap passes 1106 official
 tests covering derived types, scalar/wide-character handling, string and
 editing packages, host-backed Text_IO, controlled/tagged/tasking/protected
 objects, generics, aggregates, access types, tasking, and predefined numerics.

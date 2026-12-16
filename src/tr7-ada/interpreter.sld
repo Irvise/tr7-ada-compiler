@@ -3616,11 +3616,21 @@
           (else (choose-complete-procedure complete)))))
 
 (define (eval-operator-call op operands env expected)
-  (let* ((values (map (lambda (e) (eval-expr e env)) operands))
+  (let* ((values
+          (if (and expected
+                   (= (length operands) 1)
+                   (scalar-type? expected))
+              (list (eval-expr-typed (car operands) env expected))
+              (map (lambda (e) (eval-expr e env)) operands)))
          (proc (lookup-proc op env))
          (chosen (and proc (select-operator proc values expected))))
     (if chosen
-        (call-procedure-with-values chosen values env)
+        (let ((saved-expected *expected-apply-type*))
+          (set! *expected-apply-type* expected)
+          (guard (e (#t (set! *expected-apply-type* saved-expected) (raise e)))
+            (let ((result (call-procedure-with-values chosen values env)))
+              (set! *expected-apply-type* saved-expected)
+              result)))
         (case (length values)
           ((1)
            (let* ((operand-expr (car operands))
@@ -6083,32 +6093,47 @@
        (or (not (eq? operation 'adjust))
            (adjustable-controlled-type? type))))
 
-(define (controlled-tree-operation! operation type location env)
+(define (controlled-tree-operation-body! operation type location env)
   (let ((value (location-get location))
         (finalizing? (eq? operation 'finalize)))
     (cond
       ((and (record-type? type) (record-value? value))
-       (let ((operate-components!
-              (lambda ()
-                (for-each
-                 (lambda (field)
-                   (let* ((name (car field))
-                          (ftype (cadr field))
-                          (entry (assq name (record-value-fields value))))
-                     (when entry
-                       (controlled-tree-operation!
-                        operation ftype (cdr entry) env))))
-                 (if finalizing?
-                     (reverse (record-fields type))
-                     (record-fields type))))))
+       (let* ((failed? #f)
+              (run-finalize!
+               (lambda (thunk)
+                 (guard (e (#t (set! failed? #t)))
+                   (thunk))))
+              (operate-components!
+               (lambda ()
+                 (for-each
+                  (lambda (field)
+                    (let* ((name (car field))
+                           (ftype (cadr field))
+                           (entry (assq name (record-value-fields value))))
+                      (when entry
+                        (if finalizing?
+                            (run-finalize!
+                             (lambda ()
+                               (controlled-tree-operation!
+                                operation ftype (cdr entry) env)))
+                            (controlled-tree-operation!
+                             operation ftype (cdr entry) env)))))
+                  (if finalizing?
+                      (reverse (record-fields type))
+                      (record-fields type))))))
          ;; Ada finalization finalizes the object before its components, with
          ;; components/array elements in reverse order. Initialization and
          ;; adjustment run component operations in declaration/index order first.
          (if finalizing?
              (begin
                (when (controlled-operation-call-eligible? operation type)
-                 (call-primitive-on-location! operation type location env))
-               (operate-components!))
+                 (run-finalize!
+                  (lambda ()
+                    (call-primitive-on-location! operation type location env))))
+               (operate-components!)
+               (when failed?
+                 (raise-program-error!
+                  "exception raised during controlled finalization")))
              (begin
                (operate-components!)
                (when (controlled-operation-call-eligible? operation type)
@@ -6117,6 +6142,11 @@
        (let* ((elems (array-value-elems value))
               (elem-type (array-element-type type))
               (n (vector-length elems))
+              (failed? #f)
+              (run-finalize!
+               (lambda (thunk)
+                 (guard (e (#t (set! failed? #t)))
+                   (thunk))))
               (operate-index!
                (lambda (i)
                  (let ((element-location
@@ -6124,67 +6154,100 @@
                          elem-type #t
                          (lambda () (vector-ref elems i))
                          (lambda (v) (vector-set! elems i v)))))
-                   (controlled-tree-operation! operation elem-type
-                                               element-location env)))))
+                   (if finalizing?
+                       (run-finalize!
+                        (lambda ()
+                          (controlled-tree-operation! operation elem-type
+                                                      element-location env)))
+                       (controlled-tree-operation! operation elem-type
+                                                   element-location env))))))
          (if finalizing?
-             (let loop ((i (- n 1)))
-               (when (>= i 0)
-                 (operate-index! i)
-                 (loop (- i 1))))
+             (begin
+               (let loop ((i (- n 1)))
+                 (when (>= i 0)
+                   (operate-index! i)
+                   (loop (- i 1))))
+               (when failed?
+                 (raise-program-error!
+                  "exception raised during controlled finalization")))
              (let loop ((i 0))
                (when (< i n)
                  (operate-index! i)
                  (loop (+ i 1))))))))))
 
+(define (controlled-tree-operation! operation type location env)
+  (if (eq? operation 'adjust)
+      (guard (e ((ada-exception-condition? e)
+                 (raise-program-error!
+                  "exception raised during controlled Adjust"))
+                (else (raise e)))
+        (controlled-tree-operation-body! operation type location env))
+      (controlled-tree-operation-body! operation type location env)))
+
 (define (finalize-controlled-objects!)
-  (for-each
-   (lambda (entry)
-     (let* ((type (car entry))
-            (name (cadr entry))
-            (env (caddr entry))
-            (location (lookup-object name env)))
-       (when location
-         (controlled-tree-operation! 'finalize type location env))))
-   *controlled-objects*)
-  (for-each
-   (lambda (entry)
-     (controlled-tree-operation! 'finalize (cadr entry) (car entry)
-                                 (cadddr entry)))
-   *controlled-allocations*)
-  (set! *controlled-allocations* '()))
+  (let ((failed? #f))
+    (for-each
+     (lambda (entry)
+       (guard (e (#t (set! failed? #t)))
+         (let* ((type (car entry))
+                (name (cadr entry))
+                (env (caddr entry))
+                (location (lookup-object name env)))
+           (when location
+             (controlled-tree-operation! 'finalize type location env)))))
+     *controlled-objects*)
+    (for-each
+     (lambda (entry)
+       (guard (e (#t (set! failed? #t)))
+         (controlled-tree-operation! 'finalize (cadr entry) (car entry)
+                                     (cadddr entry))))
+     *controlled-allocations*)
+    (set! *controlled-objects* '())
+    (set! *controlled-allocations* '())
+    (when failed?
+      (raise-program-error! "exception raised during controlled finalization"))))
 
 (define (finalize-controlled-allocations-in-frame! frame)
-  (let ((remaining
-         (let loop ((entries *controlled-allocations*) (keep '()))
-           (cond
-             ((null? entries) (reverse keep))
-             ((eq? (caddr (car entries)) frame)
-              (let* ((entry (car entries))
-                     (cell (car entry))
-                     (type (cadr entry))
-                     (env (cadddr entry)))
-                (controlled-tree-operation! 'finalize type cell env))
-              (loop (cdr entries) keep))
-             (else (loop (cdr entries) (cons (car entries) keep)))))))
-    (set! *controlled-allocations* remaining)))
+  (let ((failed? #f))
+    (let ((remaining
+           (let loop ((entries *controlled-allocations*) (keep '()))
+             (cond
+               ((null? entries) (reverse keep))
+               ((eq? (caddr (car entries)) frame)
+                (let* ((entry (car entries))
+                       (cell (car entry))
+                       (type (cadr entry))
+                       (env (cadddr entry)))
+                  (guard (e (#t (set! failed? #t)))
+                    (controlled-tree-operation! 'finalize type cell env)))
+                (loop (cdr entries) keep))
+               (else (loop (cdr entries) (cons (car entries) keep)))))))
+      (set! *controlled-allocations* remaining))
+    (when failed?
+      (raise-program-error! "exception raised during controlled finalization"))))
 
 (define (finalize-controlled-in-frame! frame)
-  (let ((remaining
-         (let loop ((entries *controlled-objects*) (keep '()))
-           (cond
-             ((null? entries) (reverse keep))
-             ((eq? (cadddr (car entries)) frame)
-              (let* ((entry (car entries))
-                     (type (car entry))
-                     (name (cadr entry))
-                     (env (caddr entry))
-                     (location (lookup-object name env)))
-                (when location
-                  (controlled-tree-operation! 'finalize type location env)))
-              (loop (cdr entries) keep))
-             (else (loop (cdr entries) (cons (car entries) keep)))))))
-    (set! *controlled-objects* remaining))
-  (finalize-controlled-allocations-in-frame! frame))
+  (let ((failed? #f))
+    (let ((remaining
+           (let loop ((entries *controlled-objects*) (keep '()))
+             (cond
+               ((null? entries) (reverse keep))
+               ((eq? (cadddr (car entries)) frame)
+                (let* ((entry (car entries))
+                       (type (car entry))
+                       (name (cadr entry))
+                       (env (caddr entry))
+                       (location (lookup-object name env)))
+                  (when location
+                    (guard (e (#t (set! failed? #t)))
+                      (controlled-tree-operation! 'finalize type location env))))
+                (loop (cdr entries) keep))
+               (else (loop (cdr entries) (cons (car entries) keep)))))))
+      (set! *controlled-objects* remaining))
+    (guard (e (#t (set! failed? #t)))
+      (finalize-controlled-allocations-in-frame! frame))
+    (when failed?
+      (raise-program-error! "exception raised during controlled finalization"))))
 
 (define (find-select-alt alts tag)
   (let loop ((as alts))
@@ -7798,6 +7861,13 @@
         (set! *type-representations*
               (cons (cons name new-alist) *type-representations*)))))
 
+(define (inherit-type-representations! source target)
+  (let ((entry (assq source *type-representations*)))
+    (when entry
+      (for-each (lambda (pair)
+                  (set-type-representation! target (car pair) (cdr pair)))
+                (cdr entry)))))
+
 (define (integer-range-size-bits low high)
   (if (and (exact-integer-value? low) (exact-integer-value? high))
       (let ((span (+ 1 (- high low))))
@@ -8381,7 +8451,8 @@
   (let* ((base-expr (cadr expr))
          (attr (caddr expr))
          (arg-exprs (cadddr expr))
-         (base0 (eval-attribute-base base-expr env))
+         (base0 (eval-attribute-base base-expr env
+                                     (memq attr '(access unchecked_access))))
          (base (if (and (access-value? base0)
                         (memq attr '(length first last range)))
                    (dereference-access base0)
@@ -8833,7 +8904,7 @@
                 (location-of-object base-expr env))))
          (if object-location
              (make-access-value #f object-location (location-accessibility object-location))
-             (let* ((raw (eval-attribute-base base-expr env)))
+             (let* ((raw base0))
                (if (and (pair? raw)
                         (eq? (car raw) 'protected-operation-access))
                    (let* ((obj (cadr raw))
@@ -8955,7 +9026,8 @@
                (else (ada-internal-error "'Pred is not defined for this value")))))
       (else (ada-internal-error "unsupported attribute")))))
 
-(define (eval-attribute-base base-expr env)
+(define (eval-attribute-base base-expr env . options)
+  (let ((skip-nullary-call? (and (pair? options) (car options))))
   (cond
     ((and (pair? base-expr) (eq? (car base-expr) 'name))
      (let* ((name (cadr base-expr))
@@ -8963,7 +9035,10 @@
             (proc (lookup-proc name env))
             (type (lookup-type name env)))
        (cond (location (location-get location))
-             ((and proc (null? (procedure-params proc)))
+             ((and (not skip-nullary-call?)
+                   proc
+                   (procedure-value? proc)
+                   (null? (procedure-params proc)))
               (call-closure proc '() env))
              (proc proc)
              (type type)
@@ -8995,7 +9070,7 @@
                             base (caddr base-expr))
                       (eval-expr base-expr env))))))
            (eval-expr base-expr env))))
-    (else (eval-expr base-expr env))))
+    (else (eval-expr base-expr env)))))
 
 ;; ---------------------------------------------------------------------------
 ;;; Operators
@@ -9069,7 +9144,12 @@
            (or (complex-value? value) (imaginary-value? value)))
       (complex-unary-op op value)
       (case op
-        ((-) (cond ((exact-rational? value) (exact-rational-neg value))
+        ((-) (cond ((and (exact-rational? value)
+                         (exact-rational-zero? value))
+                    (string->number "-0.0"))
+                   ((exact-rational? value) (exact-rational-neg value))
+                   ((and (flonum-value? value) (= value 0.0))
+                    (string->number "-0.0"))
                    ((number-value? value) (- value))
                    (else (ada-internal-error "unary - requires a number"))))
         ((+) value)
@@ -11608,8 +11688,16 @@
            (let ((op (cadr target)))
              (cond
                ((= (length arg-asts) 1)
-                (eval-unary op (eval-expr (cadr (car arg-asts))
-                                          caller-env)))
+                (let ((expected
+                       (and *expected-apply-type*
+                            (scalar-type? *expected-apply-type*)
+                            *expected-apply-type*)))
+                  (eval-unary
+                   op
+                   (if expected
+                       (eval-expr-typed (cadr (car arg-asts))
+                                        caller-env expected)
+                       (eval-expr (cadr (car arg-asts)) caller-env)))))
                ((= (length arg-asts) 2)
                 (eval-binary op (cadr (car arg-asts))
                              (cadr (cadr arg-asts)) caller-env))
@@ -12170,6 +12258,70 @@
          (else unsigned))))
     (else value)))
 
+(define (rep-attr-numeric-category attr)
+  (case attr
+    ((small) 'real)
+    ((size storage_size component_size alignment) 'integer)
+    (else #f)))
+
+(define (rep-category-type category env)
+  (let ((name (if (eq? category 'real) 'float 'integer)))
+    (or (lookup-type name env)
+        (if (eq? category 'real)
+            (make-scalar-type 'float 'float #f #f)
+            (make-scalar-type 'integer 'integer #f #f)))))
+
+(define (type-matches-rep-category? type category)
+  (and (scalar-type? type)
+       (eq? (scalar-base type)
+            (if (eq? category 'real) 'float 'integer))))
+
+(define (select-overload-for-rep-category proc category)
+  (let ((procs (cond ((overload-set? proc) (overload-set-procs proc))
+                     ((procedure-value? proc) (list proc))
+                     (else '()))))
+    (let ((matching
+           (let loop ((ps procs) (acc '()))
+             (cond ((null? ps) (reverse acc))
+                   ((and (procedure-value? (car ps))
+                         (type-matches-rep-category?
+                          (procedure-return (car ps)) category))
+                    (loop (cdr ps) (cons (car ps) acc)))
+                   (else (loop (cdr ps) acc))))))
+      (cond ((null? matching) proc)
+            ((null? (cdr matching)) (car matching))
+            (else
+             (let ((complete
+                    (let loop ((ps matching) (acc '()))
+                      (cond ((null? ps) (reverse acc))
+                            ((procedure-forward? (car ps)) (loop (cdr ps) acc))
+                            (else (loop (cdr ps) (cons (car ps) acc)))))))
+               (choose-complete-procedure
+                (if (null? complete) matching complete))))))))
+
+(define (eval-representation-attribute-expression attr expr env)
+  (let ((category (rep-attr-numeric-category attr)))
+    (if (not category)
+        (eval-expr expr env)
+        (cond
+          ((and (pair? expr) (eq? (car expr) 'operator-call))
+           (eval-operator-call (cadr expr) (caddr expr) env
+                               (rep-category-type category env)))
+          ((and (pair? expr) (eq? (car expr) 'apply))
+           (let* ((base-expr (cadr expr))
+                  (args (caddr expr))
+                  (full (dotted-name base-expr))
+                  (proc (and full (lookup-proc full env))))
+             (if proc
+                 (let ((selected
+                        (select-overload-for-rep-category proc category)))
+                   (if (and (procedure-value? selected)
+                            (not (procedure-forward? selected)))
+                       (eval-procedure-call selected args env)
+                       (eval-expr expr env)))
+                 (eval-expr expr env))))
+          (else (eval-expr expr env))))))
+
 (define (aggregate-initializer-expression? expr)
   (and (pair? expr)
        (case (car expr)
@@ -12599,18 +12751,23 @@
                                  (list name (cadr d) (caddr d))))
                            (array-type-dims base))))
                     ((record)
-                     (cond
-                       ((record-type-constrained? base)
-                        (set! *constrained-record-types*
-                              (cons name *constrained-record-types*))
-                        (make-specialized-record-type
-                         name (record-fields base) (record-constraints base)))
-                       ((discriminated-record-type? base)
-                        (make-record-full
-                         name (record-fields base)
-                         (record-discriminants base)
-                         (record-variants base) '()))
-                       (else (make-record-type name (record-fields base)))))
+                     (let ((desc
+                            (cond
+                              ((record-type-constrained? base)
+                               (set! *constrained-record-types*
+                                     (cons name *constrained-record-types*))
+                               (make-specialized-record-type
+                                name (record-fields base)
+                                (record-constraints base)))
+                              ((discriminated-record-type? base)
+                               (make-record-full
+                                name (record-fields base)
+                                (record-discriminants base)
+                                (record-variants base) '()))
+                              (else
+                               (make-record-type name (record-fields base))))))
+                       (inherit-type-representations! (type-name base) name)
+                       desc))
                     ((string) (make-string-type name (string-low base)
                                                 (string-high base)))
                     ((access) (make-access-type
@@ -14091,7 +14248,8 @@
             (attr (caddr decl))
             (expr (cadddr decl))
             (type (lookup-type target env))
-            (value (eval-expr expr env)))
+            (value (eval-representation-attribute-expression
+                    attr expr env)))
        (if type
            (begin
              (set-type-representation! (type-name type) attr value)
