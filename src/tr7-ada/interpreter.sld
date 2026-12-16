@@ -11946,6 +11946,13 @@
                 (comparator (container-comparator-symbol less-expr)))
            (install-vector-sorting-package!
             name frame env parent-resolved comparator)))
+        ((or (eq? resolved 'ada.containers.doubly_linked_lists)
+             (eq? (symbol-last-suffix resolved) 'doubly_linked_lists))
+         (let* ((frame (make-frame))
+                (element-spec (container-actual-spec actual-specs 'element_type 0))
+                (element-type (resolve-type-spec
+                               (generic-type-actual-spec element-spec) env)))
+           (install-list-package! name frame env element-type)))
         ((or (eq? resolved 'ada.containers.vectors)
              (eq? (symbol-last-suffix resolved) 'vectors))
          (let* ((frame (make-frame))

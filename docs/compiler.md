@@ -611,6 +611,16 @@ documented below and in `docs/known-issues.md`.
   `System.Interrupt_Priority`, and `System.Default_Priority` using a
   0..30 priority range centered at 15. `pragma Priority` is not yet applied
   automatically to subprograms or tasks.
+- `Ada.Containers.Doubly_Linked_Lists` and child `Generic_Sorting`: generic
+  `List`/`Cursor` types, `Empty_List`, `No_Element`, `Append`, `Prepend`,
+  `Length`, `Is_Empty`, `First`/`Last`, `First_Element`/`Last_Element`,
+  `Element`, `Next`/`Previous` function and procedure forms, `Has_Element`,
+  `Clear`, `Insert`/`Delete`/`Delete_First`/`Delete_Last`,
+  `Reverse_Elements`, `Swap`/`Swap_Links`, `Find`/`Reverse_Find`,
+  `Contains`, `Splice` forms, `Replace_Element`,
+  `Query_Element`/`Update_Element`, `Iterate`/`Reverse_Iterate`,
+  `Copy`/`Assign`/`Move`, and `Generic_Sorting` (`Is_Sorted`, `Sort`,
+  `Merge`), including Ada prefixed calls and coarse tampering checks.
 - `Ada.Wide_Text_IO`: host-backed wide-character/wide-string file I/O by
   sharing the `Ada.Text_IO` file model, with wide-character `Get` and
   wide-string `Get`/`Put`/`Get_Line`/`Put_Line` operations.

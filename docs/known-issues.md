@@ -137,9 +137,11 @@ authoritative feature matrix is `docs/compiler.md`.
   search, resizing, move/swap/assign, references and constant references,
   container indexing, iterators and callback forms, for-of loops,
   `Generic_Sorting` (`Is_Sorted`, `Sort`, `Merge`), and `&` concatenation,
-  with coarse tampering checks. Other container packages, full tampering
-  finalization semantics, other Text_IO child packages, complex arrays,
-  matrices/vectors and other library packages remain absent. The random generator sequence and state encoding are
+  with coarse tampering checks. `Ada.Containers.Doubly_Linked_Lists`
+  supports list operations, cursor-stable splicing/swapping, callbacks and
+  `Generic_Sorting`. Other container packages, full tampering finalization
+  semantics, other Text_IO child packages, complex arrays, matrices/vectors
+  and other library packages remain absent. The random generator sequence and state encoding are
   implementation defined and do not match GNAT's Mersenne Twister
   byte-for-byte. Scalar and complex elementary functions delegate to host
   floating-point math operations, with Ada-compatible argument checks and
@@ -151,7 +153,7 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## ACATS
 
-One thousand forty-one tests pass today (see `tests/acats/passing.txt`). Many tests still
+One thousand forty-two tests pass today (see `tests/acats/passing.txt`). Many tests still
 fail at unsupported declarations such as advanced generic contracts,
 asynchronous tasking and remaining library packages. The harness is
 honest about this: `make acats` runs only the currently passing list.
