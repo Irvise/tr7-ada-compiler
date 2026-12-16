@@ -34,7 +34,10 @@ authoritative feature matrix is `docs/compiler.md`.
   `'Value` round-tripping; graphic values above 127 are still emitted as TR7
   UTF-8 characters while GNAT emits Latin-1 bytes for `Character'Image`.
 - `'Address`, `'Size`, `'Alignment`, `'Position`, `'First_Bit` and
-  `'Last_Bit` are approximations, not a real target layout. Default floating
+  `'Last_Bit` are approximations, not a complete target layout. Representation
+  attribute clauses and `pragma Pack` are parsed and influence Size/Alignment/
+  Storage_Size/Component_Size and packed array component layout; detailed record
+  layout and unchecked bit-level semantics remain approximate. Default floating
   type bounds and `Duration`'s range use bounded surrogate values rather than
   a specific target floating/fixed representation.
 - Fixed-point conversion/assignment, typed arithmetic in

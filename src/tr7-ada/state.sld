@@ -30,6 +30,7 @@
     *interface-types*
     *constrained-record-types*
     *type-default-values*
+    *type-representations*
     *modular-types*
     *limited-types*
     *type-qualified-names*
@@ -128,6 +129,7 @@
     (define *interface-types* '())
     (define *constrained-record-types* '())
     (define *type-default-values* '())
+    (define *type-representations* '())
     (define *modular-types* '())
     (define *limited-types* '())
     (define *type-qualified-names* '())

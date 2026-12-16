@@ -7691,32 +7691,88 @@
 ;;; Attributes
 ;; ---------------------------------------------------------------------------
 
+(define (type-representation-entry name)
+  (let ((entry (assq name *type-representations*)))
+    (and entry (cdr entry))))
+
+(define (type-representation-get name key)
+  (let ((entry (type-representation-get-entry name key)))
+    (and entry (cdr entry))))
+
+(define (type-representation-get-entry name key)
+  (let ((entry (assq name *type-representations*)))
+    (and entry (assq key (cdr entry)))))
+
+(define (set-type-representation! name key value)
+  (let* ((entry (assq name *type-representations*))
+         (alist (if entry (cdr entry) '()))
+         (new-alist
+          (cons (cons key value)
+                (let loop ((as alist) (acc '()))
+                  (cond ((null? as) (reverse acc))
+                        ((eq? (caar as) key) (loop (cdr as) acc))
+                        (else (loop (cdr as) (cons (car as) acc))))))))
+    (if entry
+        (set-cdr! entry new-alist)
+        (set! *type-representations*
+              (cons (cons name new-alist) *type-representations*)))))
+
+(define (integer-range-size-bits low high)
+  (if (and (exact-integer-value? low) (exact-integer-value? high))
+      (let ((span (+ 1 (- high low))))
+        (if (<= span 1)
+            1
+            (let loop ((capacity 2) (bits 1))
+              (if (>= capacity span)
+                  bits
+                  (loop (* capacity 2) (+ bits 1))))))
+      32))
+
+(define (next-word-factor bits)
+  (let loop ((factor 1))
+    (if (or (>= factor bits) (>= factor 64))
+        factor
+        (loop (* factor 2)))))
+
+(define (type-component-size-bits type)
+  (or (type-representation-get (type-name type) 'component_size)
+      (let ((element-bits (type-size-bits (array-element-type type))))
+        (if (type-representation-get (type-name type) 'packed)
+            (next-word-factor element-bits)
+            element-bits))))
+
 (define (type-size-bits type)
-  (case (type-tag type)
-    ((scalar)
-     (case (scalar-base type)
-       ((integer) 32)
-       ((float) 64)
-       ((character) 8)
-       ((boolean) 1)
-       (else 32)))
-    ((enum) 8)
-    ((string) 8)
-    ((array)
-     (* (type-size-bits (array-element-type type))
-        (max 1 (dims-length (array-type-dims type)))))
-    ((access) 64)
-    ((class-wide) 64)
-    ((record)
-     (if (discriminated-record-type? type)
-         32
-         (let loop ((fields (record-fields type)) (total 0))
-           (if (null? fields)
-               total
-               (loop (cdr fields)
-                     (+ total (type-size-bits (cadr (car fields)))))))))
-    ((private) 0)
-    (else 0)))
+  (or (type-representation-get (type-name type) 'size)
+      (case (type-tag type)
+        ((scalar)
+         (case (scalar-base type)
+           ((integer)
+            (if (memq (type-name type)
+                      '(integer natural positive short_integer long_integer))
+                32
+                (integer-range-size-bits (scalar-low type)
+                                         (scalar-high type))))
+           ((float) 64)
+           ((character) 8)
+           ((boolean) 1)
+           (else 32)))
+        ((enum) 8)
+        ((string) 8)
+        ((array)
+         (* (type-component-size-bits type)
+            (max 1 (dims-length (array-type-dims type)))))
+        ((access) 64)
+        ((class-wide) 64)
+        ((record)
+         (if (discriminated-record-type? type)
+             32
+             (let loop ((fields (record-fields type)) (total 0))
+               (if (null? fields)
+                   total
+                   (loop (cdr fields)
+                         (+ total (type-size-bits (cadr (car fields)))))))))
+        ((private) 0)
+        (else 0))))
 
 (define (value-size-bits value)
   (cond ((exact-integer-value? value) 32)
@@ -8080,6 +8136,48 @@
 
 (define (attribute-arg-values arg-exprs env)
   (map (lambda (assoc) (eval-expr (cadr assoc) env)) arg-exprs))
+
+(define (type-alignment-bytes type)
+  (or (type-representation-get (type-name type) 'alignment)
+      (case (type-tag type)
+        ((scalar)
+         (case (scalar-base type)
+           ((integer)
+            (if (memq (type-name type)
+                      '(integer natural positive short_integer long_integer))
+                4
+                (let* ((bits
+                        (or (type-representation-get (type-name type) 'size)
+                            (integer-range-size-bits
+                             (scalar-low type) (scalar-high type)))))
+                  (cond ((<= bits 8) 1)
+                        ((<= bits 16) 2)
+                        ((<= bits 32) 4)
+                        (else 8)))))
+           ((float) 8)
+           ((character) 1)
+           ((boolean) 1)
+           (else 4)))
+        ((enum) 1)
+        ((string) 1)
+        ((array) (type-alignment-bytes (array-element-type type)))
+        ((access class-wide) 8)
+        ((record)
+         (let loop ((fields (record-fields type)) (best 1))
+           (if (null? fields)
+               best
+               (loop (cdr fields)
+                     (max best
+                          (type-alignment-bytes (cadr (car fields))))))))
+        (else 1))))
+
+(define (attribute-prefix-type base-expr base0 env)
+  (cond
+    ((and (pair? base0) (symbol? (car base0))) base0)
+    (else
+     (let ((location (guard (e (#t #f))
+                       (location-of-object base-expr env))))
+       (and location (location-type location))))))
 
 (define (eval-attribute expr env)
   (let* ((base-expr (cadr expr))
@@ -8463,15 +8561,22 @@
           (string-length (ada-image (default-value base) #f)))
          (else (string-length (ada-image base #f)))))
       ((size)
-       (if (or (scalar-type? base) (enum-type? base)
-               (array-type? base) (record-type? base)
-               (string-type? base) (access-type? base))
-           (type-size-bits base)
-           (value-size-bits base)))
+       (let ((type (attribute-prefix-type base-expr base0 env))
+             (type-prefix? (and (pair? base0) (symbol? (car base0)))))
+         (if type
+             (let ((bits (type-size-bits type)))
+               (if type-prefix?
+                   bits
+                   (let ((align-bits
+                          (* 8 (max 1 (type-alignment-bytes type)))))
+                     (* align-bits
+                        (quotient (+ bits align-bits -1) align-bits)))))
+             (value-size-bits base))))
       ((component_size)
-       (if (and (array-type? base))
-           (type-size-bits (array-element-type base))
-           (ada-internal-error "'Component_Size requires an array type")))
+       (let ((type (attribute-prefix-type base-expr base0 env)))
+         (if (and type (array-type? type))
+             (type-component-size-bits type)
+             (ada-internal-error "'Component_Size requires an array type"))))
       ((callable)
        (when (and (access-value? base0) (null-access? base0))
          (raise-constraint! "'Callable applied to null access"))
@@ -8497,9 +8602,14 @@
          ((string-type? base) (and (string-high base) #t))
          (else #t)))
       ((alignment)
-       64)
+       (let ((type (attribute-prefix-type base-expr base0 env)))
+         (if type (type-alignment-bytes type) 1)))
       ((storage_size)
-       0)
+       (let* ((type (attribute-prefix-type base-expr base0 env))
+              (value (and type
+                          (type-representation-get (type-name type)
+                                                   'storage_size))))
+         (if value value 0)))
       ((access unchecked_access)
        (let ((object-location
               (guard (e (#t #f))
@@ -13390,6 +13500,59 @@
                     (import-visible-binding! (car env) 2 (car entry)
                                              binding frame))))))
           (reverse (frame-slot frame 2))))))
+    ((representation-attribute)
+     (let* ((target (cadr decl))
+            (attr (caddr decl))
+            (expr (cadddr decl))
+            (type (lookup-type target env)))
+       (when type
+         (let ((value (eval-expr expr env)))
+           (set-type-representation! (type-name type) attr value)
+           (set-type-representation! target attr value)))
+       #f))
+    ((representation-use)
+     (let* ((target (cadr decl))
+            (type (lookup-type target env)))
+       (when type
+         (set-type-representation! (type-name type)
+                                   'enum_representation (caddr decl))
+         (set-type-representation! target
+                                   'enum_representation (caddr decl)))
+       #f))
+    ((representation-record)
+     (let* ((target (cadr decl))
+            (at-mod-expr (caddr decl))
+            (components (cadddr decl))
+            (type (lookup-type target env)))
+       (when type
+         (let ((at-mod (and at-mod-expr (eval-expr at-mod-expr env)))
+               (layout
+                (map (lambda (component)
+                       (let ((names (car component))
+                             (offset-expr (cadr component))
+                             (low-expr (caddr component))
+                             (high-expr (cadddr component)))
+                         (list names
+                               (eval-expr offset-expr env)
+                               (eval-expr low-expr env)
+                               (eval-expr high-expr env))))
+                     components)))
+           (set-type-representation! (type-name type) 'record_layout layout)
+           (set-type-representation! target 'record_layout layout)
+           (when at-mod
+             (set-type-representation! (type-name type)
+                                       'record_at_mod at-mod)
+             (set-type-representation! target 'record_at_mod at-mod))))
+       #f))
+    ((pragma-pack)
+     (for-each
+      (lambda (target)
+        (let ((type (lookup-type target env)))
+          (when type
+            (set-type-representation! (type-name type) 'packed #t)
+            (set-type-representation! target 'packed #t))))
+      (cadr decl))
+     #f)
     ((with-clause) (if #f #f))
     (else (ada-internal-error "unknown declaration"))))
 
@@ -14293,6 +14456,7 @@
   (set! *interface-types* '())
   (set! *constrained-record-types* '())
   (set! *type-default-values* '())
+  (set! *type-representations* '())
   (set! *type-default-component-values* '())
   (set! *modular-types* '())
   (set! *limited-types* '())

@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-302 passed, 0 failed, 0 skipped
+303 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -149,6 +149,7 @@ Covered by the differential suite:
 | `calendar_arithmetic` | `Ada.Calendar.Arithmetic`: `Difference` with day/second outputs, `Day_Count`/`Leap_Seconds_Count` types, and `+`/`-` Time/Day_Count operators (zero leap-second accounting) |
 | `text_io_unbounded_bounded_io` | `Ada.Text_IO.Unbounded_IO` and generic `Ada.Text_IO.Bounded_IO`: `Put`/`Put_Line`, `Get_Line` return and out-parameter forms, named arguments, and bounded overflow `Length_Error` |
 | `float_attributes_long_functions` | floating model/machine attributes (`Digits`, `Mantissa`, `Model_Mantissa`, `Machine_Mantissa`, `Model_Epsilon`, `Model_Small`, `Safe_First`/`Last`, `Exponent`/`Fraction`/`Compose`/`Scaling`, rounding/remainder/adjacent/leading-part/copy-sign) and `Ada.Numerics.Long_Elementary_Functions`/`Long_Long_Elementary_Functions` |
+| `representation_pack` | representation attribute clauses (`Size`, `Alignment`, `Storage_Size`), `pragma Pack`, type `Component_Size`, object `Size` alignment rounding, and parsed enum/record representation clauses |
 | `synchronous_task_control` | `Ada.Synchronous_Task_Control` suspension state, `Set_True`/`Set_False`, `Suspend_Until_True`, and task wakeup |
 | `containers_vectors`, `containers_vectors_refs`, `containers_vectors_extra` | `Ada.Containers.Vectors` operations, references, indexing, iterators/for-of, `Generic_Sorting`, callbacks, resizing/move/swap, and `&` concatenation |
 | `containers_lists` | `Ada.Containers.Doubly_Linked_Lists` operations, cursors, splice/swap-links, callbacks, and `Generic_Sorting` |
@@ -246,7 +247,7 @@ Covered by the differential suite:
 | Child units | child package specs/bodies, parent visibility, access-to-subprogram (ACATS `c3a0011`) |
 | Separate units | separate package/subprogram bodies, elaboration-time `Program_Error` (ACATS `c3a0012`) |
 | Protected objects | protected types/objects, discriminants, procedures, functions, entries and barriers (`protected_objects`, `protected_discriminants`) |
-| Predefined library | `Ada.Calendar`/`Ada.Calendar.Formatting` (time zones, `Day_Name`, `Image`/`Value`, date/time components, `Split`), `Ada.Calendar.Time_Zones` (fixed UTC local offset), `Ada.Calendar.Arithmetic` (days and seconds, zero leap-second accounting), `Ada.Command_Line`, `Ada.Environment_Variables`, `Ada.Tags`, `Ada.Characters.Latin_1`, `Ada.Characters.Handling`, `Ada.Strings.Fixed/Maps/Bounded/Unbounded`, `Ada.Strings.Wide_Maps/Wide_Fixed/Wide_Bounded/Wide_Unbounded` (partial), wide-wide maps and fixed, `Ada.Text_IO.Editing` pictures and `Decimal_Output`, plus host-backed `Ada.Text_IO` files, standard streams, page/line/column formatting, Integer_IO/Float_IO/Fixed_IO/Decimal_IO/Enumeration_IO, `Ada.Text_IO.Unbounded_IO`/`Bounded_IO`, `Ada.Text_IO.Complex_IO`, `Ada.Numerics.Float_Random`/`Discrete_Random`, `Elementary_Functions`/`Long_Elementary_Functions`/`Long_Long_Elementary_Functions`/`Generic_Elementary_Functions`, floating scalar/model attributes, and `Complex_Types`/`Complex_Elementary_Functions` with generic forms |
+| Predefined library | `Ada.Calendar`/`Ada.Calendar.Formatting` (time zones, `Day_Name`, `Image`/`Value`, date/time components, `Split`), `Ada.Calendar.Time_Zones` (fixed UTC local offset), `Ada.Calendar.Arithmetic` (days and seconds, zero leap-second accounting), `Ada.Command_Line`, `Ada.Environment_Variables`, `Ada.Tags`, `Ada.Characters.Latin_1`, `Ada.Characters.Handling`, `Ada.Strings.Fixed/Maps/Bounded/Unbounded`, `Ada.Strings.Wide_Maps/Wide_Fixed/Wide_Bounded/Wide_Unbounded` (partial), wide-wide maps and fixed, `Ada.Text_IO.Editing` pictures and `Decimal_Output`, plus host-backed `Ada.Text_IO` files, standard streams, page/line/column formatting, Integer_IO/Float_IO/Fixed_IO/Decimal_IO/Enumeration_IO, `Ada.Text_IO.Unbounded_IO`/`Bounded_IO`, `Ada.Text_IO.Complex_IO`, `Ada.Numerics.Float_Random`/`Discrete_Random`, `Elementary_Functions`/`Long_Elementary_Functions`/`Long_Long_Elementary_Functions`/`Generic_Elementary_Functions`, floating scalar/model attributes, representation attribute clauses and `pragma Pack`, and `Complex_Types`/`Complex_Elementary_Functions` with generic forms |
 | `fixed_semantics` | fixed-point `Delta`/`Small`, decimal default bounds, conversion quantization, truncation/range checks |
 | `fixed_arithmetic` | typed fixed-point arithmetic, nested expressions, converted operands, float conversion and fixed comparisons |
 | `errors/*` | constant components, character/float subtype violations, string length changes, uncaught `raise`, loop-variable and `in`-parameter assignment, undeclared names/types/use packages, duplicate declarations/subprogram profiles/parameters/record components/enum literals/case choices/exception choices, overlapping case ranges, target-name misuse, negative integer exponents, undeclared or out-of-scope value/type names/package value and type members, access to private package members, obvious literal category mismatches in declarations/assignments, assignment to constants and generic `in` formal objects, generic formal-package actual/instance mismatches, and generic formal-subprogram profile mismatches, misplaced `others`, unresolved `goto`, `exit` outside a loop/unknown label, and illegal `return` forms must fail |
@@ -260,7 +261,7 @@ packages are not implemented. See `docs/compiler.md` and the performance
 review/checkpoint notes in `docs/performance.md`.
 
 ACATS is vendored as `third_party/acats`. `make acats` runs the expected-pass
-list in `tests/acats/passing.txt`; the current bootstrap passes 1095 official
+list in `tests/acats/passing.txt`; the current bootstrap passes 1096 official
 tests covering derived types, scalar/wide-character handling, string and
 editing packages, host-backed Text_IO, controlled/tagged/tasking/protected
 objects, generics, aggregates, access types, tasking, and predefined numerics.
