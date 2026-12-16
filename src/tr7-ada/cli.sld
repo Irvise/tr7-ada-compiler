@@ -55,7 +55,7 @@
 (define (report-error e stack)
   (cond
     ((and (pair? e) (eq? (car e) 'ada-error))
-     (let ((msg (cadr e)) (line (caddr e)) (col (cadddr e)))
+     (let ((msg (cadr e)) (line (list-ref e 2)) (col (list-ref e 3)))
        (if (and line col)
            (begin
              (display "error: ")
@@ -75,7 +75,7 @@
                (newline)))
            (begin (display "error: ") (display msg) (newline)))))
     ((and (pair? e) (eq? (car e) 'ada-exception))
-     (let ((exception (cadr e)) (message (caddr e)))
+     (let ((exception (cadr e)) (message (list-ref e 2)))
        (display "unhandled exception: ")
        (if (and (vector? exception) (>= (vector-length exception) 2))
            (display (vector-ref exception 1))
