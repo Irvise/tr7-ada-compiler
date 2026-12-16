@@ -17,4 +17,5 @@ package ImpDef is
    Current_Directory_Name : constant String := ".";
    Existing_Environment_Variable_To_Read : constant String := "PATH";
    Unused_Environment_Variable_To_Modify : constant String := "ACATSVAR";
+   function Equivalent_File_Names (Left, Right : String) return Boolean;
 end ImpDef;

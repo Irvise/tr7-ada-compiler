@@ -15,5 +15,5 @@ package Report is
    function Equal (X, Y : Integer) return Boolean;
    function Legal_File_Name return String;
    function Legal_File_Name (Nam : String) return String;
-   function Legal_File_Name (Nam : Integer) return String;
+   function Legal_File_Name (X : Integer) return String;
 end Report;

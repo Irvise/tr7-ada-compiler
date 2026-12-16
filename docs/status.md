@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-272 passed, 0 failed, 0 skipped
+273 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -147,6 +147,7 @@ Covered by the differential suite:
 | `synchronous_task_control` | `Ada.Synchronous_Task_Control` suspension state, `Set_True`/`Set_False`, `Suspend_Until_True`, and task wakeup |
 | `containers_vectors` | core `Ada.Containers.Vectors` vectors, cursors, append/prepend, insert/delete, indexing, search, copy, and prefixed operations |
 | `dynamic_priorities` | `System.Priority`/`Interrupt_Priority`/`Default_Priority` and `Ada.Dynamic_Priorities` get/set priority |
+| `directories_names` | `Ada.Directories.Hierarchical_File_Names` path decomposition, composition, and name predicates |
 | `delta_aggregates` | Ada 2022 record, array and string delta aggregates |
 | `base_conversion` | `T'Base(X)` view conversions and predicate-aware membership after ignored assertion policy |
 | `controlled_return` | controlled function result adjustment before local finalization and returned access-valued components surviving finalization |
@@ -238,7 +239,7 @@ cases, broader standard file/device semantics and many predefined library
 packages are not implemented. See `docs/compiler.md`.
 
 ACATS is vendored as `third_party/acats`. `make acats` runs the expected-pass
-list in `tests/acats/passing.txt`; the current bootstrap passes 1036 official
+list in `tests/acats/passing.txt`; the current bootstrap passes 1037 official
 tests covering derived types, scalar/wide-character handling, string and
 editing packages, host-backed Text_IO, controlled/tagged/tasking/protected
 objects, generics, aggregates, access types, tasking, and predefined numerics.

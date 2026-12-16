@@ -1,6 +1,6 @@
 ;;; Lightweight predefined packages: Ada.Calendar and Ada.Exceptions.
 (define-library (tr7-ada simple-packages)
-  (export install-calendar-package! install-real-time-package! install-synchronous-task-control-package! install-dynamic-priorities-package! install-exceptions-package!
+  (export install-calendar-package! install-real-time-package! install-synchronous-task-control-package! install-dynamic-priorities-package! install-exceptions-package! install-directories-package!
           install-assertions-package!
           install-command-line-package!
           install-environment-variables-package!
@@ -209,6 +209,189 @@
      (list frame))
     (register-package-frame! 'ada.synchronous_task_control frame)
     (mirror-package! 'ada.synchronous_task_control frame env)))
+
+(define (directory-name-error!)
+  (raise (list 'ada-exception (predefined-exception 'name_error)
+               "invalid directory name")))
+
+(define (directory-use-error!)
+  (raise (list 'ada-exception (predefined-exception 'use_error)
+               "directory operation not permitted")))
+
+(define (directory-starts-slash? s)
+  (and (> (string-length s) 0)
+       (char=? (string-ref s 0) #\/)))
+
+(define (directory-simple-name? name)
+  (and (string? name)
+       (> (string-length name) 0)
+       (let loop ((i 0))
+         (cond ((>= i (string-length name)) #t)
+               ((char=? (string-ref name i) #\/) #f)
+               (else (loop (+ i 1)))))))
+
+(define (directory-segments name)
+  (let loop ((i 0) (start #f) (acc '()))
+    (cond
+      ((>= i (string-length name))
+       (reverse (if start (cons (substring name start i) acc) acc)))
+      ((char=? (string-ref name i) #\/)
+       (loop (+ i 1) #f (if start (cons (substring name start i) acc) acc)))
+      ((not start) (loop (+ i 1) i acc))
+      (else (loop (+ i 1) start acc)))))
+
+(define (directory-join-segments segments)
+  (let loop ((ss segments) (out ""))
+    (if (null? ss)
+        out
+        (loop (cdr ss)
+              (if (string=? out "")
+                  (car ss)
+                  (string-append out "/" (car ss)))))))
+
+(define (directory-but-last segments)
+  (let loop ((ss segments) (acc '()))
+    (cond ((or (null? ss) (null? (cdr ss))) (reverse acc))
+          (else (loop (cdr ss) (cons (car ss) acc))))))
+
+(define (directory-compose directory relative . ext-arg)
+  (let ((extension (if (pair? ext-arg) (car ext-arg) "")))
+    (when (or (not (string? relative)) (string=? relative "")
+              (directory-starts-slash? relative))
+      (directory-name-error!))
+    (let* ((relative
+            (if (and (string? extension) (> (string-length extension) 0))
+                (string-append relative extension)
+                relative))
+           (directory (if (string? directory) directory "")))
+      (cond
+        ((string=? directory "") relative)
+        ((string=? directory "/") (string-append "/" relative))
+        ((directory-starts-slash? directory)
+         (if (let ((n (string-length directory)))
+               (char=? (string-ref directory (- n 1)) #\/))
+             (string-append directory relative)
+             (string-append directory "/" relative)))
+        (else
+         (if (let ((n (string-length directory)))
+               (and (> n 0) (char=? (string-ref directory (- n 1)) #\/)))
+             (string-append directory relative)
+             (string-append directory "/" relative)))))))
+
+(define (directory-initial name)
+  (when (or (not (string? name)) (string=? name "")) (directory-name-error!))
+  (if (directory-starts-slash? name)
+      "/"
+      (let ((segs (directory-segments name)))
+        (if (null? segs) (directory-name-error!) (car segs)))))
+
+(define (directory-relative-name name)
+  (when (or (not (string? name)) (string=? name "")) (directory-name-error!))
+  (cond
+    ((directory-simple-name? name) (directory-name-error!))
+    ((member name '("." ".." "/")) (directory-name-error!))
+    ((directory-starts-slash? name)
+     (let ((segs (directory-segments name)))
+       (if (null? segs) (directory-name-error!)
+           (directory-join-segments segs))))
+    (else
+     (let ((segs (directory-segments name)))
+       (if (or (null? segs) (null? (cdr segs)))
+           (directory-name-error!)
+           (directory-join-segments (cdr segs)))))))
+
+(define (directory-containing name)
+  (when (or (not (string? name)) (string=? name "")) (directory-name-error!))
+  (cond
+    ((string=? name "/") (directory-use-error!))
+    ((or (string=? name ".") (string=? name "..")
+         (directory-simple-name? name))
+     (directory-use-error!))
+    ((directory-starts-slash? name)
+     (let* ((segs (directory-segments name))
+            (prefix (directory-but-last segs)))
+       (if (null? prefix) "/" (string-append "/" (directory-join-segments prefix)))))
+    (else
+     (let* ((segs (directory-segments name))
+            (prefix (directory-but-last segs)))
+       (if (null? prefix) (directory-use-error!)
+           (directory-join-segments prefix))))))
+
+(define (directory-simple name)
+  (when (or (not (string? name)) (string=? name "")) (directory-name-error!))
+  (if (string=? name "/")
+      "/"
+      (let ((segs (directory-segments name)))
+        (if (null? segs) (directory-name-error!)
+            (let loop ((ss segs))
+              (if (null? (cdr ss)) (car ss) (loop (cdr ss))))))))
+
+(define (install-directories-package! env)
+  (let ((parent (make-frame))
+        (child (make-frame)))
+    (define-proc!
+     'current_directory
+     (builtin "ada.directories.current_directory"
+              (lambda (args) "/tmp"))
+     (list parent))
+    (for-each
+     (lambda (entry)
+       (define-proc!
+        (car entry)
+        (builtin (cadr entry) (caddr entry))
+        (list parent))
+       (define-proc!
+        (car entry)
+        (builtin (cadr entry) (caddr entry))
+        (list child)))
+     (list
+      (list 'is_simple_name "ada.directories.is_simple_name"
+            (lambda (args) (directory-simple-name? (car args))))
+      (list 'is_root_directory_name "ada.directories.is_root_directory_name"
+            (lambda (args) (string=? (car args) "/")))
+      (list 'is_parent_directory_name "ada.directories.is_parent_directory_name"
+            (lambda (args) (string=? (car args) "..")))
+      (list 'is_current_directory_name "ada.directories.is_current_directory_name"
+            (lambda (args) (string=? (car args) ".")))
+      (list 'is_full_name "ada.directories.is_full_name"
+            (lambda (args) (and (string? (car args))
+                                (directory-starts-slash? (car args)))))
+      (list 'is_relative_name "ada.directories.is_relative_name"
+            (lambda (args)
+              (and (string? (car args))
+                   (> (string-length (car args)) 0)
+                   (not (directory-starts-slash? (car args))))))
+      (list 'simple_name "ada.directories.simple_name"
+            (lambda (args) (directory-simple (car args))))
+      (list 'containing_directory "ada.directories.containing_directory"
+            (lambda (args) (directory-containing (car args))))
+      (list 'initial_directory "ada.directories.initial_directory"
+            (lambda (args) (directory-initial (car args))))
+      (list 'relative_name "ada.directories.relative_name"
+            (lambda (args) (directory-relative-name (car args))))
+      (list 'compose "ada.directories.compose"
+            (lambda (args)
+              (directory-compose (car args) (cadr args)
+                                 (if (and (pair? (cddr args))
+                                          (string? (caddr args)))
+                                     (caddr args)
+                                     ""))))))
+    (define-object! 'name_error
+                    (make-cell #f #f (predefined-exception 'name_error))
+                    (list parent))
+    (define-object! 'use_error
+                    (make-cell #f #f (predefined-exception 'use_error))
+                    (list parent))
+    (define-object! 'name_error
+                    (make-cell #f #f (predefined-exception 'name_error))
+                    (list child))
+    (define-object! 'use_error
+                    (make-cell #f #f (predefined-exception 'use_error))
+                    (list child))
+    (register-package-frame! 'ada.directories parent)
+    (register-package-frame! 'ada.directories.hierarchical_file_names child)
+    (mirror-package! 'ada.directories parent env)
+    (mirror-package! 'ada.directories.hierarchical_file_names child env)))
 
 (define *main-priority* 15)
 

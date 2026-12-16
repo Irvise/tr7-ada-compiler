@@ -111,6 +111,7 @@
 (define *predefined-package-names*
   '(ada system standard interfaces ascii
     calendar real_time synchronous_task_control dynamic_priorities tags exceptions assertions finalization text_io integer_text_io
+    directories hierarchical_file_names
     containers vectors
     command_line environment_variables complex_io
     float_text_io editing strings maps fixed unbounded latin_1 handling
@@ -343,7 +344,10 @@
     bounded_slice bounded_string bounded_wide_string calendar capacity_error center character character_mapping
     character_mapping_function character_range character_ranges character_sequence character_set characters clock close task_id task_identification
     clear col communication_error complex complex_elementary_functions complex_type complex_types constraint_error control_set
-    suspension_object default_priority get_priority set_priority set_true set_false current_state suspend_until_true
+    suspension_object default_priority get_priority set_priority
+    current_directory is_simple_name is_root_directory_name is_parent_directory_name
+    is_current_directory_name is_full_name is_relative_name simple_name containing_directory
+    initial_directory relative_name compose set_true set_false current_state suspend_until_true
     append prepend first last first_element last_element first_index last_index empty_vector no_element no_index
     capacity reserve_capacity is_empty element replace_element insert delete delete_first delete_last
     reverse_elements contains find reverse_find find_index reverse_find_index has_element to_cursor to_index next previous

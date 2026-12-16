@@ -92,9 +92,9 @@ package body Report is
       return "tr7_ada_" & Nam & ".tmp";
    end Legal_File_Name;
 
-   function Legal_File_Name (Nam : Integer) return String is
+   function Legal_File_Name (X : Integer) return String is
    begin
-      return "tr7_ada_test" & Integer'Image (Nam) & ".tmp";
+      return "tr7_ada_test" & Integer'Image (X) & ".tmp";
    end Legal_File_Name;
 
 end Report;

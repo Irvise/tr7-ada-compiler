@@ -1113,6 +1113,7 @@
        status_error mode_error name_error use_error device_error end_error
        data_error layout_error))
     (install-assertions-package! env)
+    (install-directories-package! env)
     (install-command-line-package! env)
     (install-environment-variables-package! env)
     (let ((text-frame (find-package-frame 'ada.text_io)))

@@ -603,6 +603,13 @@ documented below and in `docs/known-issues.md`.
   `System.Interrupt_Priority`, and `System.Default_Priority` using a
   0..30 priority range centered at 15. `pragma Priority` is not yet applied
   automatically to subprograms or tasks.
+- `Ada.Directories.Hierarchical_File_Names`: POSIX-style `Is_Simple_Name`,
+  `Is_Root_Directory_Name`, `Is_Parent_Directory_Name`,
+  `Is_Current_Directory_Name`, `Is_Full_Name`, `Is_Relative_Name`,
+  `Simple_Name`, `Containing_Directory`, `Initial_Directory`,
+  `Relative_Name`, and `Compose`. `Current_Directory` is a simulated `/tmp`
+  path; host filesystem creation, deletion, copying, directory iteration and
+  directory changes are not implemented.
 - `Ada.Command_Line`: `Argument_Count` (currently zero arguments from the
   host invocation), `Argument` with range checks, `Command_Name`,
   `Exit_Status` (`Success`/`Failure`) and `Set_Exit_Status`.
