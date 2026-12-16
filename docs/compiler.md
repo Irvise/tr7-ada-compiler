@@ -630,7 +630,9 @@ documented below and in `docs/known-issues.md`.
   `Query_Element`/`Update_Element`, `Iterate`/`Reverse_Iterate`,
   `Copy`/`Assign`/`Move`, and `Generic_Sorting` (`Is_Sorted`, `Sort`,
   `Merge`), including Ada prefixed calls and coarse tampering checks.
-- `Ada.Containers.Ordered_Maps`: generic `Map`/`Cursor` types with default
+- `Ada.Containers.Ordered_Maps` and `Indefinite_Ordered_Maps`: generic
+  `Map`/`Cursor` types (including indefinite element types such as `String`)
+  with default
   `<`/`=` key comparisons (and explicit operator actuals), `Empty_Map`,
   `No_Element`, `Insert`/`Include`/`Replace`/`Replace_Element`, `Length`,
   `Is_Empty`, `First`/`Last`, `First_Element`/`Last_Element`,

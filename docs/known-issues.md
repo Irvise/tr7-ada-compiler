@@ -146,7 +146,8 @@ authoritative feature matrix is `docs/compiler.md`.
   indefinite-element list package with `String` elements, references,
   iterators, swapping/splicing, and sorting. `Ada.Containers.Ordered_Maps` supports ordered keyed
   maps, floor/ceiling/find, references/indexing, iteration/callbacks/for-of,
-  copy/move/assign and tampering checks. `Ada.Containers.Hashed_Maps`
+  copy/move/assign and tampering checks; `Ada.Containers.Indefinite_Ordered_Maps`
+  provides the corresponding indefinite-element ordered map package. `Ada.Containers.Hashed_Maps`
   supports the keyed map operations, capacity/reserve, references/indexing,
   iteration/for-of, copy/move/assign and equivalent-key forms, invoking the
   actual `Hash` and `Equivalent_Keys` callbacks and maintaining entries in

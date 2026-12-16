@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-293 passed, 0 failed, 0 skipped
+294 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -149,6 +149,7 @@ Covered by the differential suite:
 | `containers_lists` | `Ada.Containers.Doubly_Linked_Lists` operations, cursors, splice/swap-links, callbacks, and `Generic_Sorting` |
 | `containers_indefinite_doubly_linked_lists` | `Ada.Containers.Indefinite_Doubly_Linked_Lists` and `Generic_Sorting`: indefinite elements such as `String`, cursors, insert/delete/swap-links/splice, references/indexing, callbacks, iterators/for-of, sorting, copy/move/assign, and tampering checks |
 | `containers_ordered_maps` | `Ada.Containers.Ordered_Maps` keyed operations, ordered cursors, floor/ceiling/find, references/indexing, iteration/for-of, copy/move/assign, and tampering checks |
+| `containers_indefinite_ordered_maps` | `Ada.Containers.Indefinite_Ordered_Maps`: indefinite element values such as `String`, ordered keyed operations, references/indexing, iterators/for-of, copy/move/assign, and tampering checks |
 | `containers_hashed_maps` | `Ada.Containers.Hashed_Maps` keyed operations with actual `Hash`/`Equivalent_Keys` callbacks and hash-ordered storage, capacity/reserve, references/indexing, iteration/for-of, copy/move/assign, equivalent-key cursor forms, and tampering checks |
 | `containers_ordered_sets` | `Ada.Containers.Ordered_Sets` and `Generic_Keys`: ordered elements, set algebra/operators, references/indexing, iteration/for-of, copy/move/assign, key-preserving updates, and tampering checks |
 | `containers_multiway_trees` | `Ada.Containers.Multiway_Trees`, `Bounded_Multiway_Trees`, and `Indefinite_Multiway_Trees`: rooted multiway trees, child append/prepend/insert, sibling/parent traversal, find/contains/subtree queries, copy/splice/delete/swap, references/indexing, iterators/for-of, `Assign`/`Move`/`Copy`, tampering checks, indefinite string/record elements, bounded `Capacity` and `Capacity_Error` |
@@ -250,7 +251,7 @@ cases, broader standard file/device semantics and many predefined library
 packages are not implemented. See `docs/compiler.md`.
 
 ACATS is vendored as `third_party/acats`. `make acats` runs the expected-pass
-list in `tests/acats/passing.txt`; the current bootstrap passes 1081 official
+list in `tests/acats/passing.txt`; the current bootstrap passes 1083 official
 tests covering derived types, scalar/wide-character handling, string and
 editing packages, host-backed Text_IO, controlled/tagged/tasking/protected
 objects, generics, aggregates, access types, tasking, and predefined numerics.

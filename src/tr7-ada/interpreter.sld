@@ -12477,6 +12477,30 @@
                                (generic-type-actual-spec element-spec) env)))
            (install-bounded-vectors-package!
             name frame env index-type element-type)))
+        ((or (eq? resolved 'ada.containers.indefinite_ordered_maps)
+             (eq? (symbol-last-suffix resolved) 'indefinite_ordered_maps))
+         (let* ((frame (make-frame))
+                (key-spec (container-actual-spec actual-specs 'key_type 0))
+                (element-spec (container-actual-spec actual-specs 'element_type 1))
+                (less-spec (container-actual-spec actual-specs '< 2))
+                (eq-spec (container-actual-spec actual-specs '= 3))
+                (key-type (resolve-type-spec
+                           (generic-type-actual-spec key-spec) env))
+                (element-type (resolve-type-spec
+                               (generic-type-actual-spec element-spec) env))
+                (less-comparator
+                 (if less-spec
+                     (container-comparator-symbol
+                      (generic-actual-expression less-spec))
+                     '<))
+                (eq-comparator
+                 (if eq-spec
+                     (container-comparator-symbol
+                      (generic-actual-expression eq-spec))
+                     '=)))
+           (install-ordered-maps-package!
+            name frame env key-type element-type
+            less-comparator eq-comparator)))
         ((or (eq? resolved 'ada.containers.ordered_maps)
              (eq? (symbol-last-suffix resolved) 'ordered_maps))
          (let* ((frame (make-frame))
