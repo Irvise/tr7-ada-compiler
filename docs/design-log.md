@@ -156,3 +156,24 @@ Completed a second low-risk extraction/cleanup pass:
   propagation.
 - Re-verified the full differential suite at 314 passing tests and the full
   1,113-test curated ACATS list with zero failures or skips.
+
+
+## 2026-12-16 -- sixth cleanup pass
+
+- Split the multiway-tree subsystem out of `containers.sld` into
+  `(tr7-ada container-trees)`, moving tree-specific assignment preservation
+  and dispatch there. Shared callbacks, broad operation profiles,
+  out-parameter writes and comparator sorting helpers now live in
+  `(tr7-ada container-support)`.
+- Split synchronized/priority queues and indefinite holders into
+  `(tr7-ada container-queues)` and `(tr7-ada container-holders)`, keeping
+  `containers.sld` as the signed-container family facade and dispatcher.
+- Extracted predefined-package handlers/installers (Complex_IO, calendar and
+  real-time split operations, STC, environment iteration, wide Text_IO and
+  extra modular packages) plus shared argument/out helpers into
+  `(tr7-ada package-runtime)` with an explicit evaluator callback hook.
+- Moved `frame-lookup-type` into the environment library.
+- `containers.sld` dropped from about 5.4k lines to about 3.8k; the
+  interpreter dropped by about 800 lines. Verification passed the full
+  differential suite (314 tests) and the full 1,113-test curated ACATS list
+  with zero failures or skips.

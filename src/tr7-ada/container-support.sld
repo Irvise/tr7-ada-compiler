@@ -46,7 +46,12 @@
     container-key-offset
     container-current-task-value
     container-call-location-callback
-    container-call-map-process-callback)
+    container-call-map-process-callback
+    container-callback-procedure
+    container-call-location
+    container-broad-params
+    map-set-out!
+    container-sort-less?)
   (import (scheme base)
           (scheme char)
           (tr7-ada util)
@@ -294,5 +299,47 @@
     ((exact-integer-value? key)
      (- key (container-info-first-index info)))
     (else (ada-internal-error "expected Cursor or vector index"))))
+
+
+(define (container-callback-procedure value)
+  (cond ((and (access-value? value) (not (null-access? value)))
+         (location-get (access-value-cell value)))
+        (else value)))
+
+(define (container-call-location callback location env)
+  ((container-call-location-callback) callback location env))
+
+(define (container-broad-params info)
+  (let ((vector-type (container-info-vector-type info))
+        (cursor-type (container-info-cursor-type info))
+        (index-type (container-info-index-type info))
+        (element-type (container-info-element-type info)))
+    (list (list 'container 'in-out vector-type #t)
+          (list 'position 'in cursor-type #t)
+          (list 'index 'in index-type #t)
+          (list 'new_item 'in element-type #t)
+          (list 'before 'in cursor-type #t)
+          (list 'count 'in index-type #t)
+          (list 'item 'in element-type #t)
+          (list 'source 'in vector-type #t)
+          (list 'length 'in index-type #t)
+          (list 'capacity 'in index-type #t)
+          (list 'i 'in index-type #t)
+          (list 'j 'in index-type #t)
+          (list 'start 'in cursor-type #t)
+          (list 'process 'in #f #t)
+          (list 'target 'in-out vector-type #t))))
+
+(define (map-set-out! expr env value)
+  (when expr
+    (let ((loc (container-eval-lvalue expr env)))
+      (when (and loc (location-mutable? loc))
+        (location-set! loc value)))))
+
+
+(define (container-sort-less? comparator a b)
+  (let ((op (case comparator
+              ((>) >) ((<) <) ((>=) >=) ((<=) <=) ((=) =) (else <))))
+    (compare-values a b op)))
 
 ))

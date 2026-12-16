@@ -42,7 +42,12 @@ The pipeline lives in standard Scheme libraries under `src/tr7-ada/`:
 - `unchecked.sld` -- `Ada.Unchecked_Conversion` scalar/enumeration/record/
   array bit-pattern conversion helpers, with a default-value callback hook
 - `container-support.sld` -- shared container evaluator callbacks, metadata
-  accessors, registry lookup and tamper-tracking helpers
+  accessors, registry lookup, tamper-tracking, broad operation profiles,
+  callback/out-parameter and comparator helpers
+- `package-runtime.sld` -- predefined-package runtime handlers and installers
+  for Complex_IO, Calendar/Real_Time split operations, Synchronous_Task_Control,
+  Environment_Variables iteration, wide Text_IO and extra modular packages,
+  using evaluator callbacks to stay acyclic with the evaluator core
 - `env.sld` -- frames, namespaces, lookup, visibility helpers, package frames/
   aliases/mirroring, `use` import logic and definition helpers
 - `checks.sld` -- AST legality checks for duplicate declarations/parameters/
@@ -70,9 +75,15 @@ The pipeline lives in standard Scheme libraries under `src/tr7-ada/`:
 - `tasking.sld` -- task/protected-object metadata and AST-wait helpers
 - `names.sld` -- dotted-name, generic instantiation AST/actual helpers and
   type-substitution helpers
-- `containers.sld` -- `Ada.Containers` vectors/lists/maps/sets/queues/holders/
-  trees (definite, bounded and indefinite), sorting, `Generic_Keys` and
-  container operation dispatch
+- `containers.sld` -- `Ada.Containers` vectors/lists/maps/sets (definite,
+  bounded and indefinite), sorting, `Generic_Keys` and container operation
+  dispatch
+- `container-queues.sld` -- synchronized/priority queue interfaces and
+  packages, including cooperative wait/wake handling
+- `container-holders.sld` -- indefinite holder operations and assignment
+  tampering checks
+- `container-trees.sld` -- multiway-tree nodes, operations, equality,
+  assignment preservation, package installation and tree dispatch
 - `interpreter.sld` -- semantic packages, evaluator and execution facade;
   representation, attribute, controlled-runtime and shared container-support
   systems are extracted into the leaf libraries listed above, while the

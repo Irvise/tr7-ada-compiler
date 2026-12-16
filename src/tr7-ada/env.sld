@@ -5,6 +5,7 @@
     frame-slot
     frame-set-slot!
     frame-lookup-entry
+    frame-lookup-type
     hide-procedure!
     procedure-hidden?
     mark-hidden!
@@ -76,6 +77,10 @@
         (hash-table-ref/default (frame-index-for frame namespace slot)
                                 name #f))
       (assq name (frame-slot frame namespace))))
+
+(define (frame-lookup-type frame name)
+  (let ((entry (frame-lookup-entry frame 1 name)))
+    (and entry (cdr entry))))
 
 (define (hide-procedure! proc)
   (unless (memq proc *hidden-procedures*)
