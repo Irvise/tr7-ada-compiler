@@ -596,6 +596,18 @@ documented below and in `docs/known-issues.md`.
   source string, or the current input stream (`Set_Input`). Modular Get
   raises `Data_Error` outside the modular base range and input tokenization
   stops before a trailing sign.
+- Floating model/machine attributes: `'Digits`, `'Mantissa`, `'Model_Mantissa`,
+  `'Machine_Mantissa`, `'Machine_Radix`, `'Machine_Rounds`,
+  `'Machine_Overflows`, `'Model_Epsilon`, `'Model_Small`, `'Model_Emin`,
+  `'Machine_EMin`/`'Machine_EMax`, `'Safe_First`/`'Safe_Last`, `'Denorm`,
+  `'Signed_Zeros`, plus floating function attributes `'Exponent`,
+  `'Fraction`, `'Compose`, `'Scaling`, `'Floor`, `'Ceiling`, `'Rounding`,
+  `'Unbiased_Rounding`, `'Remainder`, `'Adjacent`, `'Leading_Part`,
+  `'Copy_Sign`, and `'Machine`. Numeric attribute values reflect the host
+  IEEE binary64 runtime (with declared decimal digits clamped to 15).
+- `Ada.Numerics.Long_Elementary_Functions` and
+  `Ada.Numerics.Long_Long_Elementary_Functions` instances provide the scalar
+  elementary functions for long floating types.
 - `Ada.Real_Time`: `Time`, `Time_Span`, `Seconds_Count`, `Time_First`/`Last`,
   `Time_Span_First`/`Last`/`Zero`/`Unit`, comparisons and arithmetic,
   `Clock` (monotonic simulated ticks), `Time_Of`, `Split`, `To_Duration`,

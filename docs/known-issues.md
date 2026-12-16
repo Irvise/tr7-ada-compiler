@@ -136,7 +136,8 @@ authoritative feature matrix is `docs/compiler.md`.
   streams, numeric Get, Integer_IO/Modular_IO/Float_IO/Fixed_IO/Decimal_IO/
   Enumeration_IO formatting and input, `Ada.Text_IO.Unbounded_IO` and
   generic `Ada.Text_IO.Bounded_IO` line/file operations, Float_Random/Discrete_Random,
-  scalar elementary functions, Complex_Types/Complex_Elementary_Functions,
+  scalar elementary functions with long/long-long instances, floating
+  model/machine and function attributes, Complex_Types/Complex_Elementary_Functions,
   and `Ada.Text_IO.Complex_IO` complex file/string I/O are implemented.
   An `Ada.Containers.Vectors` package supports vectors, cursors, mutation,
   search, resizing, move/swap/assign, references and constant references,

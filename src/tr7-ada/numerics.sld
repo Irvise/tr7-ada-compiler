@@ -1109,12 +1109,24 @@
      sinh cosh tanh coth arcsinh arccosh arctanh arccoth)))
 
 (define (install-elementary-functions-package! env)
-  (let ((frame (make-frame)))
+  (let ((frame (make-frame))
+        (long-frame (make-frame))
+        (long-long-frame (make-frame)))
     (install-elementary-functions-instance! 'elementary_functions frame env)
     (register-package-frame! 'ada.numerics.elementary_functions frame)
     (register-package-frame! 'elementary_functions frame)
     (mirror-package! 'ada.numerics.elementary_functions frame env)
-    (mirror-package! 'elementary_functions frame env)))
+    (mirror-package! 'elementary_functions frame env)
+    (install-elementary-functions-instance!
+     'long_elementary_functions long-frame env)
+    (register-package-frame! 'ada.numerics.long_elementary_functions long-frame)
+    (mirror-package! 'ada.numerics.long_elementary_functions long-frame env)
+    (install-elementary-functions-instance!
+     'long_long_elementary_functions long-long-frame env)
+    (register-package-frame!
+     'ada.numerics.long_long_elementary_functions long-long-frame)
+    (mirror-package!
+     'ada.numerics.long_long_elementary_functions long-long-frame env)))
 
 (define (complex-real-value value where)
   (if (numeric-real? value)

@@ -116,7 +116,8 @@
     command_line environment_variables complex_io bounded_io unbounded_io
     float_text_io editing strings maps fixed unbounded latin_1 handling
     characters conversions numerics float_random discrete_random
-    elementary_functions complex_types complex_elementary_functions
+    elementary_functions long_elementary_functions
+    long_long_elementary_functions complex_types complex_elementary_functions
     wide_maps wide_fixed wide_unbounded wide_wide_maps wide_wide_fixed
     wide_characters wide_wide_characters))
 
