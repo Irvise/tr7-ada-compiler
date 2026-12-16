@@ -2,7 +2,7 @@
 ;;; Synchronous_Task_Control, Dynamic_Priorities, Exceptions, Directories,
 ;;; Assertions, Command_Line, Environment_Variables, Task_Identification, Tags.
 (define-library (tr7-ada simple-packages)
-  (export install-calendar-package! install-calendar-formatting-package! install-real-time-package! install-synchronous-task-control-package! install-dynamic-priorities-package! install-exceptions-package! install-directories-package!
+  (export install-calendar-package! install-calendar-formatting-package! install-calendar-time-zones-package! calendar-split-time-values calendar-split-day-duration-values install-real-time-package! install-synchronous-task-control-package! install-dynamic-priorities-package! install-exceptions-package! install-directories-package!
           current-priority set-current-priority!
           current-active-priority set-active-priority!
           install-assertions-package!
@@ -214,6 +214,11 @@
                       (* (- a b) 86400.0)
                       (- a (/ b 86400.0))))))
      (list frame))
+    (define-proc!
+     'split
+     (builtin "ada.calendar.split"
+              (lambda args #f) '(calendar-split calendar))
+     (list frame))
     (register-package-frame! 'ada.calendar frame)
     (mirror-package! 'ada.calendar frame env)))
 
@@ -253,6 +258,41 @@
     (if (not n)
         #f
         (/ (inexact n) (inexact (expt 10 (- end start)))))))
+
+(define (calendar-split-fields secs)
+  (let* ((rounded (/ (round (* (calendar-number secs) 1000000.0))
+                     1000000.0))
+         (whole (exact (floor rounded)))
+         (sub (- rounded whole))
+         (hour (quotient whole 3600))
+         (rem (modulo whole 3600))
+         (minute (quotient rem 60))
+         (second (modulo rem 60)))
+    (list hour minute second sub)))
+
+(define (calendar-split-day-duration-values seconds)
+  (let ((secs (calendar-number seconds)))
+    (when (or (not (number? secs)) (< secs 0.0) (> secs 86400.0))
+      (raise-constraint! "Split: Seconds out of range"))
+    (let* ((fields (calendar-split-fields secs))
+           (hour (car fields)))
+      (when (> hour 23)
+        (calendar-raise-time-error! "Split: Hour out of range"))
+      fields)))
+
+(define (calendar-split-time-values date tz)
+  (let* ((value (+ (calendar-number date) (/ (* tz 60.0) 86400.0)))
+         (parts (calendar-decode-value value))
+         (year (car parts))
+         (month (cadr parts))
+         (day (caddr parts))
+         (secs (cadddr parts))
+         (fields (calendar-split-fields secs)))
+    (when (or (> (car fields) 23) (>= secs 86400.0))
+      (calendar-raise-time-error! "Split: time out of range"))
+    (list year month day
+          (car fields) (cadr fields) (caddr fields) (cadddr fields)
+          secs)))
 
 (define (formatting-time-image entries)
   (let* ((date (calendar-named entries 'date 0 #f))
@@ -323,6 +363,15 @@
          (if (and (number? value) (>= value 100000.0))
              (formatting-time-image entries)
              (formatting-duration-image entries)))))))
+
+(define (formatting-local-image entries types env expected)
+  (let* ((date (calendar-named entries 'date 0 #f))
+         (include (calendar-named entries 'include_time_fraction 1 #f))
+         (local-entries
+          (list (cons 'date date)
+                (cons 'include_time_fraction include)
+                (cons 'time_zone 0))))
+    (formatting-time-image local-entries)))
 
 (define (formatting-parse-time text tz)
   (unless (string? text)
@@ -505,7 +554,7 @@
                          (>= mi 0) (<= mi 59)
                          (>= s 0) (<= s 59)
                          (>= sub 0.0) (<= sub 1.0)
-                         (>= tz -1440) (<= tz 1440))
+                         (>= tz -1680) (<= tz 1680))
               (calendar-raise-time-error! "Time_Of: invalid date or time"))
             (let ((secs (+ (* h 3600.0) (* mi 60.0) s sub
                            (if leap 1.0 0.0))))
@@ -525,7 +574,7 @@
                  (d (calendar-int day "Time_Of Day")))
             (unless (and (calendar-valid-date? y m d)
                          (>= seconds 0.0) (<= seconds 86400.0)
-                         (>= tz -1440) (<= tz 1440))
+                         (>= tz -1680) (<= tz 1680))
               (calendar-raise-time-error! "Time_Of: invalid date or time"))
             (let ((secs (+ seconds (if leap 1.0 0.0))))
               (calendar-encode y m d (- secs (* tz 60.0)))))))))
@@ -630,8 +679,44 @@
      (builtin "ada.calendar.formatting.seconds_of"
               formatting-seconds-of '(named))
      (list frame))
+    (define-proc!
+     'local_image
+     (builtin "ada.calendar.formatting.local_image"
+              formatting-local-image '(named))
+     (list frame))
+    (define-proc!
+     'split
+     (builtin "ada.calendar.formatting.split"
+              (lambda args #f) '(calendar-split formatting))
+     (list frame))
     (register-package-frame! 'ada.calendar.formatting frame)
     (mirror-package! 'ada.calendar.formatting frame env)))
+
+(define (install-calendar-time-zones-package! env)
+  (let* ((frame (make-frame))
+         (offset-type
+          (make-scalar-type 'ada.calendar.time_zones.time_offset
+                            'integer -1680 1680))
+         (unknown-zone
+          (make-exception-object
+           'ada.calendar.time_zones.unknown_zone_error)))
+    (define-type! 'time_offset offset-type (list frame))
+    (define-object! 'unknown_zone_error
+                    (make-cell #f #f unknown-zone) (list frame))
+    (define-proc!
+     'local_time_offset
+     (builtin "ada.calendar.time_zones.local_time_offset"
+              (lambda (entries types env expected) 0)
+              '(named))
+     (list frame))
+    (define-proc!
+     'utc_time_offset
+     (builtin "ada.calendar.time_zones.utc_time_offset"
+              (lambda (entries types env expected) 0)
+              '(named))
+     (list frame))
+    (register-package-frame! 'ada.calendar.time_zones frame)
+    (mirror-package! 'ada.calendar.time_zones frame env)))
 
 (define (install-assertions-package! env)
   (let* ((frame (make-frame))

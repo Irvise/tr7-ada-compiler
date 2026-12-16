@@ -119,8 +119,9 @@ authoritative feature matrix is `docs/compiler.md`.
 - Named multi-dimensional aggregate associations are not implemented;
   positional/nested aggregates and `others` are.
 - The predefined library is still partial. Implemented areas include
-  `Ada.Calendar`/`Ada.Calendar.Formatting` (basic split operations and
-  `Ada.Calendar.Arithmetic`/`Time_Zones` children remain partial),
+  `Ada.Calendar`/`Ada.Calendar.Formatting` (`Split` and `Time_Zones`
+  are supported with a fixed UTC local offset; local timezone database and
+  `Ada.Calendar.Arithmetic`/leap seconds remain partial),
   `Ada.Real_Time`, `Ada.Synchronous_Task_Control`,
   `Ada.Dynamic_Priorities`, `Ada.Directories.Hierarchical_File_Names`
   (pure path-string operations), `Ada.Command_Line`,

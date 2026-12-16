@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-298 passed, 0 failed, 0 skipped
+299 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -144,7 +144,8 @@ Covered by the differential suite:
 | `modular_io_test` | `Ada.Text_IO.Modular_IO` base/width formatting, file/string input, and modular range `Data_Error` |
 | `complex_power_signed_zeros` | floating `'Signed_Zeros` attribute and complex `"**"` with complex/named exponent operands |
 | `real_time_ops` | `Ada.Real_Time` time/span arithmetic, comparisons, conversions, `Split`, `Time_Of`, and monotonic `Clock` |
-| `calendar_formatting` | `Ada.Calendar.Formatting`: `Time_Of`/`Seconds_Of`, `Value`/`Image` for Time and Duration with fraction/time-zone support, date/time component queries, `Day_Of_Week`/`Day_Name`, `Time_Error`/range checks, plus `Ada.Calendar` date/time normalization and arithmetic |
+| `calendar_formatting` | `Ada.Calendar.Formatting`: `Time_Of`/`Seconds_Of`, `Value`/`Image` for Time and Duration with fraction/time-zone support, date/time component queries, `Day_Of_Week`/`Day_Name`, `Local_Image`, `Time_Error`/range checks, plus `Ada.Calendar` date/time normalization and arithmetic |
+| `calendar_split` | `Ada.Calendar.Split`, `Ada.Calendar.Formatting.Split` overloads, and `Ada.Calendar.Time_Zones.Time_Offset` declarations; fixed UTC local-offset model |
 | `synchronous_task_control` | `Ada.Synchronous_Task_Control` suspension state, `Set_True`/`Set_False`, `Suspend_Until_True`, and task wakeup |
 | `containers_vectors`, `containers_vectors_refs`, `containers_vectors_extra` | `Ada.Containers.Vectors` operations, references, indexing, iterators/for-of, `Generic_Sorting`, callbacks, resizing/move/swap, and `&` concatenation |
 | `containers_lists` | `Ada.Containers.Doubly_Linked_Lists` operations, cursors, splice/swap-links, callbacks, and `Generic_Sorting` |
@@ -242,7 +243,7 @@ Covered by the differential suite:
 | Child units | child package specs/bodies, parent visibility, access-to-subprogram (ACATS `c3a0011`) |
 | Separate units | separate package/subprogram bodies, elaboration-time `Program_Error` (ACATS `c3a0012`) |
 | Protected objects | protected types/objects, discriminants, procedures, functions, entries and barriers (`protected_objects`, `protected_discriminants`) |
-| Predefined library | `Ada.Calendar`/`Ada.Calendar.Formatting` (time zones, `Day_Name`, `Image`/`Value`, date/time components), `Ada.Command_Line`, `Ada.Environment_Variables`, `Ada.Tags`, `Ada.Characters.Latin_1`, `Ada.Characters.Handling`, `Ada.Strings.Fixed/Maps/Bounded/Unbounded`, `Ada.Strings.Wide_Maps/Wide_Fixed/Wide_Bounded/Wide_Unbounded` (partial), wide-wide maps and fixed, `Ada.Text_IO.Editing` pictures and `Decimal_Output`, plus host-backed `Ada.Text_IO` files, standard streams, page/line/column formatting, Integer_IO/Float_IO/Fixed_IO/Decimal_IO/Enumeration_IO, `Ada.Text_IO.Complex_IO`, `Ada.Numerics.Float_Random`/`Discrete_Random`, `Elementary_Functions`/`Generic_Elementary_Functions`, and `Complex_Types`/`Complex_Elementary_Functions` with generic forms |
+| Predefined library | `Ada.Calendar`/`Ada.Calendar.Formatting` (time zones, `Day_Name`, `Image`/`Value`, date/time components, `Split`), `Ada.Calendar.Time_Zones` (fixed UTC local offset), `Ada.Command_Line`, `Ada.Environment_Variables`, `Ada.Tags`, `Ada.Characters.Latin_1`, `Ada.Characters.Handling`, `Ada.Strings.Fixed/Maps/Bounded/Unbounded`, `Ada.Strings.Wide_Maps/Wide_Fixed/Wide_Bounded/Wide_Unbounded` (partial), wide-wide maps and fixed, `Ada.Text_IO.Editing` pictures and `Decimal_Output`, plus host-backed `Ada.Text_IO` files, standard streams, page/line/column formatting, Integer_IO/Float_IO/Fixed_IO/Decimal_IO/Enumeration_IO, `Ada.Text_IO.Complex_IO`, `Ada.Numerics.Float_Random`/`Discrete_Random`, `Elementary_Functions`/`Generic_Elementary_Functions`, and `Complex_Types`/`Complex_Elementary_Functions` with generic forms |
 | `fixed_semantics` | fixed-point `Delta`/`Small`, decimal default bounds, conversion quantization, truncation/range checks |
 | `fixed_arithmetic` | typed fixed-point arithmetic, nested expressions, converted operands, float conversion and fixed comparisons |
 | `errors/*` | constant components, character/float subtype violations, string length changes, uncaught `raise`, loop-variable and `in`-parameter assignment, undeclared names/types/use packages, duplicate declarations/subprogram profiles/parameters/record components/enum literals/case choices/exception choices, overlapping case ranges, target-name misuse, negative integer exponents, undeclared or out-of-scope value/type names/package value and type members, access to private package members, obvious literal category mismatches in declarations/assignments, assignment to constants and generic `in` formal objects, generic formal-package actual/instance mismatches, and generic formal-subprogram profile mismatches, misplaced `others`, unresolved `goto`, `exit` outside a loop/unknown label, and illegal `return` forms must fail |

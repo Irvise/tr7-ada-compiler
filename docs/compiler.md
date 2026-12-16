@@ -229,10 +229,13 @@ documented below and in `docs/known-issues.md`.
   and named argument reordering), `Year_Number`/`Month_Number`/`Day_Number`/
   `Day_Duration`/`Time_Error`, and formatting support for `Day_Name`/
   `Day_Of_Week`, `Hour`/`Minute`/`Second`/`Sub_Second`, `Seconds_Of`,
-  formatted `Time_Of`, Time/Duration `Image` and `Value`, time-zone offsets,
-  and `Constraint_Error`/`Time_Error` range checks. `Ada.Calendar.Split`,
-  `Ada.Calendar.Formatting.Split`, `Local_Image`, `Ada.Calendar.Arithmetic`
-  and `Ada.Calendar.Time_Zones` remain unsupported.
+  formatted `Time_Of`, Time/Duration `Image` and `Value`, `Local_Image`,
+  time-zone offsets, `Ada.Calendar.Split` and all `Ada.Calendar.Formatting.Split`
+  overloads (including day-duration and day-seconds forms), and
+  `Constraint_Error`/`Time_Error` range checks. `Ada.Calendar.Time_Zones`
+  provides `Time_Offset`, `Local_Time_Offset` and `UTC_Time_Offset` with a
+  fixed UTC (zero-offset) model and no host timezone database.
+  `Ada.Calendar.Arithmetic` and leap-second tracking remain unsupported.
 - Tagged record equality compares components shared by the operand views,
   allowing parent-view equality of type extensions.
 - Labeled statements and labeled block/loop endings.

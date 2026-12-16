@@ -785,6 +785,158 @@
        (location-set! state-location #f)
        #f))))
 
+(define (calendar-split-named-arg-expr args name)
+  (let loop ((as args))
+    (cond ((null? as) #f)
+          ((and (eq? (caar as) 'named)
+                (eq? (cadr (car as)) name))
+           (assoc-value-expr (car as)))
+          (else (loop (cdr as))))))
+
+(define (calendar-split-positional-count args)
+  (let loop ((as args) (n 0))
+    (if (null? as)
+        n
+        (loop (cdr as) (if (eq? (caar as) 'pos) (+ n 1) n)))))
+
+(define (calendar-split-positional-boolean-target? args position env)
+  (let ((entry (list-ref args position)))
+    (and entry
+         (eq? (car entry) 'pos)
+         (let ((location
+                (guard (e (#t #f))
+                  (eval-lvalue (cadr entry) env))))
+           (and location
+                (let ((type (location-type location)))
+                  (and (pair? type)
+                       (eq? (type-name type) 'boolean))))))))
+
+(define (calendar-split-set-out! args name position value env)
+  (let ((expr (assoc-arg-expr args name position)))
+    (when expr
+      (location-set! (eval-lvalue expr env) value))))
+
+(define (execute-calendar-split proc args env)
+  (let* ((variant (cadr (builtin-data proc)))
+         (default-tz
+          (lambda (expr)
+            (if expr
+                (let ((value (eval-expr expr env)))
+                  (if (number? value) value 0))
+                0))))
+    (cond
+      ((eq? variant 'calendar)
+       (let* ((date-expr (assoc-arg-expr args 'date 0))
+              (date (eval-expr date-expr env))
+              (values (calendar-split-time-values date 0))
+              (year (list-ref values 0))
+              (month (list-ref values 1))
+              (day (list-ref values 2))
+              (seconds (list-ref values 7)))
+         (calendar-split-set-out! args 'year 1 year env)
+         (calendar-split-set-out! args 'month 2 month env)
+         (calendar-split-set-out! args 'day 3 day env)
+         (calendar-split-set-out! args 'seconds 4 seconds env)))
+      ((eq? variant 'formatting-seconds)
+       (let* ((seconds-expr (assoc-arg-expr args 'seconds 0))
+              (seconds (eval-expr seconds-expr env))
+              (values (calendar-split-day-duration-values seconds)))
+         (calendar-split-set-out! args 'hour 1 (list-ref values 0) env)
+         (calendar-split-set-out! args 'minute 2 (list-ref values 1) env)
+         (calendar-split-set-out! args 'second 3 (list-ref values 2) env)
+         (calendar-split-set-out! args 'sub_second 4 (list-ref values 3) env)))
+      ((eq? variant 'formatting)
+       (let* ((positional-count (calendar-split-positional-count args))
+              (named-seconds (calendar-split-named-arg-expr args 'seconds))
+              (named-dateish
+               (or (calendar-split-named-arg-expr args 'date)
+                   (calendar-split-named-arg-expr args 'year)
+                   (calendar-split-named-arg-expr args 'month)
+                   (calendar-split-named-arg-expr args 'day)))
+              (named-hms
+               (or (calendar-split-named-arg-expr args 'hour)
+                   (calendar-split-named-arg-expr args 'minute)
+                   (calendar-split-named-arg-expr args 'second)
+                   (calendar-split-named-arg-expr args 'sub_second)))
+              (first-assoc (and (pair? args) (car args)))
+              (first-expr (and first-assoc (assoc-value-expr first-assoc)))
+              (first-type
+               (and first-expr
+                    (guard (e (#t #f))
+                      (infer-expression-type first-expr env))))
+              (duration-form?
+               (cond
+                 (named-dateish #f)
+                 (named-seconds #t)
+                 ((and (pair? first-type)
+                       (eq? (type-name first-type) 'ada.calendar.time))
+                  #f)
+                 ((and (pair? first-type)
+                       (or (eq? (type-name first-type) 'duration)
+                           (eq? (type-name first-type)
+                                'ada.calendar.day_duration)))
+                  #t)
+                 ((and first-expr
+                       (eq? (caar args) 'pos))
+                  (let ((value (guard (e (#t #f))
+                                 (eval-expr first-expr env))))
+                    (and (number? value) (< value 100000.0))))
+                 (else #f)))
+              (day-seconds-form?
+               (or named-seconds
+                   (and (not named-hms) (<= positional-count 7))))
+              (date-expr (assoc-arg-expr args 'date 0))
+              (date (and (not duration-form?)
+                         (eval-expr date-expr env))))
+         (cond
+           (duration-form?
+            (let* ((seconds-expr (assoc-arg-expr args 'seconds 0))
+                   (seconds (eval-expr seconds-expr env))
+                   (values (calendar-split-day-duration-values seconds)))
+              (calendar-split-set-out! args 'hour 1 (list-ref values 0) env)
+              (calendar-split-set-out! args 'minute 2 (list-ref values 1) env)
+              (calendar-split-set-out! args 'second 3 (list-ref values 2) env)
+              (calendar-split-set-out!
+               args 'sub_second 4 (list-ref values 3) env)))
+           (day-seconds-form?
+            (let* ((tz-expr (assoc-arg-expr args 'time_zone 6))
+                   (tz (default-tz tz-expr))
+                   (values (calendar-split-time-values date tz))
+                   (year (list-ref values 0))
+                   (month (list-ref values 1))
+                   (day (list-ref values 2))
+                   (seconds (list-ref values 7)))
+              (calendar-split-set-out! args 'year 1 year env)
+              (calendar-split-set-out! args 'month 2 month env)
+              (calendar-split-set-out! args 'day 3 day env)
+              (calendar-split-set-out! args 'seconds 4 seconds env)
+              (calendar-split-set-out! args 'leap_second 5 #f env)))
+           (else
+            (let* ((named-leap
+                    (calendar-split-named-arg-expr args 'leap_second))
+                   (has-leap?
+                    (or named-leap
+                        (>= positional-count 10)
+                        (and (= positional-count 9)
+                             (calendar-split-positional-boolean-target?
+                              args 8 env))))
+                   (tz-position (if has-leap? 9 8))
+                   (tz-expr (assoc-arg-expr args 'time_zone tz-position))
+                   (tz (default-tz tz-expr))
+                   (values (calendar-split-time-values date tz)))
+              (calendar-split-set-out! args 'year 1 (list-ref values 0) env)
+              (calendar-split-set-out! args 'month 2 (list-ref values 1) env)
+              (calendar-split-set-out! args 'day 3 (list-ref values 2) env)
+              (calendar-split-set-out! args 'hour 4 (list-ref values 3) env)
+              (calendar-split-set-out! args 'minute 5 (list-ref values 4) env)
+              (calendar-split-set-out! args 'second 6 (list-ref values 5) env)
+              (calendar-split-set-out!
+               args 'sub_second 7 (list-ref values 6) env)
+              (when has-leap?
+                (calendar-split-set-out!
+                 args 'leap_second 8 #f env))))))))
+    #f))
+
 (define (execute-real-time-split args env)
   (let* ((time-expr (assoc-arg-expr args 't 0))
          (sc-expr (assoc-arg-expr args 'sc 1))
@@ -996,6 +1148,7 @@
       (mirror-package! 'ada.finalization finalization-frame env))
     (install-calendar-package! env)
     (install-calendar-formatting-package! env)
+    (install-calendar-time-zones-package! env)
     (install-real-time-package! env)
     (install-synchronous-task-control-package! env)
     (install-dynamic-priorities-package! env)
@@ -7242,6 +7395,11 @@
          ((eq? kind 'real-time-split)
           (set! *statement-call* #f)
           (let ((result (execute-real-time-split args env)))
+            (set! *statement-call* saved-statement-call)
+            result))
+         ((eq? kind 'calendar-split)
+          (set! *statement-call* #f)
+          (let ((result (execute-calendar-split proc args env)))
             (set! *statement-call* saved-statement-call)
             result))
          ((eq? kind 'stc-set-true)

@@ -249,6 +249,7 @@
 (define (builtin-dispatch-kind name data)
   (cond
     ((and (pair? data) (eq? (car data) 'named)) 'named)
+    ((and (pair? data) (eq? (car data) 'calendar-split)) 'calendar-split)
     ((and (pair? data) (eq? (car data) 'math)) 'math)
     ((and (pair? data) (eq? (car data) 'complex)) 'complex)
     ((and (pair? data) (eq? (car data) 'complex-math)) 'complex-math)
