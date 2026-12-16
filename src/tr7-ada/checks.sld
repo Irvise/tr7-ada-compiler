@@ -128,7 +128,8 @@
      (let* ((tag (car tree))
             (acc
              (case tag
-               ((package-spec package-body package-rename package-instantiation)
+               ((package-spec package-body package-rename package-instantiation
+                 generic-package-decl)
                 (cons (cadr tree) acc))
                (else acc))))
        (collect-package-names (cdr tree) acc)))
@@ -1266,6 +1267,24 @@
 (define (walk-scope-stmts stmts scope)
   (for-each (lambda (stmt) (walk-scope-stmt stmt scope)) stmts))
 
+(define (scope-add-generic-formal-packages scope formals)
+  (let loop ((fs formals) (scope scope))
+    (if (null? fs)
+        scope
+        (let ((formal (car fs)))
+          (if (and (pair? formal)
+                   (eq? (car formal) 'generic-package-decl)
+                   (symbol? (cadr formal)))
+              (let* ((formal-name (cadr formal))
+                     (target (caddr formal))
+                     (exports
+                      (or (and (symbol? target)
+                               (scope-package-exports-transitive scope target))
+                          (cons '() '()))))
+                (loop (cdr fs)
+                      (scope-add-package scope formal-name exports exports)))
+              (loop (cdr fs) scope))))))
+
 (define (walk-scope-decl decl scope)
   (if (not (pair? decl))
       #t
@@ -1345,7 +1364,8 @@
          (let* ((formals (if (>= (length decl) 2) (cadr decl) '()))
                 (unit (if (>= (length decl) 3) (caddr decl) #f))
                 (inner (scope-add-exports
-                        scope (collect-decl-list-names formals))))
+                        scope (collect-decl-list-names formals)))
+                (inner (scope-add-generic-formal-packages inner formals)))
            (for-each (lambda (formal)
                        (walk-scope-decl formal inner))
                      formals)
@@ -1595,22 +1615,26 @@
     (else (cons '() '()))))
 
 (define (collect-generic-subprogram-formals units)
-  (let loop ((us units) (acc '()))
-    (if (null? us)
-        acc
-        (let* ((unit (car us))
-               (decl (and (>= (length unit) 3) (caddr unit)))
-               (inner (and (pair? decl)
-                           (eq? (car decl) 'generic-declaration)
-                           (>= (length decl) 3)
-                           (caddr decl))))
-          (if (and (pair? inner)
-                   (memq (car inner)
-                         '(subprogram subprogram-forward subprogram-rename))
-                   (symbol? (cadr inner)))
-              (loop (cdr us)
-                    (cons (cons (cadr inner) (cadr decl)) acc))
-              (loop (cdr us) acc))))))
+  (let ((acc '()))
+    (define (walk tree)
+      (when (pair? tree)
+        (when (and (symbol? (car tree))
+                   (eq? (car tree) 'generic-declaration)
+                   (>= (length tree) 3))
+          (let* ((formals (cadr tree))
+                 (inner (caddr tree)))
+            (when (and (pair? inner)
+                       (memq (car inner)
+                             '(subprogram subprogram-forward subprogram-rename
+                               package-spec))
+                       (symbol? (cadr inner)))
+              (let ((entry (assq (cadr inner) acc)))
+                (if entry
+                    (set-cdr! entry formals)
+                    (set! acc (cons (cons (cadr inner) formals) acc)))))))
+        (for-each walk tree)))
+    (for-each walk units)
+    acc))
 
 (define (collect-unit-metadata units)
   (for-each
@@ -1661,6 +1685,17 @@
               (stmts (cadddr unit))
               (contexts (if (>= (length unit) 5)
                             (list-ref unit 4) '()))
+              (generic-entry (and (symbol? name)
+                                  (assq name *generic-body-formals*)))
+              (scope (if generic-entry
+                         (scope-add-exports
+                          scope
+                          (collect-decl-list-names (cdr generic-entry)))
+                         scope))
+              (scope (if generic-entry
+                         (scope-add-generic-formal-packages
+                          scope (cdr generic-entry))
+                         scope))
               (scope (scope-package-body-contexts scope name contexts))
               (scope (if (symbol? name)
                          (scope-add-values scope (list name))

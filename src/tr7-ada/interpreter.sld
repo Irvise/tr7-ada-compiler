@@ -13558,7 +13558,8 @@
                            "' is not an instance of '"
                            (symbol->string formal-target) "'"))))
                      (mirror-package! (cadr formal) pkg-frame
-                                      (list formal-frame))))))
+                                      (list formal-frame))
+                     (register-package-frame! (cadr formal) pkg-frame)))))
             (else
              (let* ((name (cadr formal))
                     (mode (caddr formal))

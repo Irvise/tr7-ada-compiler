@@ -44,6 +44,9 @@ run_acats_test() {
   case "$test" in
     c392d*) cp "$ROOT"/tests/acats/support/f392d00.a "$out/" 2>/dev/null || true ;;
     cxg*) cp "$ACATS_DIR"/support/impdefg.a "$out/" 2>/dev/null || true ;;
+    cc70a*) cp "$ACATS_DIR"/support/fc70a00.a "$out/" 2>/dev/null || true ;;
+    cc70b*) cp "$ACATS_DIR"/support/fc70b00.a "$out/" 2>/dev/null || true ;;
+    cc70c*) cp "$ACATS_DIR"/support/fc70c00.a "$out/" 2>/dev/null || true ;;
     cxaia*) cp "$ACATS_DIR"/support/fxaia00.a "$out/" 2>/dev/null || true ;;
     c433a*) cp "$ACATS_DIR"/support/f433a00.a "$out/" 2>/dev/null || true ;;
     c452a*) cp "$ACATS_DIR"/support/f452a00.a "$out/" 2>/dev/null || true ;;
