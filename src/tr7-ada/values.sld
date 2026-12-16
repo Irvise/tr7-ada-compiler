@@ -271,6 +271,7 @@
     ((string=? name "complex_io.put") 'complex-io-put)
     ((string=? name "complex_io.get") 'complex-io-get)
     ((string=? name "ada.environment_variables.iterate") 'env-iterate)
+    ((string=? name "ada.real_time.split") 'real-time-split)
     (else 'generic)))
 
 (define (builtin name fn . data)

@@ -1,6 +1,6 @@
 ;;; Lightweight predefined packages: Ada.Calendar and Ada.Exceptions.
 (define-library (tr7-ada simple-packages)
-  (export install-calendar-package! install-exceptions-package!
+  (export install-calendar-package! install-real-time-package! install-exceptions-package!
           install-assertions-package!
           install-command-line-package!
           install-environment-variables-package!
@@ -157,6 +157,147 @@
      (list frame))
     (register-package-frame! 'ada.command_line frame)
     (mirror-package! 'ada.command_line frame env)))
+
+(define *real-time-clock* 0)
+(define real-time-clock-tick 100000000)
+(define real-time-unit 1000000000)
+
+(define (install-real-time-package! env)
+  (let* ((frame (make-frame))
+         (bound 1000000000000000000)
+         (time-type (make-scalar-type 'ada.real_time.time 'integer
+                                      (- bound) bound))
+         (span-type (make-scalar-type 'ada.real_time.time_span 'integer
+                                      (- bound) bound))
+         (seconds-type (make-scalar-type 'ada.real_time.seconds_count 'integer
+                                         min-integer max-integer)))
+    (set! *real-time-clock* real-time-unit)
+    (define-type! 'time time-type (list frame))
+    (define-type! 'time_span span-type (list frame))
+    (define-type! 'seconds_count seconds-type (list frame))
+    (define-object! 'time_first
+                    (make-cell time-type #f (- bound)) (list frame))
+    (define-object! 'time_last
+                    (make-cell time-type #f bound) (list frame))
+    (define-object! 'time_span_first
+                    (make-cell span-type #f (- bound)) (list frame))
+    (define-object! 'time_span_last
+                    (make-cell span-type #f bound) (list frame))
+    (define-object! 'time_span_zero
+                    (make-cell span-type #f 0) (list frame))
+    (define-object! 'time_span_unit
+                    (make-cell span-type #f 1) (list frame))
+    (define-proc!
+     '<
+     (builtin "ada.real_time.<"
+              (lambda (args) (< (car args) (cadr args))))
+     (list frame))
+    (define-proc!
+     '<=
+     (builtin "ada.real_time.<="
+              (lambda (args) (<= (car args) (cadr args))))
+     (list frame))
+    (define-proc!
+     '>
+     (builtin "ada.real_time.>"
+              (lambda (args) (> (car args) (cadr args))))
+     (list frame))
+    (define-proc!
+     '>=
+     (builtin "ada.real_time.>="
+              (lambda (args) (>= (car args) (cadr args))))
+     (list frame))
+    (define-proc!
+     '=
+     (builtin "ada.real_time.="
+              (lambda (args) (= (car args) (cadr args))))
+     (list frame))
+    (define-proc!
+     '/=
+     (builtin "ada.real_time./="
+              (lambda (args) (/= (car args) (cadr args))))
+     (list frame))
+    (define-proc!
+     '+
+     (builtin "ada.real_time.+"
+              (lambda (args) (+ (car args) (cadr args))))
+     (list frame))
+    (define-proc!
+     '-
+     (builtin "ada.real_time.-"
+              (lambda (args)
+                (if (null? (cdr args))
+                    (- (car args))
+                    (- (car args) (cadr args)))))
+     (list frame))
+    (define-proc!
+     '*
+     (builtin "ada.real_time.*"
+              (lambda (args) (* (car args) (cadr args))))
+     (list frame))
+    (define-proc!
+     '/
+     (builtin "ada.real_time./"
+              (lambda (args)
+                (let ((right (cadr args)))
+                  (if (= right 0)
+                      (raise-constraint! "Real_Time division by zero")
+                      (quotient (car args) right)))))
+     (list frame))
+    (define-proc!
+     'abs
+     (builtin "ada.real_time.abs"
+              (lambda (args) (abs (car args))))
+     (list frame))
+    (define-proc!
+     'clock
+     (builtin "ada.real_time.clock"
+              (lambda (args)
+                (let ((now *real-time-clock*))
+                  (set! *real-time-clock*
+                        (+ *real-time-clock* real-time-clock-tick))
+                  now)))
+     (list frame))
+    (define-proc!
+     'time_of
+     (builtin "ada.real_time.time_of"
+              (lambda (args)
+                (+ (* (car args) real-time-unit) (cadr args))))
+     (list frame))
+    (define-proc!
+     'split
+     (builtin "ada.real_time.split" (lambda (args) #f))
+     (list frame))
+    (define-proc!
+     'to_duration
+     (builtin "ada.real_time.to_duration"
+              (lambda (args)
+                (/ (inexact (calendar-number (car args))) 1.0e9)))
+     (list frame))
+    (define-proc!
+     'to_time_span
+     (builtin "ada.real_time.to_time_span"
+              (lambda (args)
+                (exact (round (* (inexact (calendar-number (car args)))
+                                 1.0e9)))))
+     (list frame))
+    (define-proc!
+     'nanoseconds
+     (builtin "ada.real_time.nanoseconds"
+              (lambda (args) (car args)))
+     (list frame))
+    (define-proc!
+     'microseconds
+     (builtin "ada.real_time.microseconds"
+              (lambda (args) (* (car args) 1000)))
+     (list frame))
+    (define-proc!
+     'milliseconds
+     (builtin "ada.real_time.milliseconds"
+              (lambda (args) (* (car args) 1000000)))
+     (list frame))
+    (register-package-frame! 'ada.real_time frame)
+    (mirror-package! 'ada.real_time frame env)))
 
 (define *environment-variables* '())
 

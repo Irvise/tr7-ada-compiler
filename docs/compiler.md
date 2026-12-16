@@ -581,6 +581,10 @@ documented below and in `docs/known-issues.md`.
   source string, or the current input stream (`Set_Input`). Modular Get
   raises `Data_Error` outside the modular base range and input tokenization
   stops before a trailing sign.
+- `Ada.Real_Time`: `Time`, `Time_Span`, `Seconds_Count`, `Time_First`/`Last`,
+  `Time_Span_First`/`Last`/`Zero`/`Unit`, comparisons and arithmetic,
+  `Clock` (monotonic simulated ticks), `Time_Of`, `Split`, `To_Duration`,
+  `To_Time_Span`, `Nanoseconds`, `Microseconds`, and `Milliseconds`.
 - `Ada.Command_Line`: `Argument_Count` (currently zero arguments from the
   host invocation), `Argument` with range checks, `Command_Name`,
   `Exit_Status` (`Success`/`Failure`) and `Set_Exit_Status`.
