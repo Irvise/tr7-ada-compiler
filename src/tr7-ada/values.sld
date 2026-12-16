@@ -272,6 +272,10 @@
     ((string=? name "complex_io.get") 'complex-io-get)
     ((string=? name "ada.environment_variables.iterate") 'env-iterate)
     ((string=? name "ada.real_time.split") 'real-time-split)
+    ((string=? name "ada.synchronous_task_control.set_true") 'stc-set-true)
+    ((string=? name "ada.synchronous_task_control.set_false") 'stc-set-false)
+    ((string=? name "ada.synchronous_task_control.suspend_until_true")
+     'stc-suspend)
     (else 'generic)))
 
 (define (builtin name fn . data)

@@ -1,6 +1,6 @@
 ;;; Lightweight predefined packages: Ada.Calendar and Ada.Exceptions.
 (define-library (tr7-ada simple-packages)
-  (export install-calendar-package! install-real-time-package! install-exceptions-package!
+  (export install-calendar-package! install-real-time-package! install-synchronous-task-control-package! install-exceptions-package!
           install-assertions-package!
           install-command-line-package!
           install-environment-variables-package!
@@ -157,6 +157,58 @@
      (list frame))
     (register-package-frame! 'ada.command_line frame)
     (mirror-package! 'ada.command_line frame env)))
+
+(define (install-synchronous-task-control-package! env)
+  (let* ((frame (make-frame))
+         (boolean-type (lookup-type 'boolean env))
+         (object-type
+          (make-record-type 'ada.synchronous_task_control.suspension_object
+                            (list (list 'state boolean-type)
+                                  (list 'waiting boolean-type)))))
+    (define-type! 'suspension_object object-type (list frame))
+    (define-proc!
+     'current_state
+     (builtin "ada.synchronous_task_control.current_state"
+              (lambda (args)
+                (location-get
+                 (record-field-location (car args) 'state))))
+     (list frame))
+    (define-proc!
+     'set_true
+     (builtin "ada.synchronous_task_control.set_true"
+              (lambda (args)
+                (location-set!
+                 (record-field-location (car args) 'state) #t)
+                #f))
+     (list frame))
+    (define-proc!
+     'set_false
+     (builtin "ada.synchronous_task_control.set_false"
+              (lambda (args)
+                (location-set!
+                 (record-field-location (car args) 'state) #f)
+                #f))
+     (list frame))
+    (define-proc!
+     'suspend_until_true
+     (builtin "ada.synchronous_task_control.suspend_until_true"
+              (lambda (args)
+                (let ((location
+                       (record-field-location (car args) 'state)))
+                  (cond
+                    ((location-get location)
+                     (location-set! location #f)
+                     #f)
+                    ((location-get
+                      (record-field-location (car args) 'waiting))
+                     (raise-program-error!
+                      "Suspend_Until_True already has a waiting task"))
+                    (else
+                     (raise-program-error!
+                      "Suspend_Until_True would block in single-task mode"))))))
+     (list frame))
+    (register-package-frame! 'ada.synchronous_task_control frame)
+    (mirror-package! 'ada.synchronous_task_control frame env)))
 
 (define *real-time-clock* 0)
 (define real-time-clock-tick 100000000)

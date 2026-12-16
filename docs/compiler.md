@@ -585,6 +585,9 @@ documented below and in `docs/known-issues.md`.
   `Time_Span_First`/`Last`/`Zero`/`Unit`, comparisons and arithmetic,
   `Clock` (monotonic simulated ticks), `Time_Of`, `Split`, `To_Duration`,
   `To_Time_Span`, `Nanoseconds`, `Microseconds`, and `Milliseconds`.
+- `Ada.Synchronous_Task_Control`: `Suspension_Object`, `Set_True`,
+  `Set_False`, `Current_State`, and `Suspend_Until_True`, including
+  cooperative suspension and wakeup of a waiting task.
 - `Ada.Command_Line`: `Argument_Count` (currently zero arguments from the
   host invocation), `Argument` with range checks, `Command_Name`,
   `Exit_Status` (`Success`/`Failure`) and `Set_Exit_Status`.
