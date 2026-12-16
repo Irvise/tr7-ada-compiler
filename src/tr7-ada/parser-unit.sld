@@ -474,6 +474,15 @@
       (expect-value! ";")
       (list 'accept-stmt name index params body))))
 
+(define (parse-aspect-specification)
+  (expect-keyword! 'with)
+  (let loop ()
+    (expect-ident!)
+    (when (accept-value! "=>")
+      (parse-expression))
+    (when (accept-value! ",")
+      (loop))))
+
 (define (parse-subprogram)
   (let ((is-function (peek-keyword? 'function)))
     (if is-function (expect-keyword! 'function) (expect-keyword! 'procedure))
@@ -485,6 +494,8 @@
           (ret (if (and is-function (not instantiation?))
                    (begin (expect-keyword! 'return) (parse-type-spec))
                    #f)))
+      (when (peek-keyword? 'with)
+        (parse-aspect-specification))
       (cond
         (instantiation?
          (expect-keyword! 'is)

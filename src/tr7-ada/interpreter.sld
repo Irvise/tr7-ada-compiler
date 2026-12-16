@@ -1053,7 +1053,8 @@
 (define (make-global-environment)
   (set-container-evaluators! eval-expr eval-lvalue default-value
                              call-container-procedure-on-location
-                             call-container-procedure-on-key-element)
+                             call-container-procedure-on-key-element
+                             eval-expr-typed)
   (set! *predefined-exceptions* '())
   (let ((env (list (make-frame))))
     (define-type! 'integer
@@ -1178,9 +1179,18 @@
            (define-object! name (make-cell #f #f object)
                            (list text-frame)))))
      '(constraint_error program_error storage_error tasking_error
-       assertion_error
+       assertion_error capacity_error
        status_error mode_error name_error use_error device_error end_error
        data_error layout_error))
+    (define-object! 'ada.containers.capacity_error
+                    (make-cell #f #f (predefined-exception 'capacity_error))
+                    env)
+    (let ((cframe (find-package-frame 'ada.containers)))
+      (when cframe
+        (define-object! 'capacity_error
+                        (make-cell #f #f
+                                   (predefined-exception 'capacity_error))
+                        (list cframe))))
     (install-assertions-package! env)
     (install-directories-package! env)
     (install-command-line-package! env)
@@ -1952,6 +1962,27 @@
           (specialize-record-type-with-constraints base constraints env))
          ((protected-type? base)
           (specialize-protected-type-with-constraints base constraints env))
+         ((and (container-vector-type? base)
+               (container-vector-type-bounded? base))
+          (let* ((constraint (if (and (= (length constraints) 1))
+                                 (car constraints)
+                                 (ada-internal-error
+                                  "bounded container needs one Capacity constraint")))
+                 (expr (if (and (pair? constraint)
+                                (eq? (car constraint) 'named-constraint))
+                           (caddr constraint)
+                           constraint))
+                 (capacity (eval-expr expr env)))
+            (if (or (not (exact-integer-value? capacity))
+                    (< capacity 0))
+                (raise-constraint! "invalid bounded container capacity")
+                (make-container-vector-type
+                 (type-name base)
+                 (container-vector-type-element base)
+                 (container-vector-type-index base)
+                 (container-vector-type-eq base)
+                 (container-vector-type-first base)
+                 capacity))))
          ((and (access-type? base)
                (string-type? (access-type-designated base)))
           (if (not (= (length constraints) 1))
@@ -2254,8 +2285,11 @@
                             value)))))
              fields))))
     ((container-vector)
-     (make-container-vector-value
-      type (make-container-storage 0 (make-vector 0))))
+     (let ((cap (container-vector-type-capacity type)))
+       (make-container-vector-value
+        type (make-container-storage
+              (if (and (number? cap) (>= cap 0)) cap 0)
+              (make-vector 0)))))
     ((container-cursor)
      (make-container-cursor-value type #f -1))
     (else (ada-internal-error (string-append "cannot default this type: " (display-to-string type))))))
@@ -12132,6 +12166,30 @@
                 (element-type (resolve-type-spec
                                (generic-type-actual-spec element-spec) env)))
            (install-list-package! name frame env element-type)))
+        ((or (eq? resolved 'ada.containers.bounded_ordered_maps)
+             (eq? (symbol-last-suffix resolved) 'bounded_ordered_maps))
+         (let* ((frame (make-frame))
+                (key-spec (container-actual-spec actual-specs 'key_type 0))
+                (element-spec (container-actual-spec actual-specs 'element_type 1))
+                (less-spec (container-actual-spec actual-specs '< 2))
+                (eq-spec (container-actual-spec actual-specs '= 3))
+                (key-type (resolve-type-spec
+                           (generic-type-actual-spec key-spec) env))
+                (element-type (resolve-type-spec
+                               (generic-type-actual-spec element-spec) env))
+                (less-comparator
+                 (if less-spec
+                     (container-comparator-symbol
+                      (generic-actual-expression less-spec))
+                     '<))
+                (eq-comparator
+                 (if eq-spec
+                     (container-comparator-symbol
+                      (generic-actual-expression eq-spec))
+                     '=)))
+           (install-bounded-maps-package!
+            name frame env key-type element-type
+            less-comparator eq-comparator)))
         ((or (eq? resolved 'ada.containers.hashed_maps)
              (eq? (symbol-last-suffix resolved) 'hashed_maps))
          (let* ((frame (make-frame))
@@ -12164,6 +12222,17 @@
            (install-hashed-maps-package!
             name frame env key-type element-type
             eq-comparator hash-fn)))
+        ((or (eq? resolved 'ada.containers.bounded_vectors)
+             (eq? (symbol-last-suffix resolved) 'bounded_vectors))
+         (let* ((frame (make-frame))
+                (index-spec (container-actual-spec actual-specs 'index_type 0))
+                (element-spec (container-actual-spec actual-specs 'element_type 1))
+                (index-type (resolve-type-spec
+                             (generic-type-actual-spec index-spec) env))
+                (element-type (resolve-type-spec
+                               (generic-type-actual-spec element-spec) env)))
+           (install-bounded-vectors-package!
+            name frame env index-type element-type)))
         ((or (eq? resolved 'ada.containers.ordered_maps)
              (eq? (symbol-last-suffix resolved) 'ordered_maps))
          (let* ((frame (make-frame))

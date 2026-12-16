@@ -149,7 +149,11 @@ authoritative feature matrix is `docs/compiler.md`.
   bookkeeping and concrete bucket layout are implementation-defined rather
   than an open-addressed hash table. `Ada.Containers.Ordered_Sets` and its `Generic_Keys` child
   support ordered sets, set algebra and operators, indexing/references,
-  key-preserving updates and tampering checks. Other container packages, full
+  key-preserving updates and tampering checks. `Ada.Containers.Bounded_Vectors`
+  and `Ada.Containers.Bounded_Ordered_Maps` support `Capacity` discriminants,
+  bounded storage limits, capacity-aware copy/merge, and `Capacity_Error`
+  when growth exceeds capacity. Other container packages (such as bounded
+  hashed maps and bounded lists), full
   tampering finalization semantics, other Text_IO child packages, complex arrays, matrices/vectors
   and other library packages remain absent. The random generator sequence and state encoding are
   implementation defined and do not match GNAT's Mersenne Twister

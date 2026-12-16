@@ -156,6 +156,8 @@
     container-vector-type-index
     container-vector-type-eq
     container-vector-type-first
+    container-vector-type-capacity
+    container-vector-type-bounded?
     make-container-vector-value
     container-vector-value?
     container-vector-value-type
@@ -560,14 +562,20 @@
         (raise-constraint! (string-append "no record component "
                                          (symbol->string field))))))
 
-(define (make-container-vector-type name element-type index-type eq-proc first)
-  (list 'container-vector name element-type index-type eq-proc first))
+(define (make-container-vector-type name element-type index-type eq-proc first
+                                   . capacity-arg)
+  (list 'container-vector name element-type index-type eq-proc first
+        (if (pair? capacity-arg) (car capacity-arg) #f)))
 (define (container-vector-type? t)
   (and (pair? t) (eq? (car t) 'container-vector)))
 (define (container-vector-type-element t) (caddr t))
 (define (container-vector-type-index t) (cadddr t))
 (define (container-vector-type-eq t) (list-ref t 4))
 (define (container-vector-type-first t) (list-ref t 5))
+(define (container-vector-type-capacity t)
+  (and (>= (length t) 7) (list-ref t 6)))
+(define (container-vector-type-bounded? t)
+  (and (container-vector-type-capacity t) #t))
 (define (make-container-storage capacity items)
   (vector 'container-storage capacity items #f))
 (define (container-storage? v)

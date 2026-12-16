@@ -3,6 +3,7 @@
   (export set-container-evaluators!
           execute-container-op
           install-vectors-package!
+          install-bounded-vectors-package!
           container-vector-index-value
           container-vector-index-location
           container-reference-value?
@@ -20,9 +21,11 @@
           install-list-package!
           install-ordered-maps-package!
           install-hashed-maps-package!
+          install-bounded-maps-package!
           install-ordered-sets-package!
           install-generic-keys-package!
-          container-set-binary-op)
+          container-set-binary-op
+          container-eval-expr-typed)
   (import (scheme base)
           (scheme char)
           (tr7-ada util)
@@ -38,15 +41,20 @@
 (define *container-default-value* #f)
 (define *container-call-location* #f)
 (define *container-call-map-process* #f)
+(define *container-eval-expr-typed* #f)
 (define (set-container-evaluators! eval-expr eval-lvalue default-value . call)
   (set! *container-eval-expr* eval-expr)
   (set! *container-eval-lvalue* eval-lvalue)
   (set! *container-default-value* default-value)
   (when (pair? call) (set! *container-call-location* (car call)))
   (when (and (pair? call) (pair? (cdr call)))
-    (set! *container-call-map-process* (cadr call))))
+    (set! *container-call-map-process* (cadr call)))
+  (when (and (pair? call) (pair? (cdr call)) (pair? (cddr call)))
+    (set! *container-eval-expr-typed* (caddr call))))
 (define (container-eval-expr expr env)
   (*container-eval-expr* expr env))
+(define (container-eval-expr-typed expr env type)
+  (*container-eval-expr-typed* expr env type))
 (define (container-eval-lvalue expr env)
   (*container-eval-lvalue* expr env))
 (define (container-default-value type)
@@ -109,6 +117,29 @@
 
 (define (container-length vec)
   (vector-length (container-items vec)))
+
+(define (raise-capacity-error! message)
+  (raise (list 'ada-exception
+               (predefined-exception 'capacity_error)
+               message)))
+
+(define (container-check-capacity! vec needed)
+  (let* ((type (container-vector-value-type vec))
+         (cap (and (container-vector-type? type)
+                   (container-vector-type-capacity type))))
+    (when (and (number? cap) (> needed cap))
+      (raise-capacity-error! "bounded container capacity exceeded"))))
+
+(define (container-specialize-bounded type capacity)
+  (if (container-vector-type-bounded? type)
+      (make-container-vector-type
+       (type-name type)
+       (container-vector-type-element type)
+       (container-vector-type-index type)
+       (container-vector-type-eq type)
+       (container-vector-type-first type)
+       capacity)
+      type))
 
 (define (container-ensure-capacity! storage needed)
   (when (> needed (container-storage-capacity storage))
@@ -271,34 +302,39 @@
 (define (container-append-single! vec value info)
   (let* ((storage (container-vector-storage vec))
          (old (container-storage-items storage))
-         (n (vector-length old))
-         (new (make-vector (+ n 1))))
-    (let loop ((i 0))
-      (when (< i n)
-        (vector-set! new i (vector-ref old i))
-        (loop (+ i 1))))
-    (vector-set! new n (copy-value value))
-    (container-storage-set-items! storage new)
-    (container-ensure-capacity! storage (+ n 1))))
+         (n (vector-length old)))
+    (container-check-capacity! vec (+ n 1))
+    (let ((new (make-vector (+ n 1))))
+      (let loop ((i 0))
+        (when (< i n)
+          (vector-set! new i (vector-ref old i))
+          (loop (+ i 1))))
+      (vector-set! new n (copy-value value))
+      (container-storage-set-items! storage new)
+      (container-ensure-capacity! storage (+ n 1)))))
 
 (define (container-prepend-single! vec value info)
   (let* ((storage (container-vector-storage vec))
          (old (container-storage-items storage))
-         (n (vector-length old))
-         (new (make-vector (+ n 1))))
-    (vector-set! new 0 (copy-value value))
-    (let loop ((i 0))
-      (when (< i n)
-        (vector-set! new (+ i 1) (vector-ref old i))
-        (loop (+ i 1))))
-    (container-storage-set-items! storage new)
-    (container-ensure-capacity! storage (+ n 1))))
+         (n (vector-length old)))
+    (container-check-capacity! vec (+ n 1))
+    (let ((new (make-vector (+ n 1))))
+      (vector-set! new 0 (copy-value value))
+      (let loop ((i 0))
+        (when (< i n)
+          (vector-set! new (+ i 1) (vector-ref old i))
+          (loop (+ i 1))))
+      (container-storage-set-items! storage new)
+      (container-ensure-capacity! storage (+ n 1)))))
 
 (define (container-append-item-or-vector! vec value info)
   (if (container-vector-value? value)
-      (let ((source-items (container-items value)))
+      (let* ((source-items (container-items value))
+             (m (vector-length source-items))
+             (n (container-length vec)))
+        (container-check-capacity! vec (+ n m))
         (let loop ((i 0))
-          (when (< i (vector-length source-items))
+          (when (< i m)
             (container-append-single! vec (vector-ref source-items i) info)
             (loop (+ i 1)))))
       (container-append-single! vec value info)))
@@ -309,6 +345,7 @@
          (n (vector-length old))
          (new (make-vector (+ n count)))
          (offset (max 0 (min offset n))))
+    (container-check-capacity! vec (+ n count))
     (let loop ((i 0))
       (when (< i offset)
         (vector-set! new i (vector-ref old i))
@@ -368,16 +405,34 @@
   (let* ((vec (container-vector-expr args env))
          (_ (container-check-tampering! vec))
          (expr (container-arg-expr args 'new_item 1))
-         (value (container-eval-expr expr env)))
-    (container-append-item-or-vector! vec value info)
+         (value (container-eval-expr expr env))
+         (count-expr (or (container-named-expr args 'count)
+                         (container-arg-expr args 'count 2)))
+         (count (if count-expr (container-eval-expr count-expr env) 1)))
+    (if (container-vector-value? value)
+        (container-append-item-or-vector! vec value info)
+        (let ((count (max 0 count)))
+          (container-check-capacity! vec (+ (container-length vec) count))
+          (let loop ((i 0))
+            (when (< i count)
+              (container-append-single! vec value info)
+              (loop (+ i 1))))))
     #f))
 
 (define (container-op-prepend args info env)
   (let* ((vec (container-vector-expr args env))
          (_ (container-check-tampering! vec))
          (expr (container-arg-expr args 'new_item 1))
-         (value (container-eval-expr expr env)))
-    (container-prepend-single! vec value info)
+         (value (container-eval-expr expr env))
+         (count-expr (or (container-named-expr args 'count)
+                         (container-arg-expr args 'count 2)))
+         (count (if count-expr (container-eval-expr count-expr env) 1)))
+    (let ((count (max 0 count)))
+      (container-check-capacity! vec (+ (container-length vec) count))
+      (let loop ((i 0))
+        (when (< i count)
+          (container-prepend-single! vec value info)
+          (loop (+ i 1)))))
     #f))
 
 (define (container-op-element args info env)
@@ -523,6 +578,7 @@
   (let* ((vec (container-vector-expr args env))
          (cap-expr (container-arg-expr args 'capacity 1))
          (cap (container-eval-expr cap-expr env)))
+    (container-check-capacity! vec cap)
     (container-ensure-capacity! (container-vector-storage vec) cap)
     #f))
 
@@ -655,8 +711,51 @@
 (define (container-op-copy args info env)
   (let* ((source-expr (or (container-named-expr args 'source)
                           (container-arg-expr args 'source 0)))
-         (source (container-eval-expr source-expr env)))
-    (copy-value source)))
+         (source (container-eval-expr-typed
+                  source-expr env (container-info-vector-type info)))
+         (capacity-expr (container-named-expr args 'capacity))
+         (base-type (container-info-vector-type info))
+         (bounded? (container-vector-type-bounded? base-type))
+         (source-type (and (container-vector-value? source)
+                           (container-vector-value-type source)))
+         (source-cap (and source-type
+                          (container-vector-type-capacity source-type)))
+         (capacity (if capacity-expr
+                       (container-eval-expr capacity-expr env)
+                       (if (and bounded? (number? source-cap))
+                           source-cap
+                           #f)))
+         (source-items
+          (cond
+            ((container-vector-value? source)
+             (copy-value source))
+            ((array-value? source)
+             (let* ((elems (array-value-elems source))
+                    (n (vector-length elems))
+                    (items (make-vector n)))
+               (let loop ((i 0))
+                 (when (< i n)
+                   (vector-set! items i (copy-value (vector-ref elems i)))
+                   (loop (+ i 1))))
+               (make-container-vector-value
+                (if capacity
+                    (container-specialize-bounded base-type capacity)
+                    base-type)
+                (make-container-storage
+                 (or capacity n) items))))
+            (else (copy-value source)))))
+    (if (and bounded? capacity (container-vector-value? source-items))
+        (let* ((items (container-items source-items))
+               (n (vector-length items)))
+          (when (> n capacity)
+            (raise-capacity-error! "Copy length exceeds capacity"))
+          (make-container-vector-value
+           (container-specialize-bounded base-type capacity)
+           (make-container-storage
+            (max capacity (container-storage-capacity
+                           (container-vector-storage source-items)))
+            items)))
+        source-items)))
 
 (define (container-op-reference args info env constant?)
   (let* ((vec (container-vector-expr args env))
@@ -816,8 +915,9 @@
          (expr (container-arg-expr args 'length 1))
          (length (container-eval-expr expr env))
          (items (container-items vec))
-         (old (vector-length items))
-         (new (make-vector length)))
+         (old (vector-length items)))
+    (container-check-capacity! vec length)
+    (let ((new (make-vector length)))
     (let loop ((i 0))
       (when (< i (min old length))
         (vector-set! new i (vector-ref items i))
@@ -828,7 +928,7 @@
         (loop (+ i 1))))
     (container-set-items! vec new)
     (container-ensure-capacity! (container-vector-storage vec) length)
-    #f))
+    #f)))
 
 (define (container-op-insert-space args info env)
   (let* ((vec (container-vector-expr args env))
@@ -877,6 +977,7 @@
          (count (vector-length source-items))
          (new (make-vector (+ n count)))
          (offset (max 0 (min offset n))))
+    (container-check-capacity! vec (+ n count))
     (let loop ((i 0))
       (when (< i offset)
         (vector-set! new i (vector-ref old i))
@@ -921,10 +1022,24 @@
          (item (if new-item-expr
                    (container-eval-expr new-item-expr env)
                    (container-make-slot-value info env)))
+         (base-type (container-info-vector-type info))
+         (capacity-expr (container-named-expr args 'capacity))
+         (capacity (if (container-vector-type-bounded? base-type)
+                       (if capacity-expr
+                           (container-eval-expr capacity-expr env)
+                           length)
+                       #f))
+         (vec-type (if capacity
+                       (container-specialize-bounded base-type capacity)
+                       base-type))
          (vec (make-container-vector-value
-               (container-info-vector-type info)
-               (make-container-storage length (make-vector 0))))
+               vec-type
+               (make-container-storage
+                (if capacity (max capacity (max 0 length)) 0)
+                (make-vector 0))))
          (items (make-vector length)))
+    (when (and capacity (> length capacity))
+      (raise-capacity-error! "To_Vector length exceeds capacity"))
     (let loop ((i 0))
       (when (< i length)
         (vector-set! items i (copy-value item))
@@ -997,6 +1112,7 @@
          (out (make-vector (+ na nb))))
     (container-check-tampering! target)
     (container-check-tampering! source)
+    (container-check-capacity! target (+ na nb))
     (let loop ((i 0) (j 0) (k 0))
       (cond
         ((and (< i na) (< j nb))
@@ -1774,6 +1890,7 @@
          (n (vector-length old))
          (new (make-vector (+ n 1)))
          (index (max 0 (min index n))))
+    (container-check-capacity! vec (+ n 1))
     (let loop ((i 0))
       (when (< i index)
         (vector-set! new i (vector-ref old i))
@@ -2327,14 +2444,15 @@
 
 (define (install-map-package! name frame env key-type element-type
                               less-comparator eq-comparator hashed?
-                              . hash-arg)
+                              hash-fn bounded?)
   (let* ((pkg (symbol->string name))
          (count-type (or (lookup-type 'count_type env)
                          (lookup-type 'integer env)))
          (bool-type (lookup-type 'boolean env))
          (map-type (make-container-vector-type
                     (string->symbol (string-append pkg ".map"))
-                    element-type key-type #f 0))
+                    element-type key-type #f 0
+                    (if bounded? 'bounded #f)))
          (cursor-type (make-container-cursor-type
                        (string->symbol (string-append pkg ".cursor"))
                        map-type))
@@ -2360,9 +2478,7 @@
                                        ref-type element-access-type)
                        (list 'map node-type key-type
                              less-comparator eq-comparator)
-                       (if (and (pair? hash-arg) (car hash-arg))
-                           (list (car hash-arg))
-                           '())))
+                       (if hash-fn (list hash-fn) '())))
          (params (append
                   (container-broad-params info)
                   (list (list 'key 'in key-type #t)
@@ -2437,12 +2553,17 @@
 (define (install-ordered-maps-package! name frame env key-type element-type
                                        less-comparator eq-comparator)
   (install-map-package! name frame env key-type element-type
-                        less-comparator eq-comparator #f))
+                        less-comparator eq-comparator #f #f #f))
 
 (define (install-hashed-maps-package! name frame env key-type element-type
                                       eq-comparator hash-fn)
   (install-map-package! name frame env key-type element-type
-                        '< eq-comparator #t hash-fn))
+                        '< eq-comparator #t hash-fn #f))
+
+(define (install-bounded-maps-package! name frame env key-type element-type
+                                       less-comparator eq-comparator)
+  (install-map-package! name frame env key-type element-type
+                        less-comparator eq-comparator #f #f #t))
 
 
 ;;; Ada.Containers.Ordered_Sets and Generic_Keys support
@@ -3502,8 +3623,10 @@
            (list-ref actuals position))))
 
 
-(define (install-vectors-package! name frame env index-type element-type)
-  (let* ((first-index (if (and (scalar-type? index-type)
+(define (install-vectors-package! name frame env index-type element-type
+                                  . bounded-arg)
+  (let* ((bounded? (and (pair? bounded-arg) (car bounded-arg)))
+         (first-index (if (and (scalar-type? index-type)
                                (exact-integer-value? (scalar-low index-type)))
                           (scalar-low index-type)
                           0))
@@ -3511,7 +3634,8 @@
          (vector-type
           (make-container-vector-type
            (string->symbol (string-append pkg ".vector"))
-           element-type index-type #f first-index))
+           element-type index-type #f first-index
+           (if bounded? 'bounded #f)))
          (cursor-type
           (make-container-cursor-type
            (string->symbol (string-append pkg ".cursor"))
@@ -3611,4 +3735,7 @@
     (register-vector-package! name info)
     (register-package-frame! name frame)
     (mirror-package! name frame env)))
+
+(define (install-bounded-vectors-package! name frame env index-type element-type)
+  (install-vectors-package! name frame env index-type element-type #t))
 ))

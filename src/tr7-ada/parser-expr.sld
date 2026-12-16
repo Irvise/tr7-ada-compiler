@@ -42,17 +42,31 @@
 
 (define (parse-expression) (parse-and-expression))
 
+(define (range-type-name expr)
+  (define (collect e)
+    (cond ((and (pair? e) (eq? (car e) 'name))
+           (symbol->string (cadr e)))
+          ((and (pair? e) (eq? (car e) 'select))
+           (let ((prefix (collect (cadr e))))
+             (and prefix
+                  (string-append prefix "." (symbol->string (caddr e))))))
+          (else #f)))
+  (let ((text (collect expr)))
+    (and text (string->symbol text))))
+
 (define (parse-range-expression)
   (let ((low (parse-expression)))
     (cond
       ((peek-value? "..")
        (advance-token!)
        (list 'range low (parse-expression)))
-      ((and (pair? low) (eq? (car low) 'name) (peek-keyword? 'range))
-       (advance-token!)
-       (let ((first (parse-expression)))
-         (expect-value! "..")
-         (list 'typed-range (cadr low) first (parse-expression))))
+      ((and (pair? low) (peek-keyword? 'range)
+            (range-type-name low))
+       (let ((type-name (range-type-name low)))
+         (advance-token!)
+         (let ((first (parse-expression)))
+           (expect-value! "..")
+           (list 'typed-range type-name first (parse-expression)))))
       (else low))))
 
 (define (parse-and-expression)
