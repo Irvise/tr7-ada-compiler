@@ -32,7 +32,7 @@ failures. A test is only meaningful once `docs/compiler.md` lists the features
 it needs. For example, `tools/run-acats.sh cxaia03` currently stops at an
 unsupported indefinite map package.
 
-Known passes are tracked in `tests/acats/passing.txt` (1083 tests currently).
+Known passes are tracked in `tests/acats/passing.txt` (1085 tests currently).
 
 ## Roadmap to ACATS
 

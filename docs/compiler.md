@@ -644,7 +644,8 @@ documented below and in `docs/known-issues.md`.
   `Iterate`/`Reverse_Iterate` callback and iterator forms, `for ... of`,
   `Assign`/`Move`/`Copy`, cursor comparisons, and structural tampering
   checks during iteration/queries.
-- `Ada.Containers.Hashed_Maps`: generic `Map`/`Cursor` types,
+- `Ada.Containers.Hashed_Maps` and `Indefinite_Hashed_Maps`: generic
+  `Map`/`Cursor` types (including indefinite element types such as `String`),
   `Empty_Map`, `No_Element`, `Insert`/`Include`/`Replace`/`Replace_Element`,
   `Length`/`Capacity`/`Reserve_Capacity`/`Is_Empty`,
   `First`/`Element`/`Key`/`Equivalent_Keys` (including cursor/cursor and
