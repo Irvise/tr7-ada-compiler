@@ -368,14 +368,6 @@
        (reverse (frame-slot frame namespace)))
       (loop (+ namespace 1)))))
 
-(define (package-parent-name name)
-  (let ((text (symbol->string name)))
-    (let loop ((i (- (string-length text) 1)))
-      (cond ((< i 0) #f)
-            ((char=? (string-ref text i) #\.)
-             (string->symbol (substring text 0 i)))
-            (else (loop (- i 1)))))))
-
 (define (package-scope-env frame name env)
   (let loop ((parent (package-parent-name name)) (acc '()))
     (if parent

@@ -11594,17 +11594,15 @@
     ((function-result-initializer-expression? init env) #f)
     (else 'adjust)))
 
-(define (package-instance-origin name . start-seen)
-  (let ((initial-seen (if (pair? start-seen) (car start-seen) '())))
-    (let loop ((n name) (seen initial-seen))
-      (and (symbol? n)
-           (not (memq n seen))
-           (let ((entry (assq n *package-instance-origins*)))
-             (if entry
-                 (let* ((next (cdr entry))
-                        (resolved (package-instance-origin next (cons n seen))))
-                   (or resolved next))
-                 #f))))))
+(define (package-instance-origin name)
+  (let loop ((n name) (seen '()))
+    (and (symbol? n)
+         (not (memq n seen))
+         (let ((entry (assq n *package-instance-origins*)))
+           (if entry
+               (let ((next (cdr entry)))
+                 (or (loop next (cons n seen)) next))
+               #f)))))
 
 (define (package-ancestor-frames name)
   (let loop ((parent (package-parent-name name)) (acc '()))
@@ -11619,18 +11617,6 @@
     (set! *package-instance-origins*
           (cons (cons name origin) *package-instance-origins*))))
 
-(define (replace-package-first-component name replacement)
-  (let* ((text (symbol->string name))
-         (dot (let loop ((i 0))
-                (cond ((>= i (string-length text)) #f)
-                      ((char=? (string-ref text i) #\.) i)
-                      (else (loop (+ i 1)))))))
-    (if dot
-        (string->symbol
-         (string-append (symbol->string replacement)
-                        (substring text dot (string-length text))))
-        replacement)))
-
 (define (resolve-package-template-target target)
   (if (not (symbol? target))
       target
@@ -11643,7 +11629,7 @@
             (let* ((prefix (string->symbol (substring text 0 dot)))
                    (alias (package-instance-origin prefix)))
               (if alias
-                  (replace-package-first-component target alias)
+                  (replace-dotted-first-component target alias)
                   target))
             target))))
 

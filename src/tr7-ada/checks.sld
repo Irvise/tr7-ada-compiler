@@ -143,24 +143,6 @@
         acc
         (loop (cdr ts) (collect-package-names (car ts) acc)))))
 
-(define (package-parent-name name)
-  (let* ((text (symbol->string name))
-         (last (let loop ((i (- (string-length text) 1)))
-                 (and (>= i 0)
-                      (if (char=? (string-ref text i) #\.) i
-                          (loop (- i 1)))))))
-    (and last (> last 0)
-         (string->symbol
-          (substring text 0 last)))))
-
-(define (package-first-name name)
-  (let* ((text (symbol->string name))
-         (dot (let loop ((i 0))
-                (cond ((>= i (string-length text)) #f)
-                      ((char=? (string-ref text i) #\.) i)
-                      (else (loop (+ i 1)))))))
-    (string->symbol (if dot (substring text 0 dot) text))))
-
 (define (package-visible? name)
   (or (memq name *predefined-package-names*)
       (memq name *known-package-names*)
@@ -1273,23 +1255,19 @@
 (define (walk-scope-stmts stmts scope)
   (for-each (lambda (stmt) (walk-scope-stmt stmt scope)) stmts))
 
-(define (replace-package-first-component name replacement)
-  (let* ((text (symbol->string name))
-         (dot (let loop ((i 0))
-                (cond ((>= i (string-length text)) #f)
-                      ((char=? (string-ref text i) #\.) i)
-                      (else (loop (+ i 1)))))))
-    (if dot
-        (string->symbol
-         (string-append (symbol->string replacement)
-                        (substring text dot (string-length text))))
-        replacement)))
+(define (find-package-exports-by-name name)
+  (let ((entry (assq name *package-exports*)))
+    (if entry
+        (cdr entry)
+        (let* ((suffix (and (symbol? name) (dotted-symbol-suffix name)))
+               (entry (and suffix (assq suffix *package-exports*))))
+          (and entry (cdr entry))))))
 
 (define (resolve-formal-package-template-name target aliases)
   (let* ((first (package-first-name target))
          (alias (assq first aliases)))
     (if alias
-        (replace-package-first-component target (cdr alias))
+        (replace-dotted-first-component target (cdr alias))
         target)))
 
 (define (scope-add-generic-formal-packages scope formals)
@@ -1312,11 +1290,7 @@
                                          scope target)))
                                  (if (or (pair? (car e)) (pair? (cdr e)))
                                      e
-                                     (let* ((suffix (dotted-symbol-suffix target))
-                                            (entry (and suffix
-                                                        (assq suffix
-                                                              *package-exports*))))
-                                       (and entry (cdr entry))))))
+                                     (find-package-exports-by-name target))))
                           (cons '() '())))
                      (aliases (if (symbol? raw-target)
                                   (cons (cons formal-name target) aliases)
@@ -1636,20 +1610,6 @@
          #f))
     (else #f)))
 
-(define (top-unit-contexts unit)
-  (case (car unit)
-    ((program subprogram-unit)
-     (if (>= (length unit) 2) (cadr unit) '()))
-    ((package-spec)
-     (if (>= (length unit) 4) (cadddr unit) '()))
-    ((package-body)
-     (if (>= (length unit) 5) (list-ref unit 4) '()))
-    ((package-instantiation)
-     (if (>= (length unit) 5) (list-ref unit 4) '()))
-    ((package-rename)
-     (if (>= (length unit) 4) (cadddr unit) '()))
-    (else '())))
-
 (define (top-unit-decl-exports unit)
   (case (car unit)
     ((program subprogram-unit)
@@ -1694,7 +1654,7 @@
            (if name
                (begin
                  (set! *unit-contexts*
-                       (cons (cons name (top-unit-contexts unit))
+                       (cons (cons name (scope-unit-contexts unit))
                              *unit-contexts*))
                  (set! *unit-decl-exports*
                        (cons (cons name (top-unit-decl-exports unit))
@@ -1742,21 +1702,20 @@
               (target (caddr unit))
               (actuals (cadddr unit))
               (exports (or (scope-lookup-package scope target)
-                           (let ((e (assq target *package-exports*)))
-                             (and e (cdr e)))
+                           (find-package-exports-by-name target)
                            (cons '() '())))
               (scope (if (symbol? name)
                          (scope-add-package scope name exports)
+                         scope))
+              (scope (if (symbol? name)
+                         (scope-add-values scope (list name))
                          scope)))
-         (if (symbol? name)
-             (set! scope (scope-add-values scope (list name))))
          (walk-scope-mode actuals scope #t)))
       ((package-rename)
        (let* ((name (cadr unit))
               (target (caddr unit))
               (exports (or (scope-lookup-package scope target)
-                           (let ((e (assq target *package-exports*)))
-                             (and e (cdr e)))
+                           (find-package-exports-by-name target)
                            (cons '() '())))
               (scope (if (symbol? name)
                          (scope-add-package scope name exports)
@@ -1841,28 +1800,14 @@
   (for-each
    (lambda (unit)
      (case (car unit)
-       ((package-instantiation)
-        (let ((name (cadr unit))
-              (target (caddr unit)))
-          (let ((exports (or (assq target *package-exports*)
-                             (let ((suffix (dotted-symbol-suffix target)))
-                               (and suffix
-                                    (let ((entry
-                                           (assq suffix *package-exports*)))
-                                      entry)))
-                             (assq (caddr unit) *package-exports*))))
-            (when (and (symbol? name) exports
-                       (not (assq name *package-exports*)))
-              (set! *package-exports*
-                    (cons (cons name (cdr exports)) *package-exports*))))))
-       ((package-rename)
-        (let ((name (cadr unit))
-              (target (caddr unit)))
-          (let ((exports (assq target *package-exports*)))
-            (when (and (symbol? name) exports
-                       (not (assq name *package-exports*)))
-              (set! *package-exports*
-                    (cons (cons name (cdr exports)) *package-exports*))))))
+       ((package-instantiation package-rename)
+        (let* ((name (cadr unit))
+               (target (caddr unit))
+               (exports (find-package-exports-by-name target)))
+          (when (and (symbol? name) exports
+                     (not (assq name *package-exports*)))
+            (set! *package-exports*
+                  (cons (cons name exports) *package-exports*)))))
        (else #t)))
    units)
   (set! *package-body-exports*

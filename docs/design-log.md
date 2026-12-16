@@ -142,3 +142,17 @@ Completed a second low-risk extraction/cleanup pass:
 - Added a GNAT-differential multi-unit test for formal-package actual parts,
   use clauses in generic formal parts, and library-level instantiations.
 - ACATS `cc70b02`, `cc70c01`, `cc70001`, and `cc70002` now pass.
+
+
+## 2026-12-16 -- fifth cleanup pass
+
+- Centralized dotted package-name helpers (`package-parent-name`,
+  `package-first-name`, `replace-dotted-first-component`) in `util.sld`,
+  removing duplicated copies from the checker, environment and evaluator.
+- Simplified package-origin lookup to a single-argument iterative helper and
+  removed duplicated top-level unit-context and package-export lookup logic
+  from the checker.
+- Removed a redundant package-export lookup in top-level instantiation export
+  propagation.
+- Re-verified the full differential suite at 314 passing tests and the full
+  1,113-test curated ACATS list with zero failures or skips.
