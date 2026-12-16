@@ -152,10 +152,13 @@ authoritative feature matrix is `docs/compiler.md`.
   key-preserving updates and tampering checks. `Ada.Containers.Bounded_Vectors`,
   `Ada.Containers.Bounded_Doubly_Linked_Lists`,
   `Ada.Containers.Bounded_Ordered_Maps`,
-  `Ada.Containers.Bounded_Ordered_Sets`, and
+  `Ada.Containers.Bounded_Ordered_Sets`,
+  `Ada.Containers.Bounded_Hashed_Sets`, and
   `Ada.Containers.Bounded_Hashed_Maps` support bounded storage limits,
   capacity-aware copy/merge/splice and set algebra, hash/equivalence
-  callbacks, references, and `Capacity_Error` when growth exceeds capacity.
+  callbacks, references, and `Capacity_Error` when growth exceeds capacity;
+  `Ada.Containers.Hashed_Sets` provides the corresponding unbounded hashed set
+  operations and `Generic_Keys` child.
   Other container packages (such as remaining tree/queue/multiway containers), full
   tampering finalization semantics, other Text_IO child packages, complex arrays, matrices/vectors
   and other library packages remain absent. The random generator sequence and state encoding are

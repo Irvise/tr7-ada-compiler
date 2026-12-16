@@ -26,6 +26,8 @@
           install-bounded-hashed-maps-package!
           install-ordered-sets-package!
           install-bounded-sets-package!
+          install-hashed-sets-package!
+          install-bounded-hashed-sets-package!
           install-generic-keys-package!
           container-set-binary-op
           container-eval-expr-typed)
@@ -3167,11 +3169,10 @@
                   (loop (+ i 1) (+ k 1))))))
         (container-storage-set-items! storage out)))))
 
-(define (install-ordered-sets-package! name frame env element-type
-                                       less-comparator eq-comparator
-                                       . bounded-arg)
-  (let* ((bounded? (and (pair? bounded-arg) (car bounded-arg)))
-         (pkg (symbol->string name))
+(define (install-set-package! name frame env element-type
+                              less-comparator eq-comparator
+                              bounded? hashed? hash-fn)
+  (let* ((pkg (symbol->string name))
          (count-type (or (lookup-type 'count_type env)
                          (lookup-type 'integer env)))
          (bool-type (lookup-type 'boolean env))
@@ -3204,7 +3205,8 @@
                                        element-type 0 constant-ref-type
                                        ref-type element-access-type)
                        (list 'set node-type element-type
-                             less-comparator eq-comparator)))
+                             less-comparator eq-comparator)
+                       (if hashed? (list hash-fn) '())))
          (params (append
                   (container-broad-params info)
                   (list (list 'item 'in element-type #t)
@@ -3249,6 +3251,8 @@
       (list 'delete_last #f 'set_delete_last)
       (list 'exclude #f 'set_exclude)
       (list 'length count-type 'set_len)
+      (list 'capacity count-type 'map_capacity)
+      (list 'reserve_capacity #f 'map_reserve)
       (list 'is_empty bool-type 'set_is_empty)
       (list 'first cursor-type 'set_first)
       (list 'last cursor-type 'set_last)
@@ -3275,14 +3279,35 @@
       (list 'equivalent_sets bool-type 'set_equivalent_sets)
       (list 'overlap bool-type 'set_overlap)
       (list 'is_subset bool-type 'set_is_subset)))
+    (when (and hashed? bounded?)
+      (define-proc!
+       'default_modulus
+       (make-procedure 'default_modulus params count-type #f
+                       (list 'container-op 'map_default_modulus info) env)
+       (list frame)))
     (register-map-package! name info)
     (register-package-frame! name frame)
     (mirror-package! name frame env)))
 
+(define (install-ordered-sets-package! name frame env element-type
+                                       less-comparator eq-comparator)
+  (install-set-package! name frame env element-type
+                        less-comparator eq-comparator #f #f #f))
+
 (define (install-bounded-sets-package! name frame env element-type
                                        less-comparator eq-comparator)
-  (install-ordered-sets-package! name frame env element-type
-                                 less-comparator eq-comparator #t))
+  (install-set-package! name frame env element-type
+                        less-comparator eq-comparator #t #f #f))
+
+(define (install-hashed-sets-package! name frame env element-type
+                                      eq-comparator hash-fn)
+  (install-set-package! name frame env element-type
+                        '< eq-comparator #f #t hash-fn))
+
+(define (install-bounded-hashed-sets-package!
+         name frame env element-type eq-comparator hash-fn)
+  (install-set-package! name frame env element-type
+                        '< eq-comparator #t #t hash-fn))
 
 ;;; Generic_Keys child package for Ordered_Sets / Ordered_Maps extension
 

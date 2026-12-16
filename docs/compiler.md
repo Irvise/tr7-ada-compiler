@@ -664,14 +664,17 @@ documented below and in `docs/known-issues.md`.
   `Constant_Reference`, `Reference_Preserving_Key`, and
   `Update_Element_Preserving_Key` with key-change detection.
 - `Ada.Containers.Bounded_Vectors`, `Bounded_Doubly_Linked_Lists`,
-  `Bounded_Ordered_Sets`, `Bounded_Ordered_Maps`, and `Bounded_Hashed_Maps`:
-  generic bounded containers whose `Vector`/`List`/`Set`/`Map` objects
-  accept the `Capacity` (and hash `Modulus`) discriminant constraints,
-  preallocate bounded storage, raise `Ada.Containers.Capacity_Error` on
-  growth beyond capacity, and support the corresponding container operations
-  including references, indexing, iterators/for-of, generic
-  sorting/merge/splice, set algebra, `Generic_Keys`, hash/equivalence
-  callbacks, `Default_Modulus`, copy, and capacity reservation.
+  `Bounded_Ordered_Sets`, `Bounded_Hashed_Sets`, `Bounded_Ordered_Maps`, and
+  `Bounded_Hashed_Maps`: generic bounded containers whose
+  `Vector`/`List`/`Set`/`Map` objects accept the `Capacity` (and hash
+  `Modulus`) discriminant constraints, preallocate bounded storage, raise
+  `Ada.Containers.Capacity_Error` on growth beyond capacity, and support the
+  corresponding container operations including references, indexing,
+  iterators/for-of, generic sorting/merge/splice, set algebra,
+  `Generic_Keys`, hash/equivalence callbacks, `Default_Modulus`, copy, and
+  capacity reservation. `Ada.Containers.Hashed_Sets` provides the unbounded
+  hashed set package with `Generic_Keys`, hash/equivalence callbacks,
+  references, indexing, iteration/for-of, set algebra and capacity queries.
 - `Ada.Wide_Text_IO`: host-backed wide-character/wide-string file I/O by
   sharing the `Ada.Text_IO` file model, with wide-character `Get` and
   wide-string `Get`/`Put`/`Get_Line`/`Put_Line` operations.

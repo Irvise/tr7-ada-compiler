@@ -12150,6 +12150,60 @@
            (install-generic-keys-package!
             name frame env parent-resolved key-type key-fn
             less-comparator eq-comparator)))
+        ((or (eq? resolved 'ada.containers.bounded_hashed_sets)
+             (eq? (symbol-last-suffix resolved) 'bounded_hashed_sets))
+         (let* ((frame (make-frame))
+                (element-spec (container-actual-spec actual-specs 'element_type 0))
+                (hash-spec (container-actual-spec actual-specs 'hash 1))
+                (eq-spec (container-actual-spec actual-specs 'equivalent_elements 2))
+                (element-type (resolve-type-spec
+                               (generic-type-actual-spec element-spec) env))
+                (hash-proc (and hash-spec
+                                (generic-actual-function-procedure hash-spec env)))
+                (eq-proc (and eq-spec
+                              (generic-actual-function-procedure eq-spec env)))
+                (hash-fn (if hash-proc
+                             (container-hash-function-closure
+                              hash-proc element-type env)
+                             (lambda (v) 0)))
+                (eq-comparator
+                 (cond
+                   (eq-proc
+                    (container-function-value-closure
+                     eq-proc element-type env))
+                   (eq-spec
+                    (container-comparator-symbol
+                     (generic-actual-expression eq-spec)))
+                   (else '=))))
+           (install-bounded-hashed-sets-package!
+            name frame env element-type eq-comparator hash-fn)))
+        ((or (eq? resolved 'ada.containers.hashed_sets)
+             (eq? (symbol-last-suffix resolved) 'hashed_sets))
+         (let* ((frame (make-frame))
+                (element-spec (container-actual-spec actual-specs 'element_type 0))
+                (hash-spec (container-actual-spec actual-specs 'hash 1))
+                (eq-spec (container-actual-spec actual-specs 'equivalent_elements 2))
+                (element-type (resolve-type-spec
+                               (generic-type-actual-spec element-spec) env))
+                (hash-proc (and hash-spec
+                                (generic-actual-function-procedure hash-spec env)))
+                (eq-proc (and eq-spec
+                              (generic-actual-function-procedure eq-spec env)))
+                (hash-fn (if hash-proc
+                             (container-hash-function-closure
+                              hash-proc element-type env)
+                             (lambda (v) 0)))
+                (eq-comparator
+                 (cond
+                   (eq-proc
+                    (container-function-value-closure
+                     eq-proc element-type env))
+                   (eq-spec
+                    (container-comparator-symbol
+                     (generic-actual-expression eq-spec)))
+                   (else '=))))
+           (install-hashed-sets-package!
+            name frame env element-type eq-comparator hash-fn)))
         ((or (eq? resolved 'ada.containers.bounded_ordered_sets)
              (eq? (symbol-last-suffix resolved) 'bounded_ordered_sets))
          (let* ((frame (make-frame))
