@@ -352,7 +352,8 @@
     append prepend first last first_element last_element first_index last_index empty_vector no_element no_index
     capacity reserve_capacity is_empty element replace_element insert delete delete_first delete_last
     reverse_elements contains find reverse_find find_index reverse_find_index has_element to_cursor to_index next previous
-    copy
+    copy query_element update_element reverse_iterate insert_vector set_length insert_space append_vector swap to_vector
+    assign move is_sorted sort merge
     time_span time_span_first time_span_last time_span_zero time_span_unit time_first time_last to_duration to_time_span nanoseconds microseconds milliseconds split
     exists iterate set
     controlled convert count create current_error current_input current_output data_error

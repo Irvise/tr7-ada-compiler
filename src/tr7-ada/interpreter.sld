@@ -613,6 +613,12 @@
   (let ((entry (assq name (frame-slot frame 1))))
     (and entry (cdr entry))))
 
+(define (container-comparator-symbol expr)
+  (cond ((and (pair? expr) (eq? (car expr) 'string))
+         (string->symbol (cadr expr)))
+        ((and (pair? expr) (eq? (car expr) 'name)) (cadr expr))
+        (else '<)))
+
 (define (container-actual-spec actuals name position)
   (or (let loop ((as actuals))
         (cond ((null? as) #f)
@@ -984,8 +990,13 @@
       (register-package-frame! 'ada.containers containers-frame)
       (mirror-package! 'ada.containers containers-frame env))))
 
+(define (call-container-procedure-on-location proc location env)
+  (eval-procedure-call
+   proc (list (list 'pos (list 'pref-location location))) env))
+
 (define (make-global-environment)
-  (set-container-evaluators! eval-expr eval-lvalue default-value)
+  (set-container-evaluators! eval-expr eval-lvalue default-value
+                             call-container-procedure-on-location)
   (set! *predefined-exceptions* '())
   (let ((env (list (make-frame))))
     (define-type! 'integer
@@ -8921,6 +8932,10 @@
                                        expected)))
        (if user
            (cadr user)
+     (if (and (eq? op '&) expected (container-vector-type? expected))
+         (container-concat-values expected
+                                  (eval-expr left-expr env)
+                                  (eval-expr right-expr env))
      (if (and (eq? op '&) expected
               (or (array-type? expected) (string-type? expected)))
          (eval-concat-expected expected left-expr right-expr env)
@@ -9029,7 +9044,7 @@
                        (boolean-array-map left right
                                           (lambda (a b) (if (eq? a b) #f #t))))
                       (else (ada-internal-error "xor requires booleans"))))))
-         (else (ada-internal-error "unknown binary operator")))))))))))
+         (else (ada-internal-error "unknown binary operator"))))))))))))
 
 (define (inferred-fixed-type expr env)
   (let ((type (guard (e (#t #f))
@@ -11868,6 +11883,17 @@
                 (package-name (actual-package-name actual-specs env)))
            (install-generic-complex-io-package!
             name frame env package-name)))
+        ((or (eq? resolved 'generic_sorting)
+             (eq? (symbol-last-suffix resolved) 'generic_sorting))
+         (let* ((frame (make-frame))
+                (parent-name (package-parent-name resolved))
+                (parent-resolved (or (expand-package-alias parent-name)
+                                     parent-name))
+                (less-spec (container-actual-spec actual-specs '< 0))
+                (less-expr (and less-spec (generic-actual-expression less-spec)))
+                (comparator (container-comparator-symbol less-expr)))
+           (install-vector-sorting-package!
+            name frame env parent-resolved comparator)))
         ((or (eq? resolved 'ada.containers.vectors)
              (eq? (symbol-last-suffix resolved) 'vectors))
          (let* ((frame (make-frame))

@@ -88,9 +88,14 @@
       (let loop ((acc '()))
         (let ((actual
                (cond
-                 ((and (peek-ident?)
+                 ((and (or (peek-ident?)
+                           (eq? (token-kind (peek-token)) 'string)
+                           (eq? (token-kind (peek-token)) 'op))
                        (token-is-value? (peek-token-n 1) "=>"))
-                  (let ((name (expect-ident!)))
+                  (let* ((tok (advance-token!))
+                         (name (if (symbol? (token-value tok))
+                                   (token-value tok)
+                                   (string->symbol (token-value tok)))))
                     (expect-value! "=>")
                     (list 'generic-actual name (parse-expression))))
                  ((and (peek-ident?)

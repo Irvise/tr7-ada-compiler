@@ -585,19 +585,24 @@ documented below and in `docs/known-issues.md`.
   `Time_Span_First`/`Last`/`Zero`/`Unit`, comparisons and arithmetic,
   `Clock` (monotonic simulated ticks), `Time_Of`, `Split`, `To_Duration`,
   `To_Time_Span`, `Nanoseconds`, `Microseconds`, and `Milliseconds`.
-- Core `Ada.Containers.Vectors`: generic `Vector`/`Cursor` types,
-  `Empty_Vector`, `No_Element`, `No_Index`, `Append`, `Prepend`, `Length`,
-  `Is_Empty`, `Capacity`/`Reserve_Capacity`, `First_Index`/`Last_Index`,
+- `Ada.Containers.Vectors` and child `Generic_Sorting`: generic
+  `Vector`/`Cursor` types, `Empty_Vector`, `No_Element`, `No_Index`,
+  `Append`/`Append_Vector`, `Prepend`, `Length`, `Is_Empty`,
+  `Capacity`/`Reserve_Capacity`, `First_Index`/`Last_Index`,
   `First`/`Last`, `First_Element`/`Last_Element`, `Element`,
-  `Replace_Element`, `Insert`, `Delete`/`Delete_First`/`Delete_Last`,
-  `Clear`, `Reverse_Elements`, `Contains`, `Find`/`Reverse_Find`,
-  `Find_Index`/`Reverse_Find_Index`, `To_Cursor`/`To_Index`, `Next`,
-  `Previous`, `Has_Element`, `Reference`/`Constant_Reference` with
-  `Reference_Type`/`Constant_Reference_Type`, `Iterate`, container indexing,
-  and `for ... of` loops over vectors, including Ada prefixed method calls.
-  Tampering checks are coarse and reset by `Clear`. `Generic_Sorting`,
-  assignment/move/resizing operations and full tampering finalization are not
-  yet implemented.
+  `Replace_Element`, `Insert`/`Insert_Vector`/`Insert_Space`,
+  `Delete`/`Delete_First`/`Delete_Last`, `Clear`, `Reverse_Elements`,
+  `Swap`, `Contains`, `Find`/`Reverse_Find`,
+  `Find_Index`/`Reverse_Find_Index`, `To_Cursor`/`To_Index`,
+  `Next`/`Previous` function and procedure forms, `Has_Element`,
+  `Reference`/`Constant_Reference` with
+  `Reference_Type`/`Constant_Reference_Type`, `Copy`/`Assign`/`Move`,
+  `Set_Length`, `To_Vector`, `&` concatenation,
+  `Query_Element`/`Update_Element`, `Iterate`/`Reverse_Iterate` iterator and
+  callback forms, container indexing, and `for ... of` loops over vectors,
+  plus `Generic_Sorting` (`Is_Sorted`, `Sort`, `Merge`). Ada prefixed method
+  calls are supported. Tampering checks are coarse and reset by `Clear`;
+  full tampering finalization semantics remain partial.
 - `Ada.Synchronous_Task_Control`: `Suspension_Object`, `Set_True`,
   `Set_False`, `Current_State`, and `Suspend_Until_True`, including
   cooperative suspension and wakeup of a waiting task.

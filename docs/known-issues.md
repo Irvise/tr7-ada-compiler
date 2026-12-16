@@ -133,12 +133,13 @@ authoritative feature matrix is `docs/compiler.md`.
   Enumeration_IO formatting and input, Float_Random/Discrete_Random,
   scalar elementary functions, Complex_Types/Complex_Elementary_Functions,
   and `Ada.Text_IO.Complex_IO` complex file/string I/O are implemented.
-  A core `Ada.Containers.Vectors` package supports vectors, cursors, common
-  mutation/search operations, prefixed notation, reference/constant-reference
-  types, container indexing, iterators, for-of loops and coarse tampering
-  checks; other container packages, `Generic_Sorting` and full tampering
-  finalization semantics remain absent, as do other Text_IO child packages,
-  complex arrays, matrices/vectors and other library packages. The random generator sequence and state encoding are
+  An `Ada.Containers.Vectors` package supports vectors, cursors, mutation,
+  search, resizing, move/swap/assign, references and constant references,
+  container indexing, iterators and callback forms, for-of loops,
+  `Generic_Sorting` (`Is_Sorted`, `Sort`, `Merge`), and `&` concatenation,
+  with coarse tampering checks. Other container packages, full tampering
+  finalization semantics, other Text_IO child packages, complex arrays,
+  matrices/vectors and other library packages remain absent. The random generator sequence and state encoding are
   implementation defined and do not match GNAT's Mersenne Twister
   byte-for-byte. Scalar and complex elementary functions delegate to host
   floating-point math operations, with Ada-compatible argument checks and
@@ -150,7 +151,7 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## ACATS
 
-One thousand thirty-nine tests pass today (see `tests/acats/passing.txt`). Many tests still
+One thousand forty tests pass today (see `tests/acats/passing.txt`). Many tests still
 fail at unsupported declarations such as advanced generic contracts,
 asynchronous tasking and remaining library packages. The harness is
 honest about this: `make acats` runs only the currently passing list.
