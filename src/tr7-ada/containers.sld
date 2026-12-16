@@ -2,7 +2,15 @@
 (define-library (tr7-ada containers)
   (export set-container-evaluators!
           execute-container-op
-          install-vectors-package!)
+          install-vectors-package!
+          container-vector-index-value
+          container-vector-index-location
+          container-reference-value?
+          container-reference-location
+          container-vector-for-of-locations
+          container-iterator?
+          container-vector-iterator-cursors
+          container-vector-iterator-cursor-type)
   (import (scheme base)
           (scheme char)
           (tr7-ada util)
@@ -63,14 +71,17 @@
           value
           (ada-internal-error "expected a Vector argument")))))
 
-(define (container-info vector-type cursor-type index-type element-type first-index)
-  (list vector-type cursor-type index-type element-type first-index))
+(define (container-info vector-type cursor-type index-type element-type first-index . extra)
+  (append (list vector-type cursor-type index-type element-type first-index) extra))
 
 (define (container-info-vector-type info) (list-ref info 0))
 (define (container-info-cursor-type info) (list-ref info 1))
 (define (container-info-index-type info) (list-ref info 2))
 (define (container-info-element-type info) (list-ref info 3))
 (define (container-info-first-index info) (list-ref info 4))
+(define (container-info-constant-reference-type info) (list-ref info 5))
+(define (container-info-reference-type info) (list-ref info 6))
+(define (container-info-element-access-type info) (list-ref info 7))
 (define (container-info-no-index info) (- (container-info-first-index info) 1))
 
 (define (container-no-element info)
@@ -88,6 +99,76 @@
 
 (define (container-set-items! vec items)
   (container-storage-set-items! (container-vector-storage vec) items))
+
+(define (container-check-tampering! vec)
+  (when (container-storage-tampered? (container-vector-storage vec))
+    (raise-program-error! "container tampering detected")))
+
+(define (container-element-location vec offset info)
+  (let* ((storage (container-vector-storage vec))
+         (items (container-storage-items storage))
+         (n (vector-length items)))
+    (if (or (< offset 0) (>= offset n))
+        (raise-constraint! "vector index out of range"))
+    (container-storage-set-tampered! storage #t)
+    (make-location
+     (container-info-element-type info) #t
+     (lambda () (vector-ref items offset))
+     (lambda (v) (vector-set! items offset (copy-value v))))))
+
+(define (container-info-from-vector vec)
+  (let ((vt (container-vector-value-type vec)))
+    (container-info vt #f (container-vector-type-index vt)
+                    (container-vector-type-element vt)
+                    (container-vector-type-first vt)
+                    #f #f #f)))
+
+(define (container-key-offset key info)
+  (cond
+    ((container-cursor-value? key)
+     (if (not (container-cursor-storage key))
+         -1
+         (container-cursor-index key)))
+    ((exact-integer-value? key)
+     (- key (container-info-first-index info)))
+    (else (ada-internal-error "expected Cursor or vector index"))))
+
+(define (container-vector-index-location vec key)
+  (let* ((info (container-info-from-vector vec))
+         (offset (container-key-offset key info)))
+    (container-element-location vec offset info)))
+
+(define (container-vector-index-value vec key)
+  (location-get (container-vector-index-location vec key)))
+
+(define (container-reference-value? value)
+  (and (record-value? value)
+       (let* ((type (record-value-type value))
+              (name (symbol->string (type-name type))))
+         (or (string-suffix? ".reference_type" name)
+             (string-suffix? ".constant_reference_type" name)))))
+
+(define (container-reference-location value)
+  (let ((field (record-field-location value 'element)))
+    (access-value-cell (location-get field))))
+
+(define (container-vector-for-of-locations vec reverse?)
+  (let* ((storage (container-vector-storage vec))
+         (items (container-storage-items storage))
+         (n (vector-length items))
+         (vt (container-vector-value-type vec))
+         (elem-type (container-vector-type-element vt)))
+    (container-storage-set-tampered! storage #t)
+    (let loop ((i (if reverse? (- n 1) 0)) (acc '()))
+      (if (or (and reverse? (< i 0)) (and (not reverse?) (>= i n)))
+          (reverse acc)
+          (let ((offset i))
+            (loop (+ i (if reverse? -1 1))
+                  (cons (make-location
+                         elem-type #t
+                         (lambda () (vector-ref items offset))
+                         (lambda (v) (vector-set! items offset (copy-value v))))
+                        acc)))))))
 
 (define (container-copy-items items)
   (let* ((n (vector-length items))
@@ -240,6 +321,7 @@
 
 (define (container-op-append args info env)
   (let* ((vec (container-vector-expr args env))
+         (_ (container-check-tampering! vec))
          (expr (container-arg-expr args 'new_item 1))
          (value (container-eval-expr expr env)))
     (container-append-item-or-vector! vec value info)
@@ -247,6 +329,7 @@
 
 (define (container-op-prepend args info env)
   (let* ((vec (container-vector-expr args env))
+         (_ (container-check-tampering! vec))
          (expr (container-arg-expr args 'new_item 1))
          (value (container-eval-expr expr env)))
     (container-prepend-single! vec value info)
@@ -333,6 +416,7 @@
 
 (define (container-op-insert args info env)
   (let* ((vec (container-vector-expr args env))
+         (_ (container-check-tampering! vec))
          (offset (container-before-offset args info env vec))
          (count-expr (container-named-expr args 'count))
          (count (if count-expr (container-eval-expr count-expr env) 1))
@@ -352,6 +436,7 @@
 
 (define (container-op-delete args info env)
   (let* ((vec (container-vector-expr args env))
+         (_ (container-check-tampering! vec))
          (index-expr (container-named-expr args 'index))
          (pos-expr (container-named-expr args 'position))
          (positions (container-positional-exprs args))
@@ -368,6 +453,7 @@
 
 (define (container-op-delete-first args info env)
   (let* ((vec (container-vector-expr args env))
+         (_ (container-check-tampering! vec))
          (count-expr (container-arg-expr args 'count 1))
          (count (if count-expr (container-eval-expr count-expr env) 1)))
     (container-delete-range! vec 0 count info)
@@ -375,6 +461,7 @@
 
 (define (container-op-delete-last args info env)
   (let* ((vec (container-vector-expr args env))
+         (_ (container-check-tampering! vec))
          (count-expr (container-arg-expr args 'count 1))
          (count (if count-expr (container-eval-expr count-expr env) 1))
          (n (container-length vec)))
@@ -384,6 +471,7 @@
 (define (container-op-clear args info env)
   (let ((vec (container-vector-expr args env)))
     (container-set-items! vec (make-vector 0))
+    (container-storage-set-tampered! (container-vector-storage vec) #f)
     #f))
 
 (define (container-op-reserve args info env)
@@ -477,6 +565,7 @@
 
 (define (container-op-reverse-elements args info env)
   (let* ((vec (container-vector-expr args env))
+         (_ (container-check-tampering! vec))
          (items (container-items vec))
          (n (vector-length items)))
     (let loop ((i 0) (j (- n 1)))
@@ -514,6 +603,60 @@
          (source (container-eval-expr source-expr env)))
     (copy-value source)))
 
+(define (container-op-reference args info env constant?)
+  (let* ((vec (container-vector-expr args env))
+         (named-index (container-named-expr args 'index))
+         (named-position (container-named-expr args 'position))
+         (positions (container-positional-exprs args))
+         (key-expr (cond (named-index named-index)
+                         (named-position named-position)
+                         ((>= (length positions) 2) (cadr positions))
+                         (else (ada-internal-error "Reference missing position"))))
+         (key (container-eval-expr key-expr env))
+         (offset (container-key-offset key info))
+         (location (container-element-location vec offset info))
+         (ref-type (if constant?
+                       (container-info-constant-reference-type info)
+                       (container-info-reference-type info)))
+         (access-type (container-info-element-access-type info))
+         (access (make-access-value access-type location)))
+    (make-record-value
+     ref-type
+     (list (cons 'element (make-cell access-type #t access))))))
+
+(define (container-op-iterate args info env)
+  (let* ((vec (container-vector-expr args env))
+         (start-expr (container-arg-expr args 'start 1))
+         (start (and start-expr (container-eval-expr start-expr env))))
+    (container-storage-set-tampered! (container-vector-storage vec) #t)
+    (vector 'container-vector-iterator info vec start)))
+
+(define (container-iterator? value)
+  (and (vector? value) (>= (vector-length value) 4)
+       (eq? (vector-ref value 0) 'container-vector-iterator)))
+
+(define (container-vector-iterator-cursors iter reverse?)
+  (let* ((info (vector-ref iter 1))
+         (vec (vector-ref iter 2))
+         (start (vector-ref iter 3))
+         (n (container-length vec))
+         (start-offset
+          (cond
+            ((and (container-cursor-value? start)
+                  (container-cursor-storage start))
+             (container-cursor-index start))
+            ((container-cursor-value? start) -1)
+            (reverse? (- n 1))
+            (else 0))))
+    (let loop ((offset start-offset) (acc '()))
+      (if (or (< offset 0) (>= offset n))
+          (reverse acc)
+          (loop (+ offset (if reverse? -1 1))
+                (cons (container-cursor-at vec offset info) acc))))))
+
+(define (container-vector-iterator-cursor-type iter)
+  (container-info-cursor-type (vector-ref iter 1)))
+
 (define (execute-container-op op info arg-asts caller-env)
   (case op
     ((append) (container-op-append arg-asts info caller-env))
@@ -547,6 +690,9 @@
     ((find_index) (container-op-find-index arg-asts info caller-env #f))
     ((reverse_find_index) (container-op-find-index arg-asts info caller-env #t))
     ((copy) (container-op-copy arg-asts info caller-env))
+    ((reference) (container-op-reference arg-asts info caller-env #f))
+    ((constant_reference) (container-op-reference arg-asts info caller-env #t))
+    ((iterate) (container-op-iterate arg-asts info caller-env))
     (else (ada-internal-error
            (string-append "unsupported container operation "
                           (symbol->string op))))))
@@ -577,8 +723,20 @@
           (make-container-cursor-type
            (string->symbol (string-append pkg ".cursor"))
            vector-type))
-         (info (container-info vector-type cursor-type index-type
-                               element-type first-index))
+         (element-access-type
+          (make-access-type
+           (string->symbol (string-append pkg ".element_access"))
+           element-type))
+         (constant-ref-type
+          (make-record-type
+           (string->symbol (string-append pkg ".constant_reference_type"))
+           (list (list 'element element-access-type))))
+         (ref-type
+          (make-record-type
+           (string->symbol (string-append pkg ".reference_type"))
+           (list (list 'element element-access-type))))
+         (info (list vector-type cursor-type index-type element-type
+                     first-index constant-ref-type ref-type element-access-type))
          (no-index (- first-index 1))
          (vector-param (list 'container 'in-out vector-type #t))
          (broad-params
@@ -594,11 +752,14 @@
                 (list 'capacity 'in index-type #t)
                 (list 'i 'in index-type #t)
                 (list 'j 'in index-type #t)
+                (list 'start 'in cursor-type #t)
                 (list 'container 'in-out vector-type #t))))
     (mark-tagged-type! (type-name vector-type) #f)
     (mark-tagged-type! (type-name cursor-type) #f)
     (define-type! 'vector vector-type (list frame))
     (define-type! 'cursor cursor-type (list frame))
+    (define-type! 'constant_reference_type constant-ref-type (list frame))
+    (define-type! 'reference_type ref-type (list frame))
     (define-object! 'empty_vector
                     (make-cell vector-type #f
                                (make-container-vector-value
@@ -654,7 +815,10 @@
       (list 'next 'next cursor-type)
       (list 'previous 'previous cursor-type)
       (list 'has_element 'has_element (lookup-type 'boolean env))
-      (list 'copy 'copy vector-type)))
+      (list 'copy 'copy vector-type)
+      (list 'constant_reference 'constant_reference constant-ref-type)
+      (list 'reference 'reference ref-type)
+      (list 'iterate 'iterate vector-type)))
     (register-package-frame! name frame)
     (mirror-package! name frame env)))
 ))

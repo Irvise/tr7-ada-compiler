@@ -592,9 +592,12 @@ documented below and in `docs/known-issues.md`.
   `Replace_Element`, `Insert`, `Delete`/`Delete_First`/`Delete_Last`,
   `Clear`, `Reverse_Elements`, `Contains`, `Find`/`Reverse_Find`,
   `Find_Index`/`Reverse_Find_Index`, `To_Cursor`/`To_Index`, `Next`,
-  `Previous`, `Has_Element`, and `Copy`, including Ada prefixed method
-  calls. Other vector operations (sorting, references, iterators, assignment,
-  move, resizing, and iterator loops) are not yet implemented.
+  `Previous`, `Has_Element`, `Reference`/`Constant_Reference` with
+  `Reference_Type`/`Constant_Reference_Type`, `Iterate`, container indexing,
+  and `for ... of` loops over vectors, including Ada prefixed method calls.
+  Tampering checks are coarse and reset by `Clear`. `Generic_Sorting`,
+  assignment/move/resizing operations and full tampering finalization are not
+  yet implemented.
 - `Ada.Synchronous_Task_Control`: `Suspension_Object`, `Set_True`,
   `Set_False`, `Current_State`, and `Suspend_Until_True`, including
   cooperative suspension and wakeup of a waiting task.

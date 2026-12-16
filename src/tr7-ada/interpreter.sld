@@ -6171,6 +6171,11 @@
             (cond
               ((array-value? value) (eval-index value args env))
               ((string? value) (eval-string-index value args env))
+              ((container-vector-value? value)
+               (let ((values (eval-positional-values args env)))
+                 (if (not (= (length values) 1))
+                     (ada-internal-error "vector indexing needs one index")
+                     (container-vector-index-value value (car values)))))
               ((access-value? value)
                (call-object (dereference-access value)))
               ((vector? value) (eval-procedure-call value args env))
@@ -9777,24 +9782,30 @@
                         (location-set! source value)))))))))))
     ((and (pair? expr) (eq? (car expr) 'apply))
      (or (location-of-object expr env)
-         (let* ((base-expr (cadr expr))
-                (args (caddr expr))
-                (raw-base (eval-expr base-expr env))
-                (base (if (access-value? raw-base)
-                          (dereference-access raw-base)
-                          raw-base))
-                (values (eval-positional-values args env)))
-           (if (null? values)
-               (ada-internal-error "an index is required for assignment"))
-           (let* ((base-location (location-of-object base-expr env))
-                  (mutable (if (access-value? raw-base)
-                               #t
-                               (if base-location
-                                   (location-mutable? base-location)
-                                   #t)))
-                  (index (car values)))
-             (cond
-               ((array-value? base)
+         (let ((possible (guard (e (#t 'failed)) (eval-expr expr env))))
+           (if (and (not (eq? possible 'failed))
+                    (container-reference-value? possible))
+               (container-reference-location possible)
+               (let* ((base-expr (cadr expr))
+                      (args (caddr expr))
+                      (raw-base (eval-expr base-expr env))
+                      (base (if (access-value? raw-base)
+                                (dereference-access raw-base)
+                                raw-base))
+                      (values (eval-positional-values args env)))
+                 (if (null? values)
+                     (ada-internal-error "an index is required for assignment"))
+                 (let* ((base-location (location-of-object base-expr env))
+                        (mutable (if (access-value? raw-base)
+                                     #t
+                                     (if base-location
+                                         (location-mutable? base-location)
+                                         #t)))
+                        (index (car values)))
+                   (cond
+                     ((container-vector-value? base)
+                      (container-vector-index-location base index))
+                     ((array-value? base)
                 (let ((inner (array-lvalue base values mutable)))
                   (if (and base-location
                            (not (access-value? raw-base)))
@@ -9818,7 +9829,7 @@
                 (ada-internal-error
                  (string-append "indexed target is not an array: "
                                 (display-to-string base) " expr="
-                                (display-to-string expr)))))))))
+                                (display-to-string expr)))))))))))
     (else (ada-internal-error
            (string-append "invalid assignment target: "
                           (display-to-string expr))))))
@@ -10462,10 +10473,13 @@
                                        formal-location name)
                                  copy-outs))))))
             (else
-             (let ((value (copy-value
-                           (require-type type
-                                         (eval-expr-typed arg caller-env type)
-                                         (symbol->string name)))))
+             (let* ((raw (eval-expr-typed arg caller-env type))
+                    (raw (if (container-reference-value? raw)
+                             (location-get (container-reference-location raw))
+                             raw))
+                    (value (copy-value
+                            (require-type type raw
+                                          (symbol->string name)))))
                (when (record-value? value)
                  (record-value-set-constrained! value #t))
                (register-string-bound-for-type! type value)
@@ -12369,6 +12383,27 @@
                        (string-upper-bound value)))
     (else type)))
 
+(define (execute-container-iterator-for var iterator reverse? body env)
+  (let ((cursors (container-vector-iterator-cursors iterator reverse?))
+        (cursor-type (container-vector-iterator-cursor-type iterator)))
+    (let loop ((cs cursors))
+      (if (null? cs)
+          'normal
+          (let* ((frame (make-frame))
+                 (current (car cs))
+                 (location
+                  (make-location cursor-type #f
+                                 (lambda () current)
+                                 (lambda (v) (set! current v)))))
+            (define-object! var location (list frame))
+            (let ((signal (execute-statements body (cons frame env))))
+              (cond
+                ((eq? signal 'normal) (loop (cdr cs)))
+                ((and (pair? signal) (eq? (car signal) 'exit)
+                      (or (not (cadr signal)) (eq? (cadr signal) #f)))
+                 'normal)
+                (else signal))))))))
+
 (define (execute-statement stmt env)
   (set! *current-stmt* stmt)
   (case (car stmt)
@@ -12464,6 +12499,8 @@
             (range-type (if (or (scalar-type? range) (enum-type? range))
                             range
                             #f)))
+       (if (container-iterator? range)
+           (execute-container-iterator-for var range reverse? body env)
        (call-with-values
         (lambda () (range->bounds range))
         (lambda (raw-low raw-high)
@@ -12536,7 +12573,7 @@
                                       (or (not (cadr signal))
                                           (eq? (cadr signal) #f)))
                                  'normal)
-                                (else signal)))))))))))))
+                                (else signal))))))))))))))
     ((for-of)
      (let* ((var (cadr stmt))
             (reverse? (caddr stmt))
@@ -12564,6 +12601,24 @@
                       'normal)
                      (else signal)))))))
        (cond
+         ((container-vector-value? sequence)
+          (let ((locations (container-vector-for-of-locations
+                            sequence reverse?)))
+            (let loop ((rest locations))
+              (if (null? rest)
+                  'normal
+                  (let* ((frame (make-frame))
+                         (location (car rest)))
+                    (define-object! var location (list frame))
+                    (let ((signal (execute-statements body
+                                                      (cons frame env))))
+                      (cond
+                        ((eq? signal 'normal) (loop (cdr rest)))
+                        ((and (pair? signal) (eq? (car signal) 'exit)
+                              (or (not (cadr signal))
+                                  (eq? (cadr signal) #f)))
+                         'normal)
+                        (else signal))))))))
          ((array-value? sequence)
           (let* ((elems (array-value-elems sequence))
                  (elem-type (array-element-type (array-value-type sequence)))
