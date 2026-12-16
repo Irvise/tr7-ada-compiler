@@ -13,6 +13,7 @@
           mark-tagged-type! tagged-type-parent)
   (import (scheme base)
           (scheme char)
+          (scheme file)
           (scheme process-context)
           (tr7-ada util)
           (tr7-ada state)
@@ -327,12 +328,62 @@
               (if (null? (cdr ss)) (car ss) (loop (cdr ss))))))))
 
 (define (install-directories-package! env)
-  (let ((parent (make-frame))
-        (child (make-frame)))
+  (let* ((parent (make-frame))
+         (child (make-frame))
+         (case-kind-type
+          (make-enum-type 'ada.directories.name_case_kind
+                          '(unknown case_sensitive case_insensitive
+                            case_preserving))))
+    (define-type! 'name_case_kind case-kind-type (list parent))
+    (define-object! 'unknown
+                    (make-cell case-kind-type #f
+                               (make-enum-value case-kind-type 0))
+                    (list parent))
+    (define-object! 'case_sensitive
+                    (make-cell case-kind-type #f
+                               (make-enum-value case-kind-type 1))
+                    (list parent))
+    (define-object! 'case_insensitive
+                    (make-cell case-kind-type #f
+                               (make-enum-value case-kind-type 2))
+                    (list parent))
+    (define-object! 'case_preserving
+                    (make-cell case-kind-type #f
+                               (make-enum-value case-kind-type 3))
+                    (list parent))
     (define-proc!
      'current_directory
      (builtin "ada.directories.current_directory"
               (lambda (args) "/tmp"))
+     (list parent))
+    (define-proc!
+     'full_name
+     (builtin "ada.directories.full_name"
+              (lambda (args)
+                (let ((name (car args)))
+                  (when (or (not (string? name)) (string=? name ""))
+                    (directory-name-error!))
+                  (if (directory-starts-slash? name)
+                      name
+                      (string-append "/tmp/" name)))))
+     (list parent))
+    (define-proc!
+     'delete_file
+     (builtin "ada.directories.delete_file"
+              (lambda (args)
+                (let ((name (car args)))
+                  (if (and (string? name) (file-exists? name))
+                      (begin (delete-file name) #f)
+                      (directory-name-error!)))))
+     (list parent))
+    (define-proc!
+     'name_case_equivalence
+     (builtin "ada.directories.name_case_equivalence"
+              (lambda (args)
+                (let ((name (car args)))
+                  (when (or (not (string? name)) (string=? name ""))
+                    (directory-name-error!))
+                  (make-enum-value case-kind-type 1))))
      (list parent))
     (for-each
      (lambda (entry)

@@ -212,7 +212,7 @@
     float short_float long_float long_long_float duration boolean character
     wide_character wide_wide_character string wide_string wide_wide_string
     address file_type file_mode count count_type positive_count field number_base time time_span seconds_count vector cursor
-    suspension_object priority interrupt_priority tag exception_occurrence unbounded_string bounded_string character_set
+    suspension_object priority interrupt_priority name_case_kind tag exception_occurrence unbounded_string bounded_string character_set
     character_sequence character_mapping direction trim_end generator state
     uniformly_distributed complex imaginary result_subtype picture
     decimal_output state_type storage_offset stream_access wide_bounded_string
@@ -347,7 +347,8 @@
     suspension_object default_priority get_priority set_priority
     current_directory is_simple_name is_root_directory_name is_parent_directory_name
     is_current_directory_name is_full_name is_relative_name simple_name containing_directory
-    initial_directory relative_name compose set_true set_false current_state suspend_until_true
+    initial_directory relative_name compose full_name delete_file name_case_equivalence
+    name_case_kind unknown case_sensitive case_insensitive case_preserving set_true set_false current_state suspend_until_true
     append prepend first last first_element last_element first_index last_index empty_vector no_element no_index
     capacity reserve_capacity is_empty element replace_element insert delete delete_first delete_last
     reverse_elements contains find reverse_find find_index reverse_find_index has_element to_cursor to_index next previous
