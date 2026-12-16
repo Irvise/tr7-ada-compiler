@@ -148,6 +148,31 @@
     record-value-tag
     record-value-set-tag!
     record-field-location
+    make-container-vector-type
+    container-vector-type?
+    container-vector-type-element
+    container-vector-type-index
+    container-vector-type-eq
+    container-vector-type-first
+    make-container-vector-value
+    container-vector-value?
+    container-vector-value-type
+    container-vector-storage
+    make-container-storage
+    container-storage?
+    container-storage-capacity
+    container-storage-items
+    container-storage-set-capacity!
+    container-storage-set-items!
+    make-container-cursor-type
+    container-cursor-type?
+    container-cursor-type-vector
+    make-container-cursor-value
+    container-cursor-value?
+    container-cursor-value-type
+    container-cursor-storage
+    container-cursor-index
+    container-cursor-set-index!
     discrete-position)
   (import (scheme base)
           (scheme char)
@@ -524,6 +549,45 @@
         (cdr entry)
         (raise-constraint! (string-append "no record component "
                                          (symbol->string field))))))
+
+(define (make-container-vector-type name element-type index-type eq-proc first)
+  (list 'container-vector name element-type index-type eq-proc first))
+(define (container-vector-type? t)
+  (and (pair? t) (eq? (car t) 'container-vector)))
+(define (container-vector-type-element t) (caddr t))
+(define (container-vector-type-index t) (cadddr t))
+(define (container-vector-type-eq t) (list-ref t 4))
+(define (container-vector-type-first t) (list-ref t 5))
+(define (make-container-storage capacity items)
+  (vector 'container-storage capacity items))
+(define (container-storage? v)
+  (and (vector? v) (>= (vector-length v) 3)
+       (eq? (vector-ref v 0) 'container-storage)))
+(define (container-storage-capacity v) (vector-ref v 1))
+(define (container-storage-items v) (vector-ref v 2))
+(define (container-storage-set-capacity! v n) (vector-set! v 1 n))
+(define (container-storage-set-items! v items) (vector-set! v 2 items))
+(define (make-container-vector-value type storage)
+  (vector 'container-vector type storage))
+(define (container-vector-value? v)
+  (and (vector? v) (>= (vector-length v) 3)
+       (eq? (vector-ref v 0) 'container-vector)))
+(define (container-vector-value-type v) (vector-ref v 1))
+(define (container-vector-storage v) (vector-ref v 2))
+(define (make-container-cursor-type name vector-type)
+  (list 'container-cursor name vector-type))
+(define (container-cursor-type? t)
+  (and (pair? t) (eq? (car t) 'container-cursor)))
+(define (container-cursor-type-vector t) (caddr t))
+(define (make-container-cursor-value type storage index)
+  (vector 'container-cursor type storage index))
+(define (container-cursor-value? v)
+  (and (vector? v) (>= (vector-length v) 4)
+       (eq? (vector-ref v 0) 'container-cursor)))
+(define (container-cursor-value-type v) (vector-ref v 1))
+(define (container-cursor-storage v) (vector-ref v 2))
+(define (container-cursor-index v) (vector-ref v 3))
+(define (container-cursor-set-index! v index) (vector-set! v 3 index))
 
 ;; ---------------------------------------------------------------------------
 ;;; Type checking

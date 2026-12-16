@@ -585,6 +585,16 @@ documented below and in `docs/known-issues.md`.
   `Time_Span_First`/`Last`/`Zero`/`Unit`, comparisons and arithmetic,
   `Clock` (monotonic simulated ticks), `Time_Of`, `Split`, `To_Duration`,
   `To_Time_Span`, `Nanoseconds`, `Microseconds`, and `Milliseconds`.
+- Core `Ada.Containers.Vectors`: generic `Vector`/`Cursor` types,
+  `Empty_Vector`, `No_Element`, `No_Index`, `Append`, `Prepend`, `Length`,
+  `Is_Empty`, `Capacity`/`Reserve_Capacity`, `First_Index`/`Last_Index`,
+  `First`/`Last`, `First_Element`/`Last_Element`, `Element`,
+  `Replace_Element`, `Insert`, `Delete`/`Delete_First`/`Delete_Last`,
+  `Clear`, `Reverse_Elements`, `Contains`, `Find`/`Reverse_Find`,
+  `Find_Index`/`Reverse_Find_Index`, `To_Cursor`/`To_Index`, `Next`,
+  `Previous`, `Has_Element`, and `Copy`, including Ada prefixed method
+  calls. Other vector operations (sorting, references, iterators, assignment,
+  move, resizing, and iterator loops) are not yet implemented.
 - `Ada.Synchronous_Task_Control`: `Suspension_Object`, `Set_True`,
   `Set_False`, `Current_State`, and `Suspend_Until_True`, including
   cooperative suspension and wakeup of a waiting task.

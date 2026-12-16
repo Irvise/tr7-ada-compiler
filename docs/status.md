@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-270 passed, 0 failed, 0 skipped
+271 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -145,6 +145,7 @@ Covered by the differential suite:
 | `complex_power_signed_zeros` | floating `'Signed_Zeros` attribute and complex `"**"` with complex/named exponent operands |
 | `real_time_ops` | `Ada.Real_Time` time/span arithmetic, comparisons, conversions, `Split`, `Time_Of`, and monotonic `Clock` |
 | `synchronous_task_control` | `Ada.Synchronous_Task_Control` suspension state, `Set_True`/`Set_False`, `Suspend_Until_True`, and task wakeup |
+| `containers_vectors` | core `Ada.Containers.Vectors` vectors, cursors, append/prepend, insert/delete, indexing, search, copy, and prefixed operations |
 | `delta_aggregates` | Ada 2022 record, array and string delta aggregates |
 | `base_conversion` | `T'Base(X)` view conversions and predicate-aware membership after ignored assertion policy |
 | `controlled_return` | controlled function result adjustment before local finalization and returned access-valued components surviving finalization |

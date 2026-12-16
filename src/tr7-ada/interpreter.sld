@@ -34,6 +34,7 @@
           (tr7-ada formatting)
           (tr7-ada runtime-values)
           (tr7-ada tasking)
+          (tr7-ada containers)
           (tr7-ada names)
           (tr7-ada checks)
           (tr7-ada parser))
@@ -612,6 +613,17 @@
   (let ((entry (assq name (frame-slot frame 1))))
     (and entry (cdr entry))))
 
+(define (container-actual-spec actuals name position)
+  (or (let loop ((as actuals))
+        (cond ((null? as) #f)
+              ((and (pair? (car as))
+                    (eq? (car (car as)) 'generic-actual)
+                    (eq? (cadr (car as)) name))
+               (car as))
+              (else (loop (cdr as)))))
+      (and (< position (length actuals))
+           (list-ref actuals position))))
+
 (define (install-generic-complex-elementary-package!
          name frame env package-name)
   (let* ((resolved (or (expand-package-alias package-name) package-name))
@@ -958,9 +970,13 @@
                   *modular-types*))
       (register-package-frame! 'ada.streams stream-frame)
       (mirror-package! 'ada.streams stream-frame env))
-    (let ((hash-type
+    (let ((count-type
+           (make-scalar-type 'ada.containers.count_type 'integer
+                             0 4294967295))
+          (hash-type
            (make-scalar-type 'ada.containers.hash_type 'integer
                              0 4294967295)))
+      (define-type! 'count_type count-type (list containers-frame))
       (define-type! 'hash_type hash-type (list containers-frame))
       (set! *modular-types*
             (cons (cons 'ada.containers.hash_type 4294967296)
@@ -969,6 +985,7 @@
       (mirror-package! 'ada.containers containers-frame env))))
 
 (define (make-global-environment)
+  (set-container-evaluators! eval-expr eval-lvalue default-value)
   (set! *predefined-exceptions* '())
   (let ((env (list (make-frame))))
     (define-type! 'integer
@@ -2123,6 +2140,11 @@
                                           "record component")
                             value)))))
              fields))))
+    ((container-vector)
+     (make-container-vector-value
+      type (make-container-storage 0 (make-vector 0))))
+    ((container-cursor)
+     (make-container-cursor-value type #f -1))
     (else (ada-internal-error (string-append "cannot default this type: " (display-to-string type))))))
 
 
@@ -4686,6 +4708,16 @@
 
 (define (prefixed-prefix-info prefix-value env . expr-arg)
   (cond
+    ((container-vector-value? prefix-value)
+     (let ((type (container-vector-value-type prefix-value)))
+       (and (container-vector-type? type)
+            (assq (type-name type) *tagged-type-parents*)
+            (list #f type))))
+    ((container-cursor-value? prefix-value)
+     (let ((type (container-cursor-value-type prefix-value)))
+       (and (container-cursor-type? type)
+            (assq (type-name type) *tagged-type-parents*)
+            (list #f type))))
     ((record-value? prefix-value)
      (let ((type (record-value-type prefix-value)))
        (and (record-type? type)
@@ -4740,6 +4772,8 @@
       ((class-wide-type? type)
        (type-name (class-wide-base type)))
       ((record-type? type) (type-name type))
+      ((container-vector-type? type) (type-name type))
+      ((container-cursor-type? type) (type-name type))
       (else #f))))
 
 (define (prefixed-param-compatible? prefix-type param)
@@ -10462,6 +10496,14 @@
 
 (define (call-closure proc arg-asts caller-env)
   (if (and (pair? (procedure-body proc))
+           (eq? (car (procedure-body proc)) 'container-op))
+      (execute-container-op (cadr (procedure-body proc))
+                            (caddr (procedure-body proc))
+                            arg-asts caller-env)
+      (call-closure-general proc arg-asts caller-env)))
+
+(define (call-closure-general proc arg-asts caller-env)
+  (if (and (pair? (procedure-body proc))
            (eq? (car (procedure-body proc)) 'unchecked-deallocate))
       (if (or (null? arg-asts) (not (eq? (caar arg-asts) 'pos)))
           (ada-internal-error "Unchecked_Deallocation needs an access object")
@@ -10654,6 +10696,8 @@
     ((access-value? value) (access-value-type value))
         ((array-value? value) (array-value-type value))
         ((record-value? value) (record-value-type value))
+        ((container-vector-value? value) (container-vector-value-type value))
+        ((container-cursor-value? value) (container-cursor-value-type value))
         ((imaginary-value? value) (imaginary-value-type value))
         ((random-generator? value) (random-generator-type value))
         ((random-state? value) (random-state-type value))
@@ -11800,6 +11844,16 @@
                 (package-name (actual-package-name actual-specs env)))
            (install-generic-complex-io-package!
             name frame env package-name)))
+        ((or (eq? resolved 'ada.containers.vectors)
+             (eq? (symbol-last-suffix resolved) 'vectors))
+         (let* ((frame (make-frame))
+                (index-spec (container-actual-spec actual-specs 'index_type 0))
+                (element-spec (container-actual-spec actual-specs 'element_type 1))
+                (index-type (resolve-type-spec
+                             (generic-type-actual-spec index-spec) env))
+                (element-type (resolve-type-spec
+                               (generic-type-actual-spec element-spec) env)))
+           (install-vectors-package! name frame env index-type element-type)))
         ((or (eq? resolved 'generic_elementary_functions)
              (eq? (symbol-last-suffix resolved)
                   'generic_elementary_functions))

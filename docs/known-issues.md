@@ -130,9 +130,12 @@ authoritative feature matrix is `docs/compiler.md`.
   streams, numeric Get, Integer_IO/Modular_IO/Float_IO/Fixed_IO/Decimal_IO/
   Enumeration_IO formatting and input, Float_Random/Discrete_Random,
   scalar elementary functions, Complex_Types/Complex_Elementary_Functions,
-  and `Ada.Text_IO.Complex_IO` complex file/string I/O are implemented;
-  other Text_IO child packages, complex arrays, matrices/vectors, containers
-  and other library packages are absent. The random generator sequence and state encoding are
+  and `Ada.Text_IO.Complex_IO` complex file/string I/O are implemented.
+  A core `Ada.Containers.Vectors` package supports vectors, cursors, common
+  mutation/search operations and prefixed notation; other container packages,
+  reference/iterator types and generic sorting remain absent, as do other
+  Text_IO child packages, complex arrays, matrices/vectors and other library
+  packages. The random generator sequence and state encoding are
   implementation defined and do not match GNAT's Mersenne Twister
   byte-for-byte. Scalar and complex elementary functions delegate to host
   floating-point math operations, with Ada-compatible argument checks and
