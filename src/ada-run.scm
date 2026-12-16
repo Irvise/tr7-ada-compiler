@@ -12,6 +12,7 @@
         (tr7-ada util)
         (tr7-ada lexer)
         (tr7-ada parser)
+        (tr7-ada checks)
         (tr7-ada interpreter))
 
 (define (usage)

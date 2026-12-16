@@ -29,8 +29,8 @@ A minimal `Report` support package and selected ACATS foundation packages are
 provided under `tests/acats/support/`. Many
 ACATS tests still use features outside the supported subset, so expect early
 failures. A test is only meaningful once `docs/compiler.md` lists the features
-it needs. For example, `tools/run-acats.sh c32001a` currently stops at a
-constrained enumeration object initialisation.
+it needs. For example, `tools/run-acats.sh cxaia03` currently stops at an
+unsupported indefinite map package.
 
 Known passes are tracked in `tests/acats/passing.txt` (1081 tests currently).
 
@@ -44,4 +44,4 @@ Known passes are tracked in `tests/acats/passing.txt` (1081 tests currently).
 5. Genuinely concurrent tasking and protected objects.
 6. The full predefined environment (`Ada.*` library), including host
    filesystem I/O.
-7. Run ACATS by category and triage remaining failures.
+7. Continue triaging ACATS failures beyond the curated passing list.

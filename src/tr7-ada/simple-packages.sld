@@ -672,8 +672,9 @@
               (lambda (args)
                 (let ((entry (environment-variable-entry (car args))))
                   (cond
-                    (entry (cdr entry))
-                    ((>= (length args) 2) (cadr args))
+                    (entry (string-copy (cdr entry)))
+                    ((>= (length args) 2)
+                     (string-copy (cadr args)))
                     (else
                      (raise-constraint!
                       "environment variable does not exist"))))))
@@ -682,8 +683,8 @@
      'set
      (builtin "ada.environment_variables.set"
               (lambda (args)
-                (let ((name (car args))
-                      (value (cadr args)))
+                (let ((name (string-copy (car args)))
+                      (value (string-copy (cadr args))))
                   (set! *environment-variables*
                         (cons (cons name value)
                               (environment-variable-remove name)))
@@ -707,6 +708,16 @@
     (register-package-frame! 'ada.environment_variables frame)
     (mirror-package! 'ada.environment_variables frame env)))
 
+(define (exception-id-name value)
+  (cond
+    ((ada-exception-condition? value)
+     (string-upcase
+      (symbol->string (exception-object-name (cadr value)))))
+    ((exception-object? value)
+     (string-upcase
+      (symbol->string (exception-object-name value))))
+    (else "")))
+
 (define (install-exceptions-package! env)
   (let* ((frame (make-frame))
          (occurrence-type (list 'exception-occurrence
@@ -726,12 +737,7 @@
      'exception_name
      (builtin "ada.exceptions.exception_name"
               (lambda (args)
-                (let ((value (car args)))
-                  (if (ada-exception-condition? value)
-                      (string-upcase
-                       (symbol->string
-                        (exception-object-name (cadr value))))
-                      ""))))
+                (exception-id-name (car args))))
      (list frame))
     (define-proc!
      'exception_message
@@ -749,15 +755,11 @@
      (builtin "ada.exceptions.exception_information"
               (lambda (args)
                 (let ((value (car args)))
-                  (if (ada-exception-condition? value)
-                      (string-append
-                       (string-upcase
-                        (symbol->string
-                         (exception-object-name (cadr value))))
-                       ": "
-                       (if (and (caddr value) (string? (caddr value)))
-                           (caddr value) ""))
-                      ""))))
+                  (string-append
+                   (exception-id-name value) ": "
+                   (if (and (ada-exception-condition? value)
+                            (caddr value) (string? (caddr value)))
+                       (caddr value) "")))))
      (list frame))
     (define-proc!
      'reraise_occurrence

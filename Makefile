@@ -13,7 +13,7 @@ all: host
 
 host: $(TR7I)
 
-$(TR7I): $(TR7_DIR)/tr7.c $(TR7_DIR)/tr7.h
+$(TR7I): $(TR7_DIR)/tr7.c $(TR7_DIR)/tr7.h $(TR7_DIR)/Makefile
 	@mkdir -p $(BUILD)
 	$(MAKE) -C $(TR7_DIR) tr7i
 	cp $(TR7_DIR)/tr7i $@

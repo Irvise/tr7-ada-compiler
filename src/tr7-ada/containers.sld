@@ -573,6 +573,7 @@
 
 (define (container-op-replace-element args info env)
   (let* ((vec (container-vector-expr args env))
+         (_ (container-check-tampering! vec))
          (positions (container-positional-exprs args))
          (named-index (container-named-expr args 'index))
          (named-position (container-named-expr args 'position))
@@ -856,13 +857,6 @@
      ref-type
      (list (cons 'element (make-cell access-type #t access))))))
 
-(define (container-op-iterate args info env)
-  (let* ((vec (container-vector-expr args env))
-         (start-expr (container-arg-expr args 'start 1))
-         (start (and start-expr (container-eval-expr start-expr env))))
-    (container-storage-set-tampered! (container-vector-storage vec) #t)
-    (vector 'container-vector-iterator info vec start)))
-
 (define (container-iterator? value)
   (and (vector? value) (>= (vector-length value) 4)
        (eq? (vector-ref value 0) 'container-vector-iterator)))
@@ -997,7 +991,9 @@
                           (let ((ps (container-positional-exprs args)))
                             (and (pair? ps) (cadr ps)))))
          (source (container-eval-expr source-expr env)))
+    (container-check-capacity! target (container-length source))
     (container-set-items! target (container-copy-items (container-items source)))
+    (container-storage-set-tampered! (container-vector-storage target) #f)
     #f))
 
 (define (container-op-move args info env)
@@ -1006,13 +1002,16 @@
                           (let ((ps (container-positional-exprs args)))
                             (and (pair? ps) (cadr ps)))))
          (source (container-eval-expr source-expr env)))
+    (container-check-capacity! target (container-length source))
     (container-set-items! target (container-copy-items (container-items source)))
+    (container-storage-set-tampered! (container-vector-storage target) #f)
     (container-set-items! source (make-vector 0))
     (container-storage-set-tampered! (container-vector-storage source) #f)
     #f))
 
 (define (container-op-set-length args info env)
   (let* ((vec (container-vector-expr args env))
+         (_ (container-check-tampering! vec))
          (expr (container-arg-expr args 'length 1))
          (length (container-eval-expr expr env))
          (items (container-items vec))
@@ -1243,14 +1242,19 @@
                (n (vector-length src)))
           (let loop ((i 0) (acc acc))
             (if (>= i n) acc
-                (loop (+ i 1) (cons (vector-ref src i) acc)))))
-        (cons value acc)))
+                (loop (+ i 1)
+                      (cons (copy-value (vector-ref src i)) acc)))))
+        (cons (copy-value value) acc)))
   (let* ((vals (reverse
                 (append-values right (append-values left '()))))
          (items (list->vector vals))
-         (n (length vals)))
+         (n (length vals))
+         (cap (and (container-vector-type? type)
+                   (container-vector-type-capacity type))))
+    (when (and (number? cap) (> n cap))
+      (raise-capacity-error! "concatenation exceeds bounded capacity"))
     (make-container-vector-value
-     type (make-container-storage n items))))
+     type (make-container-storage (if (number? cap) cap n) items))))
 
 (define *vector-package-registry* '())
 (define (register-vector-package! name info)
@@ -1315,7 +1319,7 @@
 (define (list-node-value node)
   (location-get (record-field-location node 'value)))
 (define (list-node-set-value! node value)
-  (location-set! (record-field-location node 'value) value))
+  (location-set! (record-field-location node 'value) (copy-value value)))
 (define (list-node-location node)
   (record-field-location node 'value))
 (define (list-make-node info value)
@@ -1336,6 +1340,13 @@
             (else (loop (+ i 1)))))))
 (define (list-valid-node? vec node)
   (and node (list-node-index (list-items vec) node) #t))
+(define (list-cursor-live? cursor)
+  (and (container-cursor-value? cursor)
+       (container-cursor-storage cursor)
+       (let* ((storage (container-cursor-storage cursor))
+              (node (list-cursor-node cursor))
+              (items (container-storage-items storage)))
+         (and node (list-node-index items node) #t))))
 (define (list-cursor-at vec node info)
   (if node
       (make-container-cursor-value
@@ -1448,8 +1459,7 @@
 (define (list-op-element args info env)
   (let* ((pos-expr (container-arg-expr args 'position 0))
          (cursor (container-eval-expr pos-expr env)))
-    (if (or (not (container-cursor-value? cursor))
-            (not (list-cursor-node cursor)))
+    (if (not (list-cursor-live? cursor))
         (raise-constraint! "Element applied to No_Element")
         (copy-value (list-node-value (list-cursor-node cursor))))))
 (define (list-op-clear args info env)
@@ -1479,17 +1489,20 @@
 (define (list-op-previous args info env) (list-op-next args info env #t))
 (define (list-op-has-element args info env)
   (let* ((expr (container-arg-expr args 'position 0))
-         (cursor (container-eval-expr expr env))
-         (node (and (container-cursor-value? cursor) (list-cursor-node cursor)))
-         (storage (and (container-cursor-value? cursor) (container-cursor-storage cursor))))
-    (and node storage #t)))
+         (cursor (container-eval-expr expr env)))
+    (list-cursor-live? cursor)))
 (define (list-op-replace args info env)
   (let* ((vec (container-vector-expr args env))
          (pos-expr (container-arg-expr args 'position 1))
          (cursor (container-eval-expr pos-expr env))
          (node (and (container-cursor-value? cursor) (list-cursor-node cursor)))
          (item (container-eval-expr (container-arg-expr args 'new_item 2) env)))
-    (when (not (and node (list-valid-node? vec node)))
+    (container-check-tampering! vec)
+    (when (not (and node
+                    (container-cursor-storage cursor)
+                    (eq? (container-cursor-storage cursor)
+                         (container-vector-storage vec))
+                    (list-valid-node? vec node)))
       (raise-constraint! "Replace_Element invalid cursor"))
     (list-node-set-value! node item)
     #f))
@@ -1502,7 +1515,8 @@
          (callback (container-callback-procedure
                     (container-eval-expr (container-arg-expr args 'process 2) env)))
          (saved (and storage (container-storage-tampered? storage))))
-    (when (not node) (raise-constraint! "Query/Update_Element No_Element"))
+    (when (not (and node storage vec (list-valid-node? vec node)))
+      (raise-constraint! "Query/Update_Element No_Element"))
     (container-storage-set-tampered! storage #t)
     (guard (e (#t (container-storage-set-tampered! storage saved) (raise e)))
       (container-call-location callback (list-node-location node) env))
@@ -1549,7 +1563,11 @@
                     (list-cursor-node cursor)))
          (storage (and (container-cursor-value? cursor)
                        (container-cursor-storage cursor))))
-    (when (or (not node) (not storage))
+    (when (or (not node) (not storage)
+              (not (list-valid-node?
+                    (make-container-vector-value
+                     (container-info-vector-type info) storage)
+                    node)))
       (raise-constraint! "Reference applied to No_Element"))
     (let* ((location (list-node-location node))
            (ref-type (if constant?
@@ -1584,7 +1602,9 @@
                   (or (container-named-expr args 'source)
                       (let ((ps (container-positional-exprs args)))
                         (and (pair? ps) (cadr ps)))) env)))
+    (container-check-capacity! target (list-length source))
     (list-set-items! target (list-copy-items info source))
+    (container-storage-set-tampered! (container-vector-storage target) #f)
     #f))
 (define (list-op-move args info env)
   (let* ((target (container-vector-expr args env))
@@ -1592,7 +1612,9 @@
                   (or (container-named-expr args 'source)
                       (let ((ps (container-positional-exprs args)))
                         (and (pair? ps) (cadr ps)))) env)))
+    (container-check-capacity! target (list-length source))
     (list-set-items! target (list-copy-items info source))
+    (container-storage-set-tampered! (container-vector-storage target) #f)
     (list-set-items! source (make-vector 0))
     (container-storage-set-tampered! (container-vector-storage source) #f)
     #f))
@@ -1640,6 +1662,12 @@
          (jc (container-eval-expr (container-arg-expr args 'j 2) env))
          (in (list-cursor-node ic)) (jn (list-cursor-node jc)))
     (container-check-tampering! vec)
+    (when (not (and (list-cursor-live? ic) (list-cursor-live? jc)
+                    (eq? (container-cursor-storage ic)
+                         (container-vector-storage vec))
+                    (eq? (container-cursor-storage jc)
+                         (container-vector-storage vec))))
+      (raise-constraint! "Swap invalid cursor"))
     (let ((tmp (list-node-value in)))
       (list-node-set-value! in (list-node-value jn))
       (list-node-set-value! jn tmp))
@@ -2124,6 +2152,13 @@
           (vector-length (container-storage-items
                           (container-cursor-storage cursor))))))
 
+(define (map-cursor-for-container-valid? cursor vec info)
+  (and (map-cursor-index-valid? cursor)
+       (eq? (container-cursor-storage cursor)
+            (container-vector-storage vec))
+       (eq? (type-name (container-cursor-value-type cursor))
+            (type-name (container-info-cursor-type info)))))
+
 (define (map-node-for-cursor info cursor)
   (if (not (map-cursor-index-valid? cursor))
       (raise-constraint! "map cursor does not designate an element")
@@ -2359,18 +2394,14 @@
                        (and (pair? user-ps) (car user-ps))))
          (pos-expr (or named-pos
                        (cond
+                         ((= (length user-ps) 4) (list-ref user-ps 2))
                          ((and (not named-pos) (not named-ins)
                                (= (length user-ps) 3))
                           (caddr user-ps))
-                         ((= (length user-ps) 4) (cadddr user-ps))
                          (else #f))))
          (ins-expr (or named-ins
-                       (cond
-                         ((and (= (length user-ps) 3) (not named-pos)
-                               (not named-ins))
-                          (cadddr user-ps))
-                         ((= (length user-ps) 4) (list-ref user-ps 4))
-                         (else #f))))
+                       (and (= (length user-ps) 4)
+                            (list-ref user-ps 3))))
          (new-expr (or named-new
                        (cond
                          ((and (or named-pos named-ins)
@@ -2426,7 +2457,8 @@
          (items (map-items vec))
          (idx (if (container-cursor-value? target)
                   (let ((i (container-cursor-index target)))
-                    (and (map-cursor-index-valid? target) i))
+                    (and (map-cursor-for-container-valid?
+                          target vec minfo) i))
                   (map-find-index-by-key minfo items target))))
     (if (not idx)
         (raise-constraint! "Replace_Element invalid position")
@@ -2466,7 +2498,8 @@
                     1))
          (items (map-items vec))
          (idx (if (container-cursor-value? target)
-                  (if (map-cursor-index-valid? target)
+                  (if (map-cursor-for-container-valid?
+                       target vec minfo)
                       (container-cursor-index target)
                       #f)
                   (map-find-index-by-key minfo items target))))
@@ -2525,7 +2558,9 @@
          (source (container-eval-expr source-expr env)))
     (map-check-tampering! target)
     (map-check-tampering! source)
+    (container-check-capacity! target (map-length source))
     (map-set-items! target (map-copy-items (map-items source)))
+    (map-clear-ref-tampered! (container-vector-storage target))
     #f))
 
 (define (map-op-move args info env)
@@ -2536,9 +2571,12 @@
          (source (container-eval-expr source-expr env)))
     (map-check-tampering! target)
     (map-check-tampering! source)
+    (container-check-capacity! target (map-length source))
     (map-set-items! target (map-copy-items (map-items source)))
+    (map-clear-ref-tampered! (container-vector-storage target))
     (map-set-items! source (make-vector 0))
     (container-storage-set-tampered! (container-vector-storage source) #f)
+    (map-clear-ref-tampered! (container-vector-storage source))
     #f))
 
 (define (map-op-capacity args info env)
@@ -3382,6 +3420,11 @@
 (define (gk-node-key g node)
   ((gkinfo-key-fn g) (map-node-element node)))
 
+(define (gk-set-node-element! pinfo node value)
+  (if (set-info? pinfo)
+      (set-node-set-element! node value)
+      (map-node-set-element! node value)))
+
 (define (gk-find-index g items key)
   (let ((n (vector-length items)))
     (let loop ((i 0))
@@ -3495,7 +3538,7 @@
          (idx (gk-find-index g items key)))
     (if (not idx)
         (raise-constraint! "Generic_Keys Replace key not found")
-        (set-node-set-element! (vector-ref items idx) new-item))
+        (gk-set-node-element! pinfo (vector-ref items idx) new-item))
     #f))
 
 (define (gk-op-delete args g env exclude?)
@@ -3564,7 +3607,7 @@
                  (lambda (new-value)
                    (let ((new-key ((gkinfo-key-fn g) new-value)))
                      (if (gk-key-equal? g new-key old-key)
-                         (set-node-set-element! node new-value)
+                         (gk-set-node-element! pinfo node new-value)
                          (begin
                            (set-remove-node-from-storage! storage node)
                            (raise-program-error!
@@ -3607,7 +3650,7 @@
       (container-call-location callback (map-node-element-location node) env))
     (let* ((new-element (map-node-element node))
            (new-key ((gkinfo-key-fn g) new-element)))
-      (set-node-set-element! node new-element)
+      (gk-set-node-element! pinfo node new-element)
       (container-storage-set-tampered! storage saved)
       (when (not (gk-key-equal? g new-key old-key))
         (set-remove-node-from-storage! storage node)
@@ -4414,6 +4457,14 @@
         total
         (loop (cdr is) (+ total (length (tree-preorder vec (car is))))))))
 
+(define (tree-node-contained? vec ancestor-id node-id)
+  (let loop ((id node-id))
+    (cond ((or (not (exact-integer? id)) (< id 0)) #f)
+          ((= id ancestor-id) #t)
+          (else
+           (let ((node (tree-alive-node-at vec id)))
+             (and node (loop (tree-node-parent node))))))))
+
 (define (tree-before-id args target-parent-id info env vec)
   (let ((before (tree-cursor-value args 'before info env)))
     (if (and before (container-cursor-value? before)
@@ -4724,7 +4775,7 @@
                     (tree-node-from-cursor cursor info))))
     (let loop ((id (if (exact-integer? start-id) start-id -1)))
       (cond ((< id 0) (tree-no-element info))
-            ((and (> id 0)
+            ((and (>= id 0)
                   (value-equal?
                    (tree-node-value (tree-alive-node-at vec id)) item))
              (tree-cursor-at vec id info))
@@ -4909,6 +4960,13 @@
     (tree-check-tampering! target)
     (tree-check-tampering! source)
     (tree-check-tampering! source-vec)
+    (unless (eq? (container-vector-storage source)
+                 (container-vector-storage source-vec))
+      (raise-constraint! "Source does not contain Source_Parent"))
+    (when (any (lambda (id)
+                 (tree-node-contained? target id target-parent-id))
+               moved-ids)
+      (raise-constraint! "cannot splice children under their descendant"))
     (if (eq? (container-vector-storage target)
              (container-vector-storage source-vec))
         (let ((same-parent? (eq? source-parent target-parent)))
@@ -4965,8 +5023,14 @@
     (tree-check-tampering! target)
     (tree-check-tampering! source)
     (tree-check-tampering! source-vec)
+    (unless (eq? (container-vector-storage source)
+                 (container-vector-storage source-vec))
+      (raise-constraint! "Source does not contain Position"))
     (when (and same-tree? (= source-id 0))
       (raise-constraint! "cannot splice root subtree"))
+    (when (and same-tree?
+               (tree-node-contained? target source-id target-parent-id))
+      (raise-constraint! "cannot splice subtree under its descendant"))
     (when same-tree?
       (let ((old-parent (and (exact-integer? old-parent-id)
                              (>= old-parent-id 0)
@@ -5016,6 +5080,7 @@
     (container-storage-set-items!
      (container-vector-storage target)
      (container-items copied))
+    (tree-clear-ref-tampered! (container-vector-storage target))
     (when move?
       (let* ((storage (container-vector-storage source)))
         (container-storage-set-items!

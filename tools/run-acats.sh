@@ -12,106 +12,21 @@ ACATS_DIR=${ACATS_DIR:-$ROOT/third_party/acats}
 if [ $# -eq 0 ]; then
   [ -f "$ROOT/tests/acats/passing.txt" ] || {
     echo "usage: ACATS_DIR=... tools/run-acats.sh TEST..." >&2; exit 2; }
-  set -- $(grep -v '^#' "$ROOT/tests/acats/passing.txt" | grep -v '^$')
+  set -- $(awk '!/^[[:space:]]*#/ && NF { print $1 }'     "$ROOT/tests/acats/passing.txt")
 fi
 
-# Run tests in parallel. JOBS overrides auto-detection; the automatic default
-# is capped at 8 to avoid oversubscribing memory-bound TR7 processes (and
-# hyperthreaded cores).
-if [ -n "${JOBS:-}" ]; then
-  max_jobs=$JOBS
-else
-  max_jobs=4
-  if command -v nproc >/dev/null 2>&1; then
-    detected=$(nproc 2>/dev/null || :)
-    case "$detected" in
-      ''|*[!0-9]*) ;;
-      *) [ "$detected" -gt 0 ] && max_jobs=$detected ;;
-    esac
-  elif command -v getconf >/dev/null 2>&1; then
-    detected=$(getconf _NPROCESSORS_ONLN 2>/dev/null || :)
-    case "$detected" in
-      ''|*[!0-9]*) ;;
-      *) [ "$detected" -gt 0 ] && max_jobs=$detected ;;
-    esac
-  fi
-  [ "$max_jobs" -gt 8 ] && max_jobs=8
-fi
-case "$max_jobs" in
-  ''|*[!0-9]*)
-    echo "run-acats.sh: JOBS must be a positive integer" >&2
-    exit 2
-    ;;
-esac
-if [ "$max_jobs" -lt 1 ]; then
-  echo "run-acats.sh: JOBS must be a positive integer" >&2
-  exit 2
-fi
-
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/tr7-ada-acats.XXXXXX")
-active_pids=""
-running=0
-
-kill_active() {
-  [ -n "$active_pids" ] || return 0
-  # Workers block on foreground tr7/gnatmake children; terminate descendants
-  # first so interrupting the runner does not leave processes behind.
-  descendants=$(
-    ps -e -o pid= -o ppid= 2>/dev/null | awk -v roots="$active_pids" '
-      BEGIN {
-        n = split(roots, r, " ")
-        for (i = 1; i <= n; i++) { root[r[i] + 0] = 1; mark[r[i] + 0] = 1 }
-      }
-      { pid = $1 + 0; par[pid] = $2 + 0; seen[pid] = 1 }
-      END {
-        changed = 1
-        while (changed) {
-          changed = 0
-          for (p in seen)
-            if (!(p in mark) && (par[p] in mark)) { mark[p] = 1; changed = 1 }
-        }
-        for (p in mark)
-          if (!(p in root)) print p
-      }
-    ' 2>/dev/null || :
-  )
-  for dp in $descendants; do
-    kill "$dp" 2>/dev/null || :
-  done
-  for pid in $active_pids; do
-    kill "$pid" 2>/dev/null || :
-  done
-}
-
-cleanup() {
-  status=$?
-  set +e
-  trap - EXIT INT TERM HUP
-  kill_active
-  for pid in $active_pids; do
-    wait "$pid" 2>/dev/null || :
-  done
-  rm -rf "$TMP"
-  exit "$status"
-}
-trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-trap 'exit 129' HUP
-
-wait_for_slot() {
-  if [ "$running" -lt "$max_jobs" ]; then
-    return 0
-  fi
-  set -- $active_pids
-  first=$1
-  shift
-  active_pids="$*"
-  wait "$first" 2>/dev/null || :
-  running=$((running - 1))
-}
+. "$ROOT/tools/common.sh"
+require_tr7_host
+init_job_runner "$(basename "$0")" tr7-ada-acats
 
 mkdir -p "$TMP/res" "$TMP/jobs"
+
+for support in report.ads report.adb impdef.ada impdef.adb; do
+  if [ ! -f "$ROOT/tests/acats/support/$support" ]; then
+    echo "missing ACATS support file: tests/acats/support/$support" >&2
+    exit 2
+  fi
+done
 
 run_acats_test() {
   idx=$1
@@ -120,10 +35,12 @@ run_acats_test() {
   out="$base/$test"
   mkdir -p "$out"
   # Minimal Report support package shipped with this repository.
-  cp "$ROOT"/tests/acats/support/report.ads "$out/" 2>/dev/null || true
-  cp "$ROOT"/tests/acats/support/report.adb "$out/" 2>/dev/null || true
-  cp "$ROOT"/tests/acats/support/impdef.ada "$out/" 2>/dev/null || true
-  cp "$ROOT"/tests/acats/support/impdef.adb "$out/" 2>/dev/null || true
+  cp "$ROOT"/tests/acats/support/report.ads "$out/"
+  cp "$ROOT"/tests/acats/support/report.adb "$out/"
+  cp "$ROOT"/tests/acats/support/impdef.ada "$out/"
+  cp "$ROOT"/tests/acats/support/impdef.adb "$out/"
+  # Additional foundation packages selected by test prefix. Other entries
+  # support arbitrary-prefix runs outside the curated passing list.
   case "$test" in
     c392d*) cp "$ROOT"/tests/acats/support/f392d00.a "$out/" 2>/dev/null || true ;;
     cxaia*) cp "$ACATS_DIR"/support/fxaia00.a "$out/" 2>/dev/null || true ;;

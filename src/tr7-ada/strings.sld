@@ -1459,10 +1459,10 @@
                 (let ((value (car args)))
                   (make-unbounded
                    (cond ((unbounded-value? value)
-                          (unbounded-text value))
+                          (string-copy (unbounded-text value)))
                          ((exact-integer-value? value)
                           (make-string value #\space))
-                         (else value))))))
+                         (else (string-copy value)))))))
      (list frame))
     (define-proc!
      'to_string

@@ -141,11 +141,6 @@
         ((number-value? value) (inexact value))
         (else (ada-internal-error "numeric conversion requires a number"))))
 
-(define (to-flonum-if-number value)
-  (cond ((exact-rational? value) (exact-rational->flonum value))
-        ((number? value) (inexact value))
-        (else value)))
-
 (define random-default-seed 123456789)
 (define random-modulus 2147483647)
 (define random-seed-limit 2147483646)
@@ -266,11 +261,6 @@
                                    state-type)
   (let* ((prefix (string-append "random."
                                 (symbol->string tag) "."))
-         (make-name
-          (lambda (operation)
-            (builtin (string-append prefix operation)
-                     (lambda (args) #f)
-                     (list 'random kind result-type))))
          (random-function
           (lambda (args)
             (let ((generator (car args)))

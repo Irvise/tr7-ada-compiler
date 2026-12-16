@@ -9,7 +9,8 @@ repository keeps notes here so the rationale is available later.
 - A copy ships with TR7: `third_party/tr7/r7rs.pdf`
 - Standard libraries used while bootstrapping:
   - `(scheme base)`, `(scheme char)`, `(scheme write)`, `(scheme file)`,
-    `(scheme inexact)`, `(scheme process-context)`, `(srfi 69)`
+    `(scheme inexact)`, `(scheme load)`, `(scheme process-context)`,
+    `(srfi 69)`
 
 ## Ada 2022
 

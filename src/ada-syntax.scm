@@ -94,27 +94,6 @@
        (usage))
       (else (loop mode (cons (car rest) files) (cdr rest))))))
 
-(define (program-main program) (caddr program))
-
-(define (check-program program)
-  (let ((main (program-main program)))
-    (if (not (eq? (car main) 'subprogram))
-        (ada-internal-error "invalid main subprogram"))
-    (if (not (null? (cadddr main)))
-        (ada-internal-error "the main subprogram cannot have parameters"))
-    #t))
-
-(define (check-units units)
-  (let loop ((rest units) (main #f))
-    (cond
-      ((null? rest)
-       (if main #t (ada-internal-error "no main subprogram")))
-      ((eq? (car (car rest)) 'program)
-       (if main (ada-internal-error "multiple main subprograms"))
-       (check-program (car rest))
-       (loop (cdr rest) (car rest)))
-      (else (loop (cdr rest) main)))))
-
 (define (parse-file path)
   (let ((source (read-file path)))
     (set! *diag-source* source)
@@ -140,7 +119,6 @@
        (newline))
       ((check)
        (let ((units (apply append (map parse-file files))))
-         (static-check-units units)
          (check-units units))
        (display "OK: ")
        (display (string-join files " "))

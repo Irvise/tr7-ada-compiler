@@ -1,6 +1,6 @@
 ;;; Static legality checks over the parsed compilation-unit AST.
 (define-library (tr7-ada checks)
-  (export static-check-units)
+  (export static-check-units check-program check-units)
   (import (scheme base)
           (scheme char)
           (tr7-ada util)
@@ -206,7 +206,6 @@
     ((separate-unit) (static-check-unit (caddr unit)))
     (else #t)))
 
-(define *known-type-names* '())
 (define *predefined-type-names*
   '(integer natural positive short_integer long_integer long_long_integer
     float short_float long_float long_long_float duration boolean character
@@ -236,23 +235,6 @@
     null_unbounded_wide_string abs min_int max_int storage_unit word_size
     max_binary_modulus max_nonbinary_modulus))
 
-(define (collect-type-names tree acc)
-  (cond
-    ((not (pair? tree)) acc)
-    ((symbol? (car tree))
-     (let* ((tag (car tree))
-            (acc
-             (case tag
-               ((type-decl subtype-decl incomplete-type-decl
-                 task-type-decl task-type-stub protected-type-decl
-                 protected-type-stub)
-                (cons (cadr tree) acc))
-               (else acc))))
-       (collect-type-names (cdr tree) acc)))
-    (else
-     (collect-type-names (car tree)
-                         (collect-type-names (cdr tree) acc)))))
-
 (define (collect-access-type-names tree acc)
   (cond
     ((not (pair? tree)) acc)
@@ -278,12 +260,6 @@
         (loop (cdr ts)
               (collect-access-type-names (car ts) acc)))))
 
-(define (collect-unit-type-names units)
-  (let loop ((ts units) (acc '()))
-    (if (null? ts)
-        acc
-        (loop (cdr ts) (collect-type-names (car ts) acc)))))
-
 (define (dotted-symbol? sym)
   (and (symbol? sym)
        (let ((text (symbol->string sym)))
@@ -292,48 +268,11 @@
                 (or (char=? (string-ref text i) #\.)
                     (loop (+ i 1))))))))
 
-(define (type-visible? name)
-  (or (memq name *known-type-names*)
-      (memq name *predefined-type-names*)))
-
 (define (list-head items count)
   (let loop ((xs items) (n count) (acc '()))
     (if (or (= n 0) (null? xs))
         (reverse acc)
         (loop (cdr xs) (- n 1) (cons (car xs) acc)))))
-
-(define (check-type-references tree)
-  (cond
-    ((not (pair? tree)) #t)
-    ((and (symbol? (car tree))
-          (memq (car tree) '(package-instantiation subprogram-instantiation)))
-     (for-each check-type-references
-               (list-head tree (if (eq? (car tree) 'package-instantiation)
-                                   3 4))))
-    ((and (symbol? (car tree))
-          (eq? (car tree) 'type-ref))
-     (let ((name (cadr tree)))
-       (when (and (symbol? name)
-                  (not (dotted-symbol? name))
-                  (not (type-visible? name)))
-         (check-error
-          (string-append "undeclared type '"
-                         (symbol->string name) "'"))))
-     (for-each check-type-references (cdr tree)))
-    ((and (symbol? (car tree))
-          (memq (car tree) '(class-wide-ref base-type-ref)))
-     (let ((name (cadr tree)))
-       (when (and (symbol? name)
-                  (not (dotted-symbol? name))
-                  (not (type-visible? name)))
-         (check-error
-          (string-append "undeclared type '"
-                         (symbol->string name) "'"))))
-     (for-each check-type-references (cdr tree)))
-    (else
-     (for-each check-type-references tree))))
-
-(define *known-value-names* '())
 
 (define *predefined-value-names*
   '(
@@ -395,133 +334,6 @@
     wide_character wide_character_mapping wide_character_mapping_function wide_character_sequence wide_character_set wide_fixed wide_maps wide_space
     wide_string wide_wide_character wide_wide_character_mapping wide_wide_character_mapping_function wide_wide_character_sequence wide_wide_character_set wide_wide_fixed wide_wide_maps
     wide_wide_space wide_wide_string xor year))
-
-(define (collect-value-names tree acc)
-  (cond
-    ((not (pair? tree)) acc)
-    ((symbol? (car tree))
-     (let* ((tag (car tree))
-            (acc
-             (case tag
-               ((object-decl generic-object-decl exception-decl)
-                (append (cadr tree) acc))
-               ((type-decl subtype-decl incomplete-type-decl
-                 task-type-decl task-type-stub protected-type-decl
-                 protected-type-stub package-spec package-body
-                 package-rename package-instantiation
-                 subprogram subprogram-forward subprogram-rename
-                 subprogram-instantiation separate-subprogram-stub
-                 entry-decl task-decl task-body-decl
-                 protected-decl protected-body-decl
-                 protected-entry-body generic-subprogram-decl)
-                (let* ((acc (if (>= (length tree) 2)
-                                (cons (cadr tree) acc)
-                                acc))
-                       (has-params?
-                        (memq tag '(subprogram subprogram-forward
-                                    subprogram-rename entry-decl
-                                    protected-entry-body
-                                    generic-subprogram-decl)))
-                       (acc (if (and has-params? (>= (length tree) 4))
-                                (append (parameter-list-names
-                                         (list-ref tree 3))
-                                        acc)
-                                acc))
-                       (acc (if (and (memq tag '(protected-type-decl
-                                                 protected-decl))
-                                     (>= (length tree) 3)
-                                     (list? (list-ref tree 2)))
-                                (let loop ((ds (list-ref tree 2)) (a acc))
-                                  (cond ((null? ds) a)
-                                        ((and (pair? (car ds))
-                                              (symbol? (caar ds)))
-                                         (loop (cdr ds)
-                                               (cons (caar ds) a)))
-                                        (else (loop (cdr ds) a))))
-                                acc))
-                       (acc (if (memq tag '(task-type-decl task-decl))
-                                (let ((ds (if (eq? tag 'task-type-decl)
-                                              (and (>= (length tree) 5)
-                                                   (list-ref tree 4))
-                                              (and (>= (length tree) 4)
-                                                   (list-ref tree 3)))))
-                                  (let loop ((ds (if (list? ds) ds '()))
-                                             (a acc))
-                                    (cond ((null? ds) a)
-                                          ((and (pair? (car ds))
-                                                (symbol? (caar ds)))
-                                           (loop (cdr ds)
-                                                 (cons (caar ds) a)))
-                                          (else (loop (cdr ds) a)))))
-                                acc)))
-                  acc))
-               ((accept-stmt)
-                (let* ((acc (if (>= (length tree) 2)
-                                (cons (cadr tree) acc)
-                                acc))
-                       (acc (if (>= (length tree) 4)
-                                (append (parameter-list-names
-                                         (list-ref tree 3))
-                                        acc)
-                                acc)))
-                  acc))
-               ((extended-return)
-                (if (>= (length tree) 2) (cons (cadr tree) acc) acc))
-               ((for for-of)
-                (if (>= (length tree) 2) (cons (cadr tree) acc) acc))
-               ((enum-def)
-                (let* ((lits (cadr tree))
-                       (ls (if (list? lits) lits (list lits))))
-                  (let loop ((xs ls) (a acc))
-                    (cond ((null? xs) a)
-                          ((symbol? (car xs))
-                           (loop (cdr xs) (cons (car xs) a)))
-                          (else (loop (cdr xs) a))))))
-               ((record-def)
-                (let ((fields (cadr tree))
-                      (discs (caddr tree)))
-                  (let loop ((fs (append fields discs)) (a acc))
-                    (cond ((null? fs) a)
-                          ((and (pair? (car fs))
-                                (symbol? (caar fs)))
-                           (loop (cdr fs) (cons (caar fs) a)))
-                          (else (loop (cdr fs) a))))))
-               ((exception-handlers)
-                (let loop ((hs (cadr tree)) (a acc))
-                  (cond ((null? hs) a)
-                        ((and (pair? (car hs))
-                              (>= (length (car hs)) 3)
-                              (symbol? (caddr (car hs))))
-                         (loop (cdr hs) (cons (caddr (car hs)) a)))
-                        (else (loop (cdr hs) a)))))
-               (else acc))))
-       (collect-value-names (cdr tree) acc)))
-    (else
-     (collect-value-names (car tree)
-                          (collect-value-names (cdr tree) acc)))))
-
-(define (collect-unit-value-names units)
-  (let loop ((ts units) (acc '()))
-    (if (null? ts)
-        acc
-        (loop (cdr ts) (collect-value-names (car ts) acc)))))
-
-(define (check-value-references tree)
-  (cond
-    ((not (pair? tree)) #t)
-    ((and (symbol? (car tree))
-          (eq? (car tree) 'name)
-          (= (length tree) 2)
-          (symbol? (cadr tree)))
-     (let ((name (cadr tree)))
-       (when (and (symbol? name)
-                  (not (dotted-symbol? name))
-                  (not (memq name *known-value-names*)))
-         (check-error
-          (string-append "undeclared name '"
-                         (symbol->string name) "'")))))
-    (else
-     (for-each check-value-references tree))))
 
 ;; ---------------------------------------------------------------------------
 ;;; Strict lexical and package-use scope resolution
@@ -702,15 +514,6 @@
          (if entry
              (cadr entry)
              (loop (cdr frames))))))))
-
-(define (scope-lookup-package-local scope name)
-  (let loop ((frames scope))
-    (and (pair? frames)
-         (let ((entry (and (symbol? name)
-                           (assq name (caddr (car frames))))))
-           (if entry
-               (cadr entry)
-               (loop (cdr frames)))))))
 
 (define (scope-lookup-visible-package scope name)
   ;; In Ada, a local object or type declaration hides an outer package of
@@ -1371,8 +1174,9 @@
        (pair? (cdr x))
        (pair? (cadr x))
        (memq (car (cadr x))
-             '(type-ref subtype-ref range-type constrained-array
-               array-spec scalar-ref class-wide-ref base-type-ref access-def
+             '(type-ref subtype-ref range-type range-type-expr constrained-array
+               array-spec scalar-ref class-wide-ref base-type-ref
+               access-spec not-null-spec access-def
                derived-def record-extension-def))))
 
 (define (collect-record-component-names tree acc)
@@ -1893,12 +1697,7 @@
 (define (static-check-units units)
   (set! *known-object-names* (collect-unit-object-names units))
   (set! *known-package-names* (collect-unit-package-names units))
-  (set! *known-type-names* (collect-unit-type-names units))
   (set! *access-type-names* (collect-unit-access-type-names units))
-  (set! *known-value-names*
-        (append (collect-unit-value-names units)
-                *predefined-value-names*
-                *predefined-type-names*))
   (set! *package-exports*
         (let loop ((ts units) (acc '()))
           (if (null? ts)
@@ -2134,13 +1933,13 @@
                       (check-error "overlapping case choices"))
                     (set! spans (cons span spans))))))
             choices)
-           (when (and saw-others #t)
+           (when (and saw-others other?)
              (check-error "case statement has multiple others alternatives"))
            (when (and other? (> (length choices) 1))
              (check-error "others must be the only choice in a case alternative"))
            (when (and other? (pair? (cdr as)))
              (check-error "others must be the last case alternative"))
-           (loop (cdr as) (and other? #t))))))))
+           (loop (cdr as) (or saw-others other?))))))))
 
 (define (check-exception-handlers handlers)
   (let ((seen '()))
@@ -2447,4 +2246,25 @@
                (cadr stmt)))
     (else #t)))
 
+(define (program-main program) (caddr program))
+
+(define (check-program program)
+  (let ((main (program-main program)))
+    (unless (eq? (car main) 'subprogram)
+      (ada-internal-error "invalid main subprogram"))
+    (unless (null? (cadddr main))
+      (ada-internal-error "the main subprogram cannot have parameters"))
+    #t))
+
+(define (check-units units)
+  (static-check-units units)
+  (let loop ((rest units) (main #f))
+    (cond
+      ((null? rest)
+       (if main #t (ada-internal-error "no main subprogram")))
+      ((eq? (car (car rest)) 'program)
+       (if main (ada-internal-error "multiple main subprograms"))
+       (check-program (car rest))
+       (loop (cdr rest) (car rest)))
+      (else (loop (cdr rest) main)))))
 ))

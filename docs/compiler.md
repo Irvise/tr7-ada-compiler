@@ -782,9 +782,9 @@ documented below and in `docs/known-issues.md`.
   undefined-value semantics.
 - `Float` is IEEE `Long_Float` in Scheme; `'Image` formats output in the same
   scientific form GNAT uses (` 1.50000E+00`).
-- Modular types are modelled as scalar types with bounds `0 .. N-1`. Range
-  checks happen on assignment; intermediate modular arithmetic does not wrap
-  automatically yet.
+- Modular types are modelled as scalar types with bounds `0 .. N-1` and
+  wrapping operations in supported typed contexts. Some mixed or untyped
+  intermediate expressions may still be promoted to ordinary integers.
 - Fixed-point types track `Delta`, `Small`, decimal `Digits` and default
   decimal bounds. Conversion and assignment quantize to `Small` using
   truncation toward zero and enforce range checks; ordinary fixed types use
@@ -821,8 +821,9 @@ documented below and in `docs/known-issues.md`.
 - Full controlled-type semantics (anonymous controlled results, complete
   finalization-order edge cases) and remaining class-wide/interface dispatch
   edge cases.
-- Full concurrent tasking: select `else`, real entry queues/counts, timing,
-  preemption and task activation/termination rules.
+- True concurrent tasking: scheduling preemption, timing/delay accuracy,
+  and remaining task activation/termination edge cases beyond the cooperative
+  model.
 - Some remaining run-time checks and arithmetic overflow are ordinary
   interpreter diagnostics rather than catchable Ada exceptions. Subtype
   range, division by zero and index/slice bounds are catchable.
@@ -834,7 +835,7 @@ documented below and in `docs/known-issues.md`.
   aggregates follow RM 4.3.4 and are restricted to one-dimensional arrays.
 - Other Text_IO child packages beyond the numeric and complex instances,
   complex arrays, matrices/vectors, and other numerics beyond scalar/complex
-  elementary functions and random generators, containers and other remaining
+  elementary functions and random generators, and other remaining
   predefined library packages.
 - Full Unicode tables for wide/wide-wide case conversion; classification and
   conversion cover ASCII, Latin-1, Greek, Cyrillic and common punctuation.

@@ -12,8 +12,7 @@
 ;;; mechanism and out/in-out parameters can alias caller locations.
 
 (define-library (tr7-ada interpreter)
-  (export interpret-program interpret-units check-program check-units
-          set-trace! call-stack)
+  (export interpret-units set-trace! call-stack)
   (import (scheme base)
           (scheme char)
           (scheme write)
@@ -6675,8 +6674,6 @@
              (ada-internal-error "cannot convert to character")))
         ((and (scalar-type? type) (eq? (scalar-base type) 'boolean))
          (require-type type value "conversion"))
-        ((and (string-type? type) (char? value))
-         (string value))
         ((enum-type? type)
          (let ((result
                 (cond ((enum-value? value)
@@ -6796,7 +6793,11 @@
                      result (or low (string-lower-bound value)))
                     (check-runtime-predicates! type result "conversion")
                     result))))
-           ((char? value) (string value))
+           ((char? value)
+            (let ((result (string value)))
+              (register-string-lower-bound! result 1)
+              (check-runtime-predicates! type result "conversion")
+              result))
            (else (ada-internal-error "cannot convert to string type"))))
         ((task-type? type)
          (if (not (task-value? value))
@@ -7844,11 +7845,9 @@
                     (ada-internal-error
                      "'Length is not defined for this string type")))
                ((array-value? base)
-                (let ((dim (dimension-at (array-value-dims base) dimension)))
-                  (max 0 (+ (- (caddr dim) (cadr dim)) 1))))
+                (dim-count (dimension-at (array-value-dims base) dimension)))
                ((array-type? base)
-                (let ((dim (dimension-at (array-type-dims base) dimension)))
-                  (max 0 (+ (- (caddr dim) (cadr dim)) 1))))
+                (dim-count (dimension-at (array-type-dims base) dimension)))
              ((record-value? base) (length (record-value-fields base)))
              (else (ada-internal-error "'Length is not defined for this value")))))
       ((first)
@@ -7892,7 +7891,9 @@
              (else (ada-internal-error "'Last is not defined for this value")))))
       ((range)
        (let ((dimension (attribute-dimension arg-exprs env)))
-         (cond ((string? base) (list 'range 1 (string-length base)))
+         (cond ((string? base)
+                (list 'range (string-lower-bound base)
+                      (string-upper-bound base)))
                ((string-type? base)
                 (list 'range (or (string-low base) 1)
                       (or (string-high base)
@@ -7946,13 +7947,13 @@
                 ((scalar-type? base)
                  (if (eq? (scalar-base base) 'float)
                      (make-scalar-float-full
-                      (scalar-base base)
+                      (type-name base)
                       (scalar-base-low base) (scalar-base-high base)
                       (scalar-base-low base) (scalar-base-high base)
                       (scalar-base-digits base) (scalar-base-digits base)
                       (scalar-base-delta base) (scalar-base-delta base))
                      (make-scalar-type-constrained
-                      (scalar-base base) (scalar-base base)
+                      (type-name base) (scalar-base base)
                       (scalar-base-low base) (scalar-base-high base)
                       (scalar-base-low base) (scalar-base-high base))))
                 ((or (array-type? base) (record-type? base) (string-type? base))
@@ -11338,6 +11339,8 @@
                 (let* ((base (resolve-type-spec (cadr def) env))
                        (new-fields (caddr def))
                        (extra-specs (if (>= (length def) 4) (cadddr def) '()))
+                       (extension-variants
+                        (if (>= (length def) 5) (list-ref def 4) #f))
                        (extras (map (lambda (p) (resolve-type-spec p env))
                                     extra-specs))
                        (resolved
@@ -11370,7 +11373,7 @@
                        (make-record-full
                         name (append (record-fields base) resolved)
                         (record-discriminants base)
-                        (record-variants base) '()))
+                        (or extension-variants (record-variants base)) '()))
                       (else
                        (make-record-type
                         name (append (record-fields base) resolved)))))))
@@ -13504,37 +13507,6 @@
 
 (define (program-main program) (caddr program))
 
-(define (interpret-program program)
-  (let* ((main (program-main program))
-         (name (cadr main))
-         (params (cadddr main))
-         (ret (car (cddddr main)))
-         (decls (cadr (cddddr main)))
-         (body (caddr (cddddr main)))
-         (env (make-global-environment)))
-    (set! *main-program-name* name)
-    (if (not (null? params))
-        (ada-internal-error "the main subprogram cannot have parameters"))
-    (exec-declarations decls env)
-    (let ((signal (execute-statements body env)))
-      (cond ((eq? signal 'normal) (if #f #f))
-            ((and (pair? signal) (eq? (car signal) 'return))
-             (if #f #f))
-            (else (ada-internal-error "invalid control signal at program level"))))
-    (drain-runnable-tasks!)
-    (finalize-controlled-objects!)))
-
-(define (check-program program)
-  (let ((main (program-main program)))
-    (if (not (eq? (car main) 'subprogram))
-        (ada-internal-error "invalid main subprogram"))
-    (if (not (null? (cadddr main)))
-        (ada-internal-error "the main subprogram cannot have parameters"))
-    ;; A full static checker is future work; parsing plus this structural
-    ;; validation is what --check currently guarantees.
-    #t))
-
-;; ---------------------------------------------------------------------------
 ;;; Multi-unit programs and packages
 ;; ---------------------------------------------------------------------------
 
@@ -13806,17 +13778,5 @@
       (finalize-controlled-in-frame! main-frame)
       (finalize-controlled-objects!)
       (set-accessibility-level! 0))))
-
-(define (check-units units)
-  (static-check-units units)
-  (let loop ((rest units) (main #f))
-    (cond
-      ((null? rest)
-       (if main #t (ada-internal-error "no main subprogram")))
-      ((eq? (car (car rest)) 'program)
-       (if main (ada-internal-error "multiple main subprograms"))
-       (check-program (car rest))
-       (loop (cdr rest) (car rest)))
-      (else (loop (cdr rest) main)))))
 
 )) ;; end library
