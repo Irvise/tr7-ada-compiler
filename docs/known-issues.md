@@ -139,8 +139,10 @@ authoritative feature matrix is `docs/compiler.md`.
   `Generic_Sorting` (`Is_Sorted`, `Sort`, `Merge`), and `&` concatenation,
   with coarse tampering checks. `Ada.Containers.Doubly_Linked_Lists`
   supports list operations, cursor-stable splicing/swapping, callbacks and
-  `Generic_Sorting`. Other container packages, full tampering finalization
-  semantics, other Text_IO child packages, complex arrays, matrices/vectors
+  `Generic_Sorting`. `Ada.Containers.Ordered_Maps` supports ordered keyed
+  maps, floor/ceiling/find, references/indexing, iteration/callbacks/for-of,
+  copy/move/assign and tampering checks. Other container packages, full
+  tampering finalization semantics, other Text_IO child packages, complex arrays, matrices/vectors
   and other library packages remain absent. The random generator sequence and state encoding are
   implementation defined and do not match GNAT's Mersenne Twister
   byte-for-byte. Scalar and complex elementary functions delegate to host

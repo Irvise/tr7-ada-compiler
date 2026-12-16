@@ -1013,9 +1013,16 @@
   (eval-procedure-call
    proc (list (list 'pos (list 'pref-location location))) env))
 
+(define (call-container-procedure-on-key-element proc key-location element-location env)
+  (eval-procedure-call
+   proc (list (list 'pos (list 'pref-location key-location))
+              (list 'pos (list 'pref-location element-location)))
+   env))
+
 (define (make-global-environment)
   (set-container-evaluators! eval-expr eval-lvalue default-value
-                             call-container-procedure-on-location)
+                             call-container-procedure-on-location
+                             call-container-procedure-on-key-element)
   (set! *predefined-exceptions* '())
   (let ((env (list (make-frame))))
     (define-type! 'integer
@@ -12029,6 +12036,30 @@
                 (element-type (resolve-type-spec
                                (generic-type-actual-spec element-spec) env)))
            (install-list-package! name frame env element-type)))
+        ((or (eq? resolved 'ada.containers.ordered_maps)
+             (eq? (symbol-last-suffix resolved) 'ordered_maps))
+         (let* ((frame (make-frame))
+                (key-spec (container-actual-spec actual-specs 'key_type 0))
+                (element-spec (container-actual-spec actual-specs 'element_type 1))
+                (less-spec (container-actual-spec actual-specs '< 2))
+                (eq-spec (container-actual-spec actual-specs '= 3))
+                (key-type (resolve-type-spec
+                           (generic-type-actual-spec key-spec) env))
+                (element-type (resolve-type-spec
+                               (generic-type-actual-spec element-spec) env))
+                (less-comparator
+                 (if less-spec
+                     (container-comparator-symbol
+                      (generic-actual-expression less-spec))
+                     '<))
+                (eq-comparator
+                 (if eq-spec
+                     (container-comparator-symbol
+                      (generic-actual-expression eq-spec))
+                     '=)))
+           (install-ordered-maps-package!
+            name frame env key-type element-type
+            less-comparator eq-comparator)))
         ((or (eq? resolved 'ada.containers.vectors)
              (eq? (symbol-last-suffix resolved) 'vectors))
          (let* ((frame (make-frame))
@@ -12546,24 +12577,29 @@
 
 (define (execute-container-iterator-for var iterator reverse? body env)
   (let ((cursors (container-vector-iterator-cursors iterator reverse?))
-        (cursor-type (container-vector-iterator-cursor-type iterator)))
-    (let loop ((cs cursors))
-      (if (null? cs)
-          'normal
-          (let* ((frame (make-frame))
-                 (current (car cs))
-                 (location
-                  (make-location cursor-type #f
-                                 (lambda () current)
-                                 (lambda (v) (set! current v)))))
-            (define-object! var location (list frame))
-            (let ((signal (execute-statements body (cons frame env))))
-              (cond
-                ((eq? signal 'normal) (loop (cdr cs)))
-                ((and (pair? signal) (eq? (car signal) 'exit)
-                      (or (not (cadr signal)) (eq? (cadr signal) #f)))
-                 'normal)
-                (else signal))))))))
+        (cursor-type (container-vector-iterator-cursor-type iterator))
+        (token (container-iterator-begin! iterator)))
+    (guard (e (#t (container-iterator-end! token) (raise e)))
+      (let ((result
+             (let loop ((cs cursors))
+               (if (null? cs)
+                   'normal
+                   (let* ((frame (make-frame))
+                          (current (car cs))
+                          (location
+                           (make-location cursor-type #f
+                                          (lambda () current)
+                                          (lambda (v) (set! current v)))))
+                     (define-object! var location (list frame))
+                     (let ((signal (execute-statements body (cons frame env))))
+                       (cond
+                         ((eq? signal 'normal) (loop (cdr cs)))
+                         ((and (pair? signal) (eq? (car signal) 'exit)
+                               (or (not (cadr signal)) (eq? (cadr signal) #f)))
+                          'normal)
+                         (else signal))))))))
+        (container-iterator-end! token)
+        result))))
 
 (define (execute-statement stmt env)
   (set! *current-stmt* stmt)
@@ -12763,23 +12799,28 @@
                      (else signal)))))))
        (cond
          ((container-vector-value? sequence)
-          (let ((locations (container-vector-for-of-locations
+          (let ((token (container-for-of-begin! sequence))
+                (locations (container-vector-for-of-locations
                             sequence reverse?)))
-            (let loop ((rest locations))
-              (if (null? rest)
-                  'normal
-                  (let* ((frame (make-frame))
-                         (location (car rest)))
-                    (define-object! var location (list frame))
-                    (let ((signal (execute-statements body
-                                                      (cons frame env))))
-                      (cond
-                        ((eq? signal 'normal) (loop (cdr rest)))
-                        ((and (pair? signal) (eq? (car signal) 'exit)
-                              (or (not (cadr signal))
-                                  (eq? (cadr signal) #f)))
-                         'normal)
-                        (else signal))))))))
+            (guard (e (#t (container-for-of-end! token) (raise e)))
+              (let ((result
+                     (let loop ((rest locations))
+                       (if (null? rest)
+                           'normal
+                           (let* ((frame (make-frame))
+                                  (location (car rest)))
+                             (define-object! var location (list frame))
+                             (let ((signal (execute-statements body
+                                                               (cons frame env))))
+                               (cond
+                                 ((eq? signal 'normal) (loop (cdr rest)))
+                                 ((and (pair? signal) (eq? (car signal) 'exit)
+                                       (or (not (cadr signal))
+                                           (eq? (cadr signal) #f)))
+                                  'normal)
+                                 (else signal))))))))
+                (container-for-of-end! token)
+                result))))
          ((array-value? sequence)
           (let* ((elems (array-value-elems sequence))
                  (elem-type (array-element-type (array-value-type sequence)))

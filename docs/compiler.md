@@ -627,6 +627,18 @@ documented below and in `docs/known-issues.md`.
   `Query_Element`/`Update_Element`, `Iterate`/`Reverse_Iterate`,
   `Copy`/`Assign`/`Move`, and `Generic_Sorting` (`Is_Sorted`, `Sort`,
   `Merge`), including Ada prefixed calls and coarse tampering checks.
+- `Ada.Containers.Ordered_Maps`: generic `Map`/`Cursor` types with default
+  `<`/`=` key comparisons (and explicit operator actuals), `Empty_Map`,
+  `No_Element`, `Insert`/`Include`/`Replace`/`Replace_Element`, `Length`,
+  `Is_Empty`, `First`/`Last`, `First_Element`/`Last_Element`,
+  `First_Key`/`Last_Key`, `Element`/`Key`/`Equivalent_Keys`,
+  `Find`/`Floor`/`Ceiling`/`Contains`, `Delete`/`Delete_First`/`Delete_Last`/
+  `Exclude`, `Clear`, `Next`/`Previous`/`Has_Element`, `Reference`/
+  `Constant_Reference` with `Reference_Type`/`Constant_Reference_Type`,
+  indexing by key or cursor, `Query_Element`/`Update_Element`,
+  `Iterate`/`Reverse_Iterate` callback and iterator forms, `for ... of`,
+  `Assign`/`Move`/`Copy`, cursor comparisons, and structural tampering
+  checks during iteration/queries.
 - `Ada.Wide_Text_IO`: host-backed wide-character/wide-string file I/O by
   sharing the `Ada.Text_IO` file model, with wide-character `Get` and
   wide-string `Get`/`Put`/`Get_Line`/`Put_Line` operations.
