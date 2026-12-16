@@ -165,11 +165,12 @@ authoritative feature matrix is `docs/compiler.md`.
   enqueue/dequeue, priority ordering, and `Dequeue_Only_High_Priority`.
   `Ada.Containers.Indefinite_Holders` supports indefinite element storage,
   element replacement/update/query, references, copy/assign/move and
-  tampering checks. `Ada.Containers.Multiway_Trees` and
-  `Ada.Containers.Bounded_Multiway_Trees` support rooted multiway trees,
-  subtree/sibling operations, copy/splice/delete, references, iterators and
-  bounded capacities. Other container packages (such as
-  `Indefinite_Multiway_Trees` and remaining indefinite containers), full
+  tampering checks. `Ada.Containers.Multiway_Trees`,
+  `Ada.Containers.Bounded_Multiway_Trees`, and
+  `Ada.Containers.Indefinite_Multiway_Trees` support rooted multiway trees,
+  subtree/sibling operations, copy/splice/delete, references, iterators,
+  indefinite elements, and bounded capacities. Other container packages
+  (such as remaining indefinite containers), full
   tampering finalization semantics, other Text_IO child packages, complex arrays, matrices/vectors
   and other library packages remain absent. The random generator sequence and state encoding are
   implementation defined and do not match GNAT's Mersenne Twister

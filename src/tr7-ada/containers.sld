@@ -4453,18 +4453,29 @@
     (tree-clear-ref-tampered! storage)
     #f))
 
+(define (tree-new-item-pair args info env)
+  (let ((named (container-named-expr args 'new_item)))
+    (if named
+        (cons named (container-eval-expr named env))
+        (let loop ((ps (reverse (container-positional-exprs args))))
+          (if (null? ps)
+              (cons #f (container-default-value
+                        (container-info-element-type info)))
+              (let* ((expr (car ps))
+                     (value (guard (e (#t 'skip))
+                              (container-eval-expr expr env))))
+                (if (or (eq? value 'skip)
+                        (container-vector-value? value)
+                        (container-cursor-value? value))
+                    (loop (cdr ps))
+                    (cons expr value))))))))
+
 (define (tree-op-append-child args info env prepend?)
   (let* ((resolved (tree-resolve-parent args info env))
          (vec (car resolved))
          (parent-id (container-cursor-index (cadr resolved)))
-         (named-item (container-named-expr args 'new_item))
-         (item-expr (or named-item
-                        (let ((ps (container-positional-exprs args)))
-                          (and (pair? ps) (pair? (cdr ps)) (cadr ps)))))
-         (item (if item-expr
-                   (container-eval-expr item-expr env)
-                   (container-default-value
-                    (container-info-element-type info)))))
+         (item-pair (tree-new-item-pair args info env))
+         (item (cdr item-pair)))
     (tree-check-tampering! vec)
     (tree-check-capacity! vec 1)
     (let* ((node-id (tree-append-node! vec info item parent-id))
@@ -4483,11 +4494,8 @@
          (before-id (tree-before-id args parent-id info env vec))
          (count-expr (container-named-expr args 'count))
          (count (max 0 (if count-expr (container-eval-expr count-expr env) 1)))
-         (item-expr (container-named-expr args 'new_item))
-         (item (if item-expr
-                   (container-eval-expr item-expr env)
-                   (container-default-value
-                    (container-info-element-type info))))
+         (item-pair (tree-new-item-pair args info env))
+         (item (cdr item-pair))
          (pos-expr (container-named-expr args 'position)))
     (tree-check-tampering! vec)
     (tree-check-capacity! vec count)

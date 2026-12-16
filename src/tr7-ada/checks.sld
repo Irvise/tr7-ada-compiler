@@ -112,7 +112,7 @@
   '(ada system standard interfaces ascii
     calendar real_time synchronous_task_control dynamic_priorities tags exceptions assertions finalization text_io integer_text_io
     directories hierarchical_file_names wide_text_io
-    containers vectors doubly_linked_lists bounded_doubly_linked_lists indefinite_holders multiway_trees bounded_multiway_trees ordered_maps hashed_maps bounded_ordered_maps bounded_hashed_maps bounded_vectors bounded_ordered_sets hashed_sets bounded_hashed_sets ordered_sets synchronized_queue_interfaces unbounded_synchronized_queues bounded_synchronized_queues unbounded_priority_queues bounded_priority_queues generic_keys
+    containers vectors doubly_linked_lists bounded_doubly_linked_lists indefinite_holders indefinite_multiway_trees multiway_trees bounded_multiway_trees ordered_maps hashed_maps bounded_ordered_maps bounded_hashed_maps bounded_vectors bounded_ordered_sets hashed_sets bounded_hashed_sets ordered_sets synchronized_queue_interfaces unbounded_synchronized_queues bounded_synchronized_queues unbounded_priority_queues bounded_priority_queues generic_keys
     command_line environment_variables complex_io
     float_text_io editing strings maps fixed unbounded latin_1 handling
     characters conversions numerics float_random discrete_random
@@ -358,7 +358,7 @@
     equivalent_sets overlap is_subset equivalent_elements default_modulus
     enqueue dequeue current_use peak_use dequeue_only_high_priority
     to_holder empty_holder holder reference_preserving_key update_element_preserving_key
-    append_child prepend_child insert_child child_count first_child last_child
+    append_child prepend_child insert_child child_count first_child last_child parent
     first_child_element last_child_element is_root is_leaf next_sibling previous_sibling
     subtree_node_count depth child_depth equal_subtree find_in_subtree ancestor_find
     iterate_subtree iterate_children reverse_iterate_children delete_children

@@ -12491,6 +12491,13 @@
            (install-ordered-maps-package!
             name frame env key-type element-type
             less-comparator eq-comparator)))
+        ((or (eq? resolved 'ada.containers.indefinite_multiway_trees)
+             (eq? (symbol-last-suffix resolved) 'indefinite_multiway_trees))
+         (let* ((frame (make-frame))
+                (element-spec (container-actual-spec actual-specs 'element_type 0))
+                (element-type (resolve-type-spec
+                               (generic-type-actual-spec element-spec) env)))
+           (install-tree-package! name frame env element-type #f)))
         ((or (eq? resolved 'ada.containers.bounded_multiway_trees)
              (eq? (symbol-last-suffix resolved) 'bounded_multiway_trees))
          (let* ((frame (make-frame))

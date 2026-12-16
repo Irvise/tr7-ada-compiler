@@ -676,8 +676,10 @@ documented below and in `docs/known-issues.md`.
   capacity reservation. `Ada.Containers.Hashed_Sets` provides the unbounded
   hashed set package with `Generic_Keys`, hash/equivalence callbacks,
   references, indexing, iteration/for-of, set algebra and capacity queries.
-- `Ada.Containers.Multiway_Trees` and `Bounded_Multiway_Trees`: generic
-  rooted multiway trees with root/child/sibling cursors, `Append_Child`,
+- `Ada.Containers.Multiway_Trees`, `Bounded_Multiway_Trees`, and
+  `Indefinite_Multiway_Trees`: generic rooted multiway trees (including
+  indefinite element types such as `String` and unconstrained records) with
+  root/child/sibling cursors, `Append_Child`,
   `Prepend_Child`, `Insert_Child`, `Delete_Leaf`/`Delete_Subtree`/
   `Delete_Children`, `Copy_Subtree`, `Splice_Subtree`/`Splice_Children`,
   depth/subtree/find queries, `Swap`, references/indexing, iterators/for-of,
