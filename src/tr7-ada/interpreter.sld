@@ -12036,6 +12036,23 @@
                 (element-type (resolve-type-spec
                                (generic-type-actual-spec element-spec) env)))
            (install-list-package! name frame env element-type)))
+        ((or (eq? resolved 'ada.containers.hashed_maps)
+             (eq? (symbol-last-suffix resolved) 'hashed_maps))
+         (let* ((frame (make-frame))
+                (key-spec (container-actual-spec actual-specs 'key_type 0))
+                (element-spec (container-actual-spec actual-specs 'element_type 1))
+                (eq-spec (container-actual-spec actual-specs 'equivalent_keys 3))
+                (key-type (resolve-type-spec
+                           (generic-type-actual-spec key-spec) env))
+                (element-type (resolve-type-spec
+                               (generic-type-actual-spec element-spec) env))
+                (eq-comparator
+                 (if eq-spec
+                     (container-comparator-symbol
+                      (generic-actual-expression eq-spec))
+                     '=)))
+           (install-hashed-maps-package!
+            name frame env key-type element-type eq-comparator)))
         ((or (eq? resolved 'ada.containers.ordered_maps)
              (eq? (symbol-last-suffix resolved) 'ordered_maps))
          (let* ((frame (make-frame))

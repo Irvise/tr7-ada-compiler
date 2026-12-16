@@ -18,7 +18,8 @@
           container-concat-values
           install-vector-sorting-package!
           install-list-package!
-          install-ordered-maps-package!)
+          install-ordered-maps-package!
+          install-hashed-maps-package!)
   (import (scheme base)
           (scheme char)
           (tr7-ada util)
@@ -1677,8 +1678,10 @@
 
 (define (map-key-equal? info a b)
   (let ((cmp (map-info-equal info)))
-    (if (and (symbol? cmp) (not (eq? cmp '=)))
-        (compare-values a b cmp)
+    (if (memq cmp '(< <= > >= = /=))
+        (if (eq? cmp '=)
+            (value-equal? a b)
+            (compare-values a b cmp))
         (value-equal? a b))))
 
 (define (map-node-key node)
@@ -1753,7 +1756,8 @@
       (when (< i n)
         (vector-set! new (+ i 1) (vector-ref old i))
         (loop (+ i 1))))
-    (map-set-items! vec new)))
+    (map-set-items! vec new)
+    (container-ensure-capacity! (container-vector-storage vec) (+ n 1))))
 
 (define (map-delete-range! vec index count)
   (let* ((old (map-items vec))
@@ -1937,10 +1941,18 @@
   (let ((node (car (map-resolve-node args info env))))
     (copy-value (map-node-key node))))
 
+(define (map-key-operand-key info value)
+  (if (container-cursor-value? value)
+      (let ((minfo (or (map-info-for-cursor value) info)))
+        (map-node-key (map-node-for-cursor minfo value)))
+      value))
+
 (define (map-op-equivalent-keys args info env)
   (let* ((left (container-eval-expr (container-arg-expr args 'left 0) env))
-         (right (container-eval-expr (container-arg-expr args 'right 1) env)))
-    (if (map-key-equal? info left right) #t #f)))
+         (right (container-eval-expr (container-arg-expr args 'right 1) env))
+         (left-key (map-key-operand-key info left))
+         (right-key (map-key-operand-key info right)))
+    (if (map-key-equal? info left-key right-key) #t #f)))
 
 (define (map-op-contains args info env)
   (let* ((triple (map-container-key-args args env))
@@ -2188,6 +2200,18 @@
     (container-storage-set-tampered! (container-vector-storage source) #f)
     #f))
 
+(define (map-op-capacity args info env)
+  (container-storage-capacity
+   (container-vector-storage (container-vector-expr args env))))
+
+(define (map-op-reserve args info env)
+  (let* ((vec (container-vector-expr args env))
+         (cap-expr (or (container-named-expr args 'capacity)
+                       (container-arg-expr args 'capacity 1)))
+         (cap (container-eval-expr cap-expr env)))
+    (container-ensure-capacity! (container-vector-storage vec) cap)
+    #f))
+
 (define (map-op-copy args info env)
   (let* ((source-expr (or (container-named-expr args 'source)
                           (let ((ps (container-positional-exprs args)))
@@ -2274,8 +2298,8 @@
   (when token
     (container-storage-set-tampered! (car token) (cadr token))))
 
-(define (install-ordered-maps-package! name frame env key-type element-type
-                                       less-comparator eq-comparator)
+(define (install-map-package! name frame env key-type element-type
+                              less-comparator eq-comparator hashed?)
   (let* ((pkg (symbol->string name))
          (count-type (or (lookup-type 'count_type env)
                          (lookup-type 'integer env)))
@@ -2349,6 +2373,8 @@
       (list 'delete_last #f 'map_delete_last)
       (list 'exclude #f 'map_exclude)
       (list 'length count-type 'map_length)
+      (list 'capacity count-type 'map_capacity)
+      (list 'reserve_capacity #f 'map_reserve)
       (list 'is_empty bool-type 'map_is_empty)
       (list 'first cursor-type 'map_first)
       (list 'last cursor-type 'map_last)
@@ -2376,6 +2402,16 @@
     (register-map-package! name info)
     (register-package-frame! name frame)
     (mirror-package! name frame env)))
+
+(define (install-ordered-maps-package! name frame env key-type element-type
+                                       less-comparator eq-comparator)
+  (install-map-package! name frame env key-type element-type
+                        less-comparator eq-comparator #f))
+
+(define (install-hashed-maps-package! name frame env key-type element-type
+                                      eq-comparator)
+  (install-map-package! name frame env key-type element-type
+                        '< eq-comparator #t))
 
 (define (install-vector-sorting-package! name frame env parent-name comparator)
   (let* ((vinfo (vector-package-info parent-name))
@@ -2524,6 +2560,8 @@
     ((map_reverse_iterate) (map-op-reverse-iterate arg-asts info caller-env))
     ((map_reference) (map-op-reference arg-asts info caller-env #f))
     ((map_constant_reference) (map-op-reference arg-asts info caller-env #t))
+    ((map_capacity) (map-op-capacity arg-asts info caller-env))
+    ((map_reserve) (map-op-reserve arg-asts info caller-env))
     ((map_copy) (map-op-copy arg-asts info caller-env))
     (else (ada-internal-error
            (string-append "unsupported container operation "

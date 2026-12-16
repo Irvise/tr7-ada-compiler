@@ -639,6 +639,17 @@ documented below and in `docs/known-issues.md`.
   `Iterate`/`Reverse_Iterate` callback and iterator forms, `for ... of`,
   `Assign`/`Move`/`Copy`, cursor comparisons, and structural tampering
   checks during iteration/queries.
+- `Ada.Containers.Hashed_Maps`: generic `Map`/`Cursor` types,
+  `Empty_Map`, `No_Element`, `Insert`/`Include`/`Replace`/`Replace_Element`,
+  `Length`/`Capacity`/`Reserve_Capacity`/`Is_Empty`,
+  `First`/`Element`/`Key`/`Equivalent_Keys` (including cursor/cursor and
+  cursor/key forms), `Find`/`Contains`, `Delete`/`Exclude`/`Clear`,
+  `Next`/`Has_Element`, `Reference`/`Constant_Reference`,
+  `Query_Element`/`Update_Element`, `Iterate`/`for ... of`,
+  `Assign`/`Move`/`Copy`, and tampering checks. Entries are stored in an
+  ordered representation rather than true hash buckets; `Hash` and custom
+  `Equivalent_Keys` actuals are accepted, with hash-order iteration and
+  non-default equivalence approximated.
 - `Ada.Wide_Text_IO`: host-backed wide-character/wide-string file I/O by
   sharing the `Ada.Text_IO` file model, with wide-character `Get` and
   wide-string `Get`/`Put`/`Get_Line`/`Put_Line` operations.

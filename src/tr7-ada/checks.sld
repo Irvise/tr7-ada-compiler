@@ -112,7 +112,7 @@
   '(ada system standard interfaces ascii
     calendar real_time synchronous_task_control dynamic_priorities tags exceptions assertions finalization text_io integer_text_io
     directories hierarchical_file_names wide_text_io
-    containers vectors doubly_linked_lists ordered_maps
+    containers vectors doubly_linked_lists ordered_maps hashed_maps
     command_line environment_variables complex_io
     float_text_io editing strings maps fixed unbounded latin_1 handling
     characters conversions numerics float_random discrete_random
@@ -211,7 +211,7 @@
   '(integer natural positive short_integer long_integer long_long_integer
     float short_float long_float long_long_float duration boolean character
     wide_character wide_wide_character string wide_string wide_wide_string
-    address file_type file_mode count count_type positive_count field number_base time time_span seconds_count vector cursor
+    address file_type file_mode count count_type hash_type positive_count field number_base time time_span seconds_count vector cursor
     suspension_object priority interrupt_priority name_case_kind list empty_list map empty_map reference_type constant_reference_type tag exception_occurrence unbounded_string bounded_string character_set
     character_sequence character_mapping direction trim_end generator state
     uniformly_distributed complex imaginary result_subtype picture
