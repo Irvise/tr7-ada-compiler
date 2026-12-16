@@ -224,9 +224,15 @@ documented below and in `docs/known-issues.md`.
 - A minimal `Ada.Tags` package: `Tag`, `External_Tag`, `Expanded_Name`,
   `Internal_Tag`, tag equality and `Tag_Error`, with `'Tag` and
   `'External_Tag` attributes for tagged types and values.
-- A minimal `Ada.Calendar` package: `Time`, `Time_Of`, `Clock`, `Year`,
-  `Month`, `Day`, `Seconds`, calendar `"+"`/`"-"`, and task-safe use of
-  calendar values.
+- `Ada.Calendar` and `Ada.Calendar.Formatting`: `Time`, `Time_Of`, `Clock`,
+  `Year`, `Month`, `Day`, `Seconds`, calendar `"+"`/`"-"` (with date rollover
+  and named argument reordering), `Year_Number`/`Month_Number`/`Day_Number`/
+  `Day_Duration`/`Time_Error`, and formatting support for `Day_Name`/
+  `Day_Of_Week`, `Hour`/`Minute`/`Second`/`Sub_Second`, `Seconds_Of`,
+  formatted `Time_Of`, Time/Duration `Image` and `Value`, time-zone offsets,
+  and `Constraint_Error`/`Time_Error` range checks. `Ada.Calendar.Split`,
+  `Ada.Calendar.Formatting.Split`, `Local_Image`, `Ada.Calendar.Arithmetic`
+  and `Ada.Calendar.Time_Zones` remain unsupported.
 - Tagged record equality compares components shared by the operand views,
   allowing parent-view equality of type extensions.
 - Labeled statements and labeled block/loop endings.

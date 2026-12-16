@@ -1,4 +1,3 @@
-# ACATS tests currently expected to pass with the bootstrap subset.
 c23001a
 c23006a
 c24003a
@@ -847,6 +846,7 @@ c95092a
 c95093a
 c95095a
 c95095e
+c961001
 c99005a
 c9a003a
 c9a004a

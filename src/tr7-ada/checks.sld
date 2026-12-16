@@ -110,7 +110,7 @@
 (define *known-package-names* '())
 (define *predefined-package-names*
   '(ada system standard interfaces ascii
-    calendar real_time synchronous_task_control dynamic_priorities tags exceptions assertions finalization text_io integer_text_io
+    calendar formatting time_zones arithmetic real_time synchronous_task_control dynamic_priorities tags exceptions assertions finalization text_io integer_text_io
     directories hierarchical_file_names wide_text_io
     containers vectors indefinite_vectors doubly_linked_lists indefinite_doubly_linked_lists bounded_doubly_linked_lists indefinite_holders indefinite_multiway_trees indefinite_ordered_maps indefinite_hashed_maps indefinite_ordered_sets indefinite_hashed_sets multiway_trees bounded_multiway_trees ordered_maps hashed_maps bounded_ordered_maps bounded_hashed_maps bounded_vectors bounded_ordered_sets hashed_sets bounded_hashed_sets ordered_sets synchronized_queue_interfaces unbounded_synchronized_queues bounded_synchronized_queues unbounded_priority_queues bounded_priority_queues generic_keys
     command_line environment_variables complex_io
@@ -215,6 +215,8 @@
     character_sequence character_mapping direction trim_end generator state
     uniformly_distributed complex imaginary result_subtype picture
     decimal_output state_type storage_offset stream_access wide_bounded_string
+    year_number month_number day_number day_duration hour_number minute_number
+    second_number second_duration day_name
     wide_wide_bounded_string bounded_wide_string bounded_wide_wide_string
     unbounded_wide_string unbounded_wide_wide_string character_mapping_function
     wide_character_mapping_function wide_wide_character_mapping_function
@@ -325,7 +327,9 @@
     set_line set_line_length set_output set_page_length short_float short_integer skip_line skip_page
     slice space standard standard_error standard_input standard_output state status_error
     storage_error string strings system tag tag_error tags tail
-    tasking_error text_io time time_of to_basic to_bounded_string to_bounded_wide_string to_character
+    tasking_error text_io time time_error time_of hour minute second sub_second
+    seconds_of day_of_week monday tuesday wednesday thursday friday saturday sunday
+    to_basic to_bounded_string to_bounded_wide_string to_character
     to_domain to_iso_646 to_lower to_mapping to_picture to_range to_ranges to_sequence
     to_set to_string to_unbounded_string to_upper to_wide_character to_wide_string to_wide_wide_character to_wide_wide_string
     translate translation_error trim trim_end true unbounded unbounded_slice unbounded_string

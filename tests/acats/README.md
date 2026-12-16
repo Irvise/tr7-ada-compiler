@@ -28,11 +28,9 @@ ACATS_DIR=/path/to/acats tools/run-acats.sh c3a0010
 A minimal `Report` support package and selected ACATS foundation packages are
 provided under `tests/acats/support/`. Many
 ACATS tests still use features outside the supported subset, so expect early
-failures. A test is only meaningful once `docs/compiler.md` lists the features
-it needs. For example, `tools/run-acats.sh cxaia03` currently stops at an
-unsupported indefinite map package.
+failures. A test is only meaningful once `docs/compiler.md` lists the features it needs.
 
-Known passes are tracked in `tests/acats/passing.txt` (1089 tests currently).
+Known passes are tracked in `tests/acats/passing.txt` (1090 tests currently).
 
 ## Roadmap to ACATS
 

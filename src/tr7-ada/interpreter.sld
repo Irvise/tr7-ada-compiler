@@ -995,6 +995,7 @@
       (register-package-frame! 'ada.finalization finalization-frame)
       (mirror-package! 'ada.finalization finalization-frame env))
     (install-calendar-package! env)
+    (install-calendar-formatting-package! env)
     (install-real-time-package! env)
     (install-synchronous-task-control-package! env)
     (install-dynamic-priorities-package! env)
@@ -3296,7 +3297,9 @@
 
 (define (operator-match? proc values expected)
   (if (builtin? proc)
-      #t
+      (not (and (member (builtin-name proc)
+                        '("ada.calendar.+" "ada.calendar.-"))
+                (not (= (length values) 2))))
       (and (or (not expected)
                (let ((ret (procedure-return proc)))
                  (and ret (eq? (type-name ret) (type-name expected)))))
@@ -7140,6 +7143,21 @@
              (else (loop (cdr ps) best best-max))))))
       (else (car procs)))))
 
+(define (eval-named-builtin-entries args env)
+  (let loop ((as args) (position 0) (entries '()) (types '()))
+    (if (null? as)
+        (values (reverse entries) (reverse types))
+        (let* ((assoc (car as))
+               (named? (eq? (car assoc) 'named))
+               (key (if named? (cadr assoc) position))
+               (expr (if named? (caddr assoc) (cadr assoc)))
+               (value (eval-expr expr env))
+               (type (guard (e (#t #f)) (infer-expression-type expr env))))
+          (loop (cdr as)
+                (if named? position (+ position 1))
+                (cons (cons key value) entries)
+                (cons (cons key type) types))))))
+
 (define (eval-procedure-call proc args env)
   (cond
     ((builtin? proc)
@@ -7241,6 +7259,16 @@
           (let ((result (execute-stc-suspend args env)))
             (set! *statement-call* saved-statement-call)
             result))
+         ((eq? kind 'named)
+          (set! *statement-call* #f)
+          (call-with-values
+           (lambda () (eval-named-builtin-entries args env))
+           (lambda (entries types)
+             (let ((result
+                    ((builtin-function proc)
+                     entries types env *expected-apply-type*)))
+               (set! *statement-call* saved-statement-call)
+               result))))
          (else
           (set! *statement-call* #f)
           (let ((values (eval-args-values args env)))
@@ -9155,25 +9183,49 @@
          (eq? (type-name left-type) (type-name right-type))
          left-type)))
 
+(define (calendar-operator-proc op left-expr right-expr env)
+  (let* ((left-type (guard (e (#t #f))
+                      (infer-expression-type left-expr env)))
+         (right-type (guard (e (#t #f))
+                       (infer-expression-type right-expr env)))
+         (uses-time?
+          (or (and (pair? left-type)
+                   (eq? (type-name left-type) 'ada.calendar.time))
+              (and (pair? right-type)
+                   (eq? (type-name right-type) 'ada.calendar.time)))))
+    (and uses-time?
+         (memq op '(+ -))
+         (let* ((frame (find-package-frame 'ada.calendar))
+                (entry (and frame (assq op (frame-slot frame 2)))))
+           (and entry (cdr entry))))))
+
 (define (eval-binary op left-expr right-expr env . expected-arg)
-  (let ((expected (and (pair? expected-arg) (car expected-arg))))
-  (if (and (memq op '(< <= > >= = /=))
-           (not (and expected (eq? (type-name expected) 'boolean))))
-      (let ((fixed-type
-             (matching-fixed-comparison-type left-expr right-expr env)))
-        (if fixed-type
-            (let ((left (eval-expr-typed left-expr env fixed-type))
-                  (right (eval-expr-typed right-expr env fixed-type)))
-              (case op
-                ((=) (if (value-equal? left right) #t #f))
-                ((/=) (if (value-equal? left right) #f #t))
-                ((<) (compare-values left right <))
-                ((>) (compare-values left right >))
-                ((<=) (compare-values left right <=))
-                ((>=) (compare-values left right >=))
-                (else (ada-internal-error "unknown comparison operator"))))
-            (eval-binary-default op left-expr right-expr env expected)))
-      (eval-binary-default op left-expr right-expr env expected))))
+  (let ((expected (and (pair? expected-arg) (car expected-arg)))
+        (calendar-proc (and (memq op '(+ -))
+                            (calendar-operator-proc
+                             op left-expr right-expr env))))
+    (if calendar-proc
+        (eval-procedure-call
+         calendar-proc
+         (list (list 'pos left-expr) (list 'pos right-expr))
+         env)
+        (if (and (memq op '(< <= > >= = /=))
+                 (not (and expected (eq? (type-name expected) 'boolean))))
+            (let ((fixed-type
+                   (matching-fixed-comparison-type left-expr right-expr env)))
+              (if fixed-type
+                  (let ((left (eval-expr-typed left-expr env fixed-type))
+                        (right (eval-expr-typed right-expr env fixed-type)))
+                    (case op
+                      ((=) (if (value-equal? left right) #t #f))
+                      ((/=) (if (value-equal? left right) #f #t))
+                      ((<) (compare-values left right <))
+                      ((>) (compare-values left right >))
+                      ((<=) (compare-values left right <=))
+                      ((>=) (compare-values left right >=))
+                      (else (ada-internal-error "unknown comparison operator"))))
+                  (eval-binary-default op left-expr right-expr env expected)))
+            (eval-binary-default op left-expr right-expr env expected)))))
 
 (define (numeric-pair a b)
   (and (numeric-real? a) (numeric-real? b)))
