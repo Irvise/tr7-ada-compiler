@@ -24,7 +24,7 @@ Latest result:
 Latest full curated ACATS rerun:
 
 ```
-1106 passed, 0 failed, 0 skipped
+1107 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -249,6 +249,7 @@ Covered by the differential suite:
 | `controlled_exception_semantics` | controlled operation exception handling and nullary access-to-procedure values |
 | `negative_zero_complex_sqrt` | negative-zero complex square-root branch selection |
 | `controlled_protected_finalization` | task-local controlled finalization on completion/abort (ignoring finalization exceptions) and controlled component finalization inside protected objects |
+| ACATS `c761007` | asynchronous select semantics, deferred nested task activation, task master completion/termination, and task-local/protected controlled finalization |
 | `abstract_dispatch` | abstract tagged types, abstract primitives, overrides and derived dispatch |
 | `interface_dispatch` | interface declarations, multiple inheritance and class-wide interface dispatch |
 | `named_exception_handler` | named exception choice parameters, `Ada.Exceptions` name/message queries |
@@ -283,7 +284,7 @@ packages are not implemented. See `docs/compiler.md` and the performance
 review/checkpoint notes in `docs/performance.md`.
 
 ACATS is vendored as `third_party/acats`. `make acats` runs the expected-pass
-list in `tests/acats/passing.txt`; the current bootstrap passes 1106 official
+list in `tests/acats/passing.txt`; the current bootstrap passes 1107 official
 tests covering derived types, scalar/wide-character handling, string and
 editing packages, host-backed Text_IO, controlled/tagged/tasking/protected
 objects, generics, aggregates, access types, tasking, and predefined numerics.

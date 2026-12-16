@@ -15,6 +15,9 @@
     *activated-tasks*
     *controlled-objects*
     *controlled-allocations*
+    *deferred-task-activations*
+    *task-completing*
+    *task-owner-frames*
     *access-type-owners*
     *current-task-entry*
     *suspended-tasks*
@@ -116,6 +119,9 @@
     (define *activated-tasks* '())
     (define *controlled-objects* '())
     (define *controlled-allocations* '())
+    (define *deferred-task-activations* '())
+    (define *task-completing* '())
+    (define *task-owner-frames* '())
     (define *access-type-owners* '())
     (define *current-task-entry* #f)
     (define *suspended-tasks* '())

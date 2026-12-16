@@ -55,14 +55,15 @@ authoritative feature matrix is `docs/compiler.md`.
 
 - Tasking/protected support is cooperative rather than truly concurrent:
   entries, families, select/else/terminate/delay alternatives with trailing
-  statements, parsing of asynchronous `select ... then abort` syntax, entry `'Count`,
+  statements, asynchronous `select ... then abort` behavior, entry `'Count`,
   delay statements, abort, protected objects, pending multi-caller entry-call
   queueing with caller resumption, queued calls matched by selective accepts,
-  nested block task activation, task-local and protected-component controlled
-  finalization, and draining runnable task tails on master completion exist,
-  but timing, preemption, asynchronous abort transfer, nested task activation
-  during parent activation, completed-but-unterminated task semantics, and
-  many entry-queue/select edge cases remain simulated or incomplete.
+  task activation in procedures/blocks, deferred nested task activation,
+  task-master completion/termination, task-local and protected-component
+  controlled finalization, completed-but-unterminated Tasking_Error handling,
+  and draining runnable task tails on master completion exist, but timing,
+  preemption, preemptive asynchronous abort transfer, and many complex
+  entry-queue/select scheduling edge cases remain simulated or incomplete.
 - Array default allocation rejects more than 5,000,000 components with
   `Storage_Error` instead of attempting unbounded allocation; the large-array
   ACATS tests accept this implementation limit.
@@ -215,7 +216,7 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## ACATS
 
-One thousand one hundred six tests are listed as passing (see `tests/acats/passing.txt`). Many tests still
+One thousand one hundred seven tests are listed as passing (see `tests/acats/passing.txt`). Many tests still
 fail at unsupported declarations such as advanced generic contracts,
 asynchronous tasking and remaining library packages. The harness is
 honest about this: `make acats` runs only the currently passing list.

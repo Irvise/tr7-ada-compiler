@@ -5538,6 +5538,68 @@
       (else (let ((parent (derived-type-parent name)))
               (and parent (loop parent)))))))
 
+(define (register-task-owner! task frame)
+  (when (and (task-value? task) frame)
+    (let ((entry (assq task *task-owner-frames*)))
+      (if entry
+          (set-cdr! entry frame)
+          (set! *task-owner-frames*
+                (cons (cons task frame) *task-owner-frames*))))))
+
+(define (task-owned-by-frame? task frame)
+  (let ((entry (and (task-value? task) (assq task *task-owner-frames*))))
+    (and entry (eq? (cdr entry) frame))))
+
+(define (task-completing? task)
+  (and (memq task *task-completing*) #t))
+
+(define (mark-task-completing! task)
+  (unless (memq task *task-completing*)
+    (set! *task-completing* (cons task *task-completing*))))
+
+(define (unmark-task-completing! task)
+  (set! *task-completing* (remove-eq task *task-completing*)))
+
+(define (defer-task-activation! parent task)
+  (unless (and (memq parent *task-completing*)
+               #f)
+    (let ((entry (assq parent *deferred-task-activations*)))
+      (if entry
+          (unless (memq task (cdr entry))
+            (set-cdr! entry (append (cdr entry) (list task))))
+          (set! *deferred-task-activations*
+                (cons (cons parent (list task))
+                      *deferred-task-activations*))))))
+
+(define (run-deferred-tasks! parent)
+  (let ((entry (assq parent *deferred-task-activations*)))
+    (when entry
+      (set! *deferred-task-activations*
+            (let loop ((es *deferred-task-activations*) (acc '()))
+              (cond ((null? es) (reverse acc))
+                    ((eq? (caar es) parent) (loop (cdr es) acc))
+                    (else (loop (cdr es) (cons (car es) acc))))))
+      (for-each
+       (lambda (task)
+         (unless (or (task-value-done? task)
+                     (task-value-resume task)
+                     (memq task *activated-tasks*))
+           (activate-task! task)))
+       (cdr entry)))))
+
+(define (terminate-tasks-in-frame! frame)
+  (for-each
+   (lambda (entry)
+     (let* ((location (cdr entry))
+            (value (location-get location)))
+       (when (and (task-value? value)
+                  (not (task-value-done? value))
+                  (task-owned-by-frame? value frame))
+         (task-value-set-done! value #t)
+         (set! *suspended-tasks* (remove-eq value *suspended-tasks*))
+         (finalize-task-frame! value))))
+   (frame-slot frame 0)))
+
 (define (finalize-task-frame! task)
   (let ((frame (task-value-frame task)))
     (when frame
@@ -5545,6 +5607,16 @@
       ;; completion/termination.
       (guard (e (#t #f))
         (finalize-controlled-in-frame! frame)))))
+
+(define (complete-task! task)
+  (mark-task-completing! task)
+  (run-deferred-tasks! task)
+  (let ((frame (task-value-frame task)))
+    (when frame
+      (terminate-tasks-in-frame! frame)
+      (finalize-task-frame! task)))
+  (unmark-task-completing! task)
+  (task-value-set-done! task #t))
 
 (define (start-task! task)
   (if (or (task-value-done? task) (task-value-resume task))
@@ -5581,8 +5653,7 @@
                     (set-active-priority! #f)
                     (let ((signal (execute-body body task-env)))
                       (when (eq? signal 'normal)
-                        (finalize-task-frame! task)
-                        (task-value-set-done! task #t))
+                        (complete-task! task))
                       ((*task-return*) 'done)))))))
           (set-active-priority! saved-active)
           (set! *current-task* saved-task)
@@ -5778,7 +5849,7 @@
     (if (not body)
         (ada-internal-error "task body is not defined"))
     (check-task-entry-family-bounds type entry-name index caller-env)
-    (if (task-value-done? task)
+    (if (or (task-value-done? task) (task-completing? task))
         (raise (list 'ada-exception
                      (predefined-exception 'tasking_error)
                      "entry call on terminated task")))
@@ -5812,8 +5883,7 @@
                                             (eq? (cadr signal) 'no-value))))
                               (ada-internal-error
                                "invalid control signal in task body"))
-                          (finalize-task-frame! task)
-                          (task-value-set-done! task #t)
+                          (complete-task! task)
                           ((*task-return*) 'done)))))))))
         (if (and (task-value-waiting? task)
                  (task-wait-info task))
@@ -8286,7 +8356,8 @@
          (raise-constraint! "'Callable applied to null access"))
        (let ((task (task-value-from-value base)))
          (cond
-           (task (not (task-value-done? task)))
+           (task (and (not (task-value-done? task))
+                      (not (task-completing? task))))
            ((procedure-value? base) #t)
            (else #f))))
       ((terminated)
@@ -11150,9 +11221,11 @@
                         (set! *return-type* saved-return-type)
                         (set! *call-stack* saved-stack)
                         (set! *assignment-target-location* saved-target)
+                        (terminate-tasks-in-frame! frame)
                         (finalize-controlled-in-frame! frame)
                         (raise e)))
                (exec-declarations (procedure-decls proc) call-env)
+               (activate-tasks-in-frame! frame)
                (set! *return-type* (procedure-return proc))
                (execute-body (procedure-body proc) call-env))))
         (set-accessibility-level! saved-accessibility)
@@ -11184,6 +11257,7 @@
                    (ada-internal-error "procedure returned a value"))))
           (else (ada-internal-error "invalid control signal in procedure")))))
           (perform-argument-copy-outs! copy-outs)
+          (terminate-tasks-in-frame! frame)
           (finalize-controlled-in-frame! frame)
           result))))))))))))
 
@@ -11875,6 +11949,8 @@
             (define-object! name
                             (make-cell object-type (not constant) value)
                             env)
+            (when (task-value? value)
+              (register-task-owner! value (car env)))
             (when (controlled-contains? object-type)
               (set! *controlled-objects*
                     (cons (list object-type name env (car env))
@@ -12724,22 +12800,35 @@
                  (current-priority)))
        (define-object! (cadr decl)
                        (make-cell type #t task)
-                       env)))
+                       env)
+       (register-task-owner! task (car env))))
     ((task-body-decl)
      (let* ((name (cadr decl))
             (info (vector (caddr decl) (cadddr decl) env)))
        (set! *task-bodies* (cons (cons name info) *task-bodies*))
-       (let ((type (lookup-type name env)))
-         ;; Entryless task types without discriminants or a priority keep the
-         ;; historical eager body execution; all others run on activation so
-         ;; their actual discriminants and activation priority are available.
+       (let* ((declared-type (lookup-type name env))
+              (object-location (lookup-object name env))
+              (object-value (and object-location
+                                 (location-get object-location)))
+              (type (or declared-type
+                        (and (task-value? object-value)
+                             (task-value-type object-value)))))
          (when (and type (task-type? type)
                     (null? (task-type-entries type))
                     (null? (task-type-discriminants type))
                     (not (assq name *task-type-priorities*)))
-           (let ((task-env (cons (make-frame) env)))
-             (exec-declarations (caddr decl) task-env)
-             (execute-body (cadddr decl) task-env))))))
+           (cond
+             ((and (task-value? object-value)
+                   (not (task-value-done? object-value))
+                   *current-task*)
+              (defer-task-activation! *current-task* object-value))
+             ((and (not object-value) (not *current-task*))
+              ;; Preserve eager elaboration for standalone task-type bodies
+              ;; declared outside an active task (allocator activation order
+              ;; tests depend on this).
+              (let ((task-env (cons (make-frame) env)))
+                (exec-declarations (caddr decl) task-env)
+                (execute-body (cadddr decl) task-env))))))))
     ((generic-declaration)
      (let* ((formals (cadr decl))
             (unit (caddr decl)))
@@ -14378,6 +14467,7 @@
     ((delay-stmt)
      (if *current-task*
          (begin
+           (run-deferred-tasks! *current-task*)
            (clear-task-wait! *current-task*)
            (yield-current-task! #t))
          (resume-suspended-tasks!))
@@ -14639,6 +14729,9 @@
   (set! *access-type-levels* '())
   (set! *access-type-owners* '())
   (set! *controlled-allocations* '())
+  (set! *deferred-task-activations* '())
+  (set! *task-completing* '())
+  (set! *task-owner-frames* '())
   (set! *aggregate-choice-cache* #f)
   (set! *string-lower-bounds* (make-hash-table eq? hash-by-identity))
   (set! *string-upper-bounds* (make-hash-table eq? hash-by-identity))

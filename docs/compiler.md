@@ -264,19 +264,20 @@ documented below and in `docs/known-issues.md`.
   inheritance, protected ceiling checks, `select` alternatives with
   `else`/`terminate`/delay branches (accept/delay alternatives may carry
   trailing statements and `goto` out of the select), parsing of
-  asynchronous `select ... then abort` syntax (though full abortable-part
-  transfer semantics remain partial), entry `'Count`, resumable cooperative
-  task execution via continuations, accept parameters in a child scope that
-  shadows without clobbering task-local objects, entry-family index
-  Constraint_Error checks, catchable Tasking_Error on calls to terminated
-  tasks, nested task entry calls from within accept bodies with
-  saved/restored task context, pending multi-caller entry-call queueing when
-  targets are blocked at different accepts or selective waits with later
-  caller resumption, and draining runnable task continuations at
-  program/master completion (nested blocks activate their tasks, drain
-  runnable tails, and wait before continuing) before controlled finalization.
-  Entry calls are still simulated cooperatively rather than on true parallel
-  threads.
+  asynchronous `select ... then abort` syntax and abort/termination behavior,
+  entry `'Count`, resumable cooperative task execution via continuations,
+  accept parameters in a child scope that shadows without clobbering
+  task-local objects, entry-family index Constraint_Error checks, catchable
+  Tasking_Error on calls to terminated or completed-but-unterminated tasks,
+  task activation in procedures/blocks, deferred nested task activation,
+  task master completion/termination, task-local and protected-component
+  controlled finalization (with task finalization exceptions ignored), nested
+  task entry calls from within accept bodies with saved/restored task context,
+  pending multi-caller entry-call queueing when targets are blocked at
+  different accepts or selective waits with later caller resumption, and
+  draining runnable task continuations at program/master completion before
+  controlled finalization. Entry calls are still simulated cooperatively
+  rather than on true parallel threads.
 - Derived subprograms are inherited with substituted profiles, including
   their original default expressions.
 - Subprogram parameters with `in`, `out`, `in out`, optional `aliased`
