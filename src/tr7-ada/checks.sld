@@ -113,7 +113,7 @@
     calendar formatting time_zones arithmetic real_time synchronous_task_control dynamic_priorities tags exceptions assertions finalization text_io integer_text_io
     directories hierarchical_file_names wide_text_io
     containers vectors indefinite_vectors doubly_linked_lists indefinite_doubly_linked_lists bounded_doubly_linked_lists indefinite_holders indefinite_multiway_trees indefinite_ordered_maps indefinite_hashed_maps indefinite_ordered_sets indefinite_hashed_sets multiway_trees bounded_multiway_trees ordered_maps hashed_maps bounded_ordered_maps bounded_hashed_maps bounded_vectors bounded_ordered_sets hashed_sets bounded_hashed_sets ordered_sets synchronized_queue_interfaces unbounded_synchronized_queues bounded_synchronized_queues unbounded_priority_queues bounded_priority_queues generic_keys
-    command_line environment_variables complex_io
+    command_line environment_variables complex_io bounded_io unbounded_io
     float_text_io editing strings maps fixed unbounded latin_1 handling
     characters conversions numerics float_random discrete_random
     elementary_functions complex_types complex_elementary_functions

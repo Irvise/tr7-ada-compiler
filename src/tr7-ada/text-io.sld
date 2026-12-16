@@ -43,6 +43,7 @@
     count-newlines
     text-file-sync-position!
     input-offset-for-line
+    text-io-read-line!
     text-file-input-char
     text-file-unread-char
     text-file-read-token
@@ -292,6 +293,33 @@
        (loop (cdr ls)
              (+ i 1)
              (+ offset (string-length (car ls)) 1))))))
+
+(define (text-io-read-line! file)
+  (text-file-require-input-mode! file "Get_Line")
+  (if (eq? (text-file-kind file) 'standard-input)
+      (let loop ((chars '()))
+        (let ((ch (text-file-input-char file)))
+          (cond ((not ch)
+                 (if (null? chars)
+                     (raise (list 'ada-exception
+                                  (predefined-exception 'end_error)
+                                  "Get_Line: end of file"))
+                     (list->string (reverse chars))))
+                ((char=? ch #\newline)
+                 (list->string (reverse chars)))
+                (else (loop (cons ch chars))))))
+      (let* ((lines (or (text-file-lines (text-file-name file)) '()))
+             (position (text-file-position file)))
+        (when (>= position (length lines))
+          (raise (list 'ada-exception
+                       (predefined-exception 'end_error)
+                       "Get_Line: end of file")))
+        (let ((line (list-ref lines position))
+              (new-position (+ position 1)))
+          (text-file-set-position! file new-position)
+          (text-file-set-input-offset!
+           file (input-offset-for-line lines new-position))
+          line))))
 
 (define (text-file-input-char file)
   (text-file-require-input-mode! file "Get")

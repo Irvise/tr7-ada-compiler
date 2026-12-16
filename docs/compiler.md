@@ -586,6 +586,9 @@ documented below and in `docs/known-issues.md`.
   including `Append_File`, catchable `Mode_Error` enforcement for reading
   non-In_File files or writing In_File files, and Text_IO exception names
   visible through qualified package names.
+- `Ada.Text_IO.Unbounded_IO` and generic `Ada.Text_IO.Bounded_IO`: file and
+  default-stream `Put`/`Put_Line` and `Get_Line` return/out-parameter forms,
+  named arguments, and bounded-string `Length_Error` on overflow.
 - `Ada.Integer_Text_IO` and `Ada.Float_Text_IO` `Put`/`Get`, plus generic
   `Integer_IO`, `Modular_IO`, `Float_IO`, `Fixed_IO`, `Decimal_IO`, and
   `Enumeration_IO` instantiation. Formatted Put supports width/base,
@@ -850,7 +853,7 @@ documented below and in `docs/known-issues.md`.
 - Other newer Ada 2022 expression forms beyond conditional/case expressions,
   quantified expressions, target names and delta aggregates. Array delta
   aggregates follow RM 4.3.4 and are restricted to one-dimensional arrays.
-- Other Text_IO child packages beyond the numeric and complex instances,
+- Other Text_IO child packages beyond the numeric, complex, and bounded/unbounded string instances,
   complex arrays, matrices/vectors, and other numerics beyond scalar/complex
   elementary functions and random generators, and other remaining
   predefined library packages.

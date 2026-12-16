@@ -1172,6 +1172,7 @@
     (install-unbounded-package! env)
     (install-editing-package! env)
     (install-text-io-package! env)
+    (install-unbounded-io-package! env)
     (install-wide-text-io-package! env)
     (install-text-io-child-packages! env)
     (install-wide-strings-package! env)
@@ -1479,6 +1480,76 @@
                            "Wide_Text_IO.Get: end of file")))))
     (text-file-sync-position! file)
     #f))
+
+(define (text-io-arg-positional-expressions args)
+  (let loop ((as args) (acc '()))
+    (cond ((null? as) (reverse acc))
+          ((eq? (caar as) 'pos)
+           (loop (cdr as) (cons (cadr (car as)) acc)))
+          (else (loop (cdr as) acc)))))
+
+(define (text-io-expression-type-name expr env)
+  (let ((type (guard (e (#t #f))
+                (infer-expression-type expr env))))
+    (and (pair? type) (type-name type))))
+
+(define (text-io-single-file-expression? expr env)
+  (let ((name (text-io-expression-type-name expr env)))
+    (or (memq name '(ada.text_io.file_type file_type text_io.file_type))
+        (let ((value (guard (e (#t #f)) (eval-expr expr env))))
+          (text-file? value)))))
+
+(define (text-io-make-line-value data line)
+  (let ((kind (cadr data)))
+    (if (eq? kind 'unbounded)
+        (make-unbounded (string-copy line))
+        (let* ((max (caddr data))
+               (type (cadddr data)))
+          (when (> (string-length line) max)
+            (raise (list 'ada-exception
+                         *strings-length-error*
+                         "Get_Line: bounded string overflow")))
+          (make-bounded-value max (string-copy line))))))
+
+(define (execute-text-io-get-line proc args env)
+  (let* ((data (builtin-data proc))
+         (named-file (calendar-split-named-arg-expr args 'file))
+         (named-item (calendar-split-named-arg-expr args 'item))
+         (positional (text-io-arg-positional-expressions args))
+         (count (length positional))
+         (file-expr #f)
+         (item-expr #f))
+    (cond
+      ((>= count 2)
+       (set! file-expr (car positional))
+       (set! item-expr (cadr positional)))
+      ((= count 1)
+       (cond
+         (named-file
+          (set! file-expr named-file)
+          (set! item-expr (car positional)))
+         (named-item
+          (set! item-expr named-item)
+          (set! file-expr (car positional)))
+         ((text-io-single-file-expression? (car positional) env)
+          (set! file-expr (car positional)))
+         (else
+          (set! item-expr (car positional)))))
+      (else
+       (set! file-expr named-file)
+       (set! item-expr named-item)))
+    (when named-file (set! file-expr named-file))
+    (when named-item (set! item-expr named-item))
+    (let* ((file (if file-expr
+                     (eval-expr file-expr env)
+                     *current-input-file*))
+           (line (text-io-read-line! file))
+           (value (text-io-make-line-value data line)))
+      (if item-expr
+          (begin
+            (location-set! (eval-lvalue item-expr env) value)
+            #f)
+          value))))
 
 (define (execute-get-line args env)
   (let* ((explicit-file (assoc-arg-expr args 'file 0))
@@ -7281,10 +7352,100 @@
        (location-set! stop-location stop)))
     #f))
 
+(define (find-builtin-with-prefix procs prefix)
+  (let loop ((ps procs))
+    (cond ((null? ps) #f)
+          ((and (builtin? (car ps))
+                (string-prefix? prefix (builtin-name (car ps))))
+           (car ps))
+          (else (loop (cdr ps))))))
+
+(define (find-text-io-base-builtin procs)
+  (let loop ((ps procs))
+    (cond ((null? ps) #f)
+          ((and (builtin? (car ps))
+                (string-prefix? "ada.text_io." (builtin-name (car ps)))
+                (not (string-prefix? "ada.text_io.unbounded_io."
+                                     (builtin-name (car ps))))
+                (not (string-prefix? "ada.text_io.bounded_io."
+                                     (builtin-name (car ps)))))
+           (car ps))
+          (else (loop (cdr ps))))))
+
+(define (find-bounded-io-get-line procs max)
+  (let loop ((ps procs))
+    (cond ((null? ps) #f)
+          ((and (builtin? (car ps))
+                (string=? (builtin-name (car ps))
+                          "ada.text_io.bounded_io.get_line")
+                (equal? (list-ref (builtin-data (car ps)) 2) max))
+           (car ps))
+          (else (loop (cdr ps))))))
+
 (define (choose-builtin-overload procs args env)
   (let* ((first-ast (and (pair? args) (assoc-value-expr (car args))))
-         (first (and first-ast (maybe-eval-for-overload first-ast env))))
+         (first (and first-ast (maybe-eval-for-overload first-ast env)))
+         (arg-types
+          (map (lambda (assoc)
+                 (let ((expr (assoc-value-expr assoc)))
+                   (and expr
+                        (let ((type (guard (e (#t #f))
+                                      (infer-expression-type expr env))))
+                          (and (pair? type) type)))))
+               args))
+         (base-names (map (lambda (type) (and type (type-name type)))
+                          arg-types))
+         (expected-name (and (pair? *expected-apply-type*)
+                             (type-name *expected-apply-type*)))
+         (has-unbounded?
+          (or (memq 'unbounded_string base-names)
+              (eq? expected-name 'unbounded_string)))
+         (has-bounded?
+          (or (memq 'bounded_string base-names)
+              (eq? expected-name 'bounded_string)))
+         (bounded-max-value
+          (let loop ((types arg-types))
+            (cond ((null? types)
+                   (and (eq? expected-name 'bounded_string)
+                        (caddr *expected-apply-type*)))
+                  ((and (pair? (car types))
+                        (eq? (type-name (car types)) 'bounded_string))
+                   (caddr (car types)))
+                  (else (loop (cdr types)))))))
+    (let* ((filtered-procs
+            (if (or has-unbounded? has-bounded?)
+                procs
+                (let ((filtered
+                       (let loop ((ps procs) (acc '()))
+                         (cond
+                           ((null? ps) (reverse acc))
+                           ((and (builtin? (car ps))
+                                 (or (string-prefix?
+                                      "ada.text_io.unbounded_io."
+                                      (builtin-name (car ps)))
+                                     (string-prefix?
+                                      "ada.text_io.bounded_io."
+                                      (builtin-name (car ps)))))
+                            (loop (cdr ps) acc))
+                           (else (loop (cdr ps) (cons (car ps) acc)))))))
+                  (if (null? filtered) procs filtered))))
+           (procs filtered-procs))
     (cond
+      ((and has-unbounded?
+            (find-builtin-with-prefix procs "ada.text_io.unbounded_io."))
+       (find-builtin-with-prefix procs "ada.text_io.unbounded_io."))
+      ((and has-bounded?
+            (find-builtin-with-prefix procs "ada.text_io.bounded_io."))
+       (or (find-bounded-io-get-line procs bounded-max-value)
+           (find-builtin-with-prefix procs "ada.text_io.bounded_io.")))
+      ((and (memq 'unbounded_string base-names)
+            (find-builtin-with-prefix procs "ada.strings.unbounded."))
+       (find-builtin-with-prefix procs "ada.strings.unbounded."))
+      ((and (or (memq 'ada.text_io.file_type base-names)
+                (memq 'file_type base-names)
+                (text-file? first))
+            (find-text-io-base-builtin procs))
+       (find-text-io-base-builtin procs))
       ((bounded-value? first)
        (let ((max (bounded-max first)))
          (or (let loop ((ps procs))
@@ -7307,7 +7468,7 @@
                        (< (builtin-bounded-max (car ps)) best-max)))
               (loop (cdr ps) (car ps) (builtin-bounded-max (car ps))))
              (else (loop (cdr ps) best best-max))))))
-      (else (car procs)))))
+      (else (car procs))))))
 
 (define (eval-named-builtin-entries args env)
   (let loop ((as args) (position 0) (entries '()) (types '()))
@@ -7428,6 +7589,11 @@
          ((eq? kind 'stc-suspend)
           (set! *statement-call* #f)
           (let ((result (execute-stc-suspend args env)))
+            (set! *statement-call* saved-statement-call)
+            result))
+         ((eq? kind 'text-io-get-line)
+          (set! *statement-call* #f)
+          (let ((result (execute-text-io-get-line proc args env)))
             (set! *statement-call* saved-statement-call)
             result))
          ((eq? kind 'named)
@@ -8675,9 +8841,20 @@
          (args (caddr expr))
          (dotted-base (and (pair? base) (dotted-name base)))
          (dotted-type (and dotted-base
-                           (lookup-type dotted-base env))))
+                           (lookup-type dotted-base env)))
+         (base-suffix (and (symbol? dotted-base)
+                           (or (symbol-last-suffix dotted-base)
+                               dotted-base))))
     (cond
       (dotted-type dotted-type)
+      ((memq base-suffix
+             '(to_bounded_string to_bounded_wide_string
+               to_bounded_wide_wide_string))
+       (lookup-type 'bounded_string env))
+      ((memq base-suffix
+             '(to_unbounded_string to_unbounded_wide_string
+               to_unbounded_wide_wide_string))
+       (lookup-type 'unbounded_string env))
       ((and (pair? base) (eq? (car base) 'name))
        (let* ((name (cadr base))
               (type (lookup-type name env)))
@@ -12270,6 +12447,12 @@
                 (package-name (actual-package-name actual-specs env)))
            (install-generic-complex-io-package!
             name frame env package-name)))
+        ((or (eq? resolved 'ada.text_io.bounded_io)
+             (eq? resolved 'bounded_io)
+             (eq? (symbol-last-suffix resolved) 'bounded_io))
+         (let* ((frame (make-frame))
+                (package-name (actual-package-name actual-specs env)))
+           (install-bounded-io-package! name frame env package-name)))
         ((or (eq? resolved 'generic_sorting)
              (eq? (symbol-last-suffix resolved) 'generic_sorting))
          (let* ((frame (make-frame))

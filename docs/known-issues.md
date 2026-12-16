@@ -134,7 +134,8 @@ authoritative feature matrix is `docs/compiler.md`.
   `Ada.Strings.Wide_Bounded`, `Ada.Strings.Wide_Unbounded` (partial), and
   Character/Wide_Character handling. Basic standard input/output/error
   streams, numeric Get, Integer_IO/Modular_IO/Float_IO/Fixed_IO/Decimal_IO/
-  Enumeration_IO formatting and input, Float_Random/Discrete_Random,
+  Enumeration_IO formatting and input, `Ada.Text_IO.Unbounded_IO` and
+  generic `Ada.Text_IO.Bounded_IO` line/file operations, Float_Random/Discrete_Random,
   scalar elementary functions, Complex_Types/Complex_Elementary_Functions,
   and `Ada.Text_IO.Complex_IO` complex file/string I/O are implemented.
   An `Ada.Containers.Vectors` package supports vectors, cursors, mutation,
@@ -185,7 +186,7 @@ authoritative feature matrix is `docs/compiler.md`.
   subtree/sibling operations, copy/splice/delete, references, iterators,
   indefinite elements, and bounded capacities. Other container packages
   (such as remaining indefinite containers), full
-  tampering finalization semantics, other Text_IO child packages, complex arrays, matrices/vectors
+  tampering finalization semantics, remaining Text_IO child packages, complex arrays, matrices/vectors
   and other library packages remain absent. The random generator sequence and state encoding are
   implementation defined and do not match GNAT's Mersenne Twister
   byte-for-byte. Scalar and complex elementary functions delegate to host

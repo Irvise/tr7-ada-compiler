@@ -9,6 +9,8 @@
     bounded-replicate-text
     bounded-trim-sets
     install-bounded-package!
+    install-unbounded-io-package!
+    install-bounded-io-package!
     install-decimal-output-instance!)
   (import (scheme base)
           (scheme char)
@@ -878,6 +880,74 @@
     (register-package-frame! name frame)
     (mirror-package! name frame env)))
 
+
+(define (text-io-put-argument entries text-of line?)
+  (let* ((file-entry (or (assq 'file entries) (assq 0 entries)))
+         (item-entry (or (assq 'item entries) (assq 1 entries)))
+         (file (and file-entry (cdr file-entry)))
+         (item (and item-entry (cdr item-entry)))
+         (file (if (text-file? file) file #f))
+         (text (text-of item)))
+    (text-io-output-text! file text)
+    (when line? (text-io-output-newline! file))
+    #f))
+
+(define (install-unbounded-io-package! env)
+  (let ((frame (make-frame)))
+    (define-proc!
+     'put
+     (builtin "ada.text_io.unbounded_io.put"
+              (lambda (entries types env expected)
+                (text-io-put-argument entries unbounded-text #f))
+              '(named))
+     (list frame))
+    (define-proc!
+     'put_line
+     (builtin "ada.text_io.unbounded_io.put_line"
+              (lambda (entries types env expected)
+                (text-io-put-argument entries unbounded-text #t))
+              '(named))
+     (list frame))
+    (define-proc!
+     'get_line
+     (builtin "ada.text_io.unbounded_io.get_line"
+              (lambda args #f)
+              '(text-io-get-line unbounded))
+     (list frame))
+    (register-package-frame! 'ada.text_io.unbounded_io frame)
+    (mirror-package! 'ada.text_io.unbounded_io frame env)))
+
+(define (install-bounded-io-package! name frame env package-name)
+  (let* ((resolved (or (expand-package-alias package-name) package-name))
+         (source-frame (find-package-frame resolved))
+         (bounded-entry
+          (and source-frame (assq 'bounded_string (frame-slot source-frame 1))))
+         (bounded-type (and bounded-entry (cdr bounded-entry)))
+         (max (and bounded-type (caddr bounded-type))))
+    (unless max
+      (ada-internal-error "Text_IO.Bounded_IO needs a bounded string package"))
+    (define-proc!
+     'put
+     (builtin "ada.text_io.bounded_io.put"
+              (lambda (entries types env expected)
+                (text-io-put-argument entries bounded-text #f))
+              '(named))
+     (list frame))
+    (define-proc!
+     'put_line
+     (builtin "ada.text_io.bounded_io.put_line"
+              (lambda (entries types env expected)
+                (text-io-put-argument entries bounded-text #t))
+              '(named))
+     (list frame))
+    (define-proc!
+     'get_line
+     (builtin "ada.text_io.bounded_io.get_line"
+              (lambda args #f)
+              (list 'text-io-get-line 'bounded max bounded-type))
+     (list frame))
+    (register-package-frame! name frame)
+    (mirror-package! name frame env)))
 
 (define (install-decimal-output-instance! name num-type frame default-currency default-fill default-separator default-radix)
   (define-proc!
