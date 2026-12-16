@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-304 passed, 0 failed, 0 skipped
+305 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -151,6 +151,7 @@ Covered by the differential suite:
 | `float_attributes_long_functions` | floating model/machine attributes (`Digits`, `Mantissa`, `Model_Mantissa`, `Machine_Mantissa`, `Model_Epsilon`, `Model_Small`, `Safe_First`/`Last`, `Exponent`/`Fraction`/`Compose`/`Scaling`, rounding/remainder/adjacent/leading-part/copy-sign) and `Ada.Numerics.Long_Elementary_Functions`/`Long_Long_Elementary_Functions` |
 | `representation_pack` | representation attribute clauses (`Size`, `Alignment`, `Storage_Size`), `pragma Pack`, type `Component_Size`, object `Size` alignment rounding, record component `Position`/`First_Bit`/`Last_Bit`, `Small` and `External_Tag` overrides, indexed-array component sizes, and parsed enum/record representation clauses |
 | `representation_layout` | record component layout queries, fixed-point `Small` override, tagged `External_Tag` override, and array component-size layout |
+| `unchecked_conversion_ops` | `Ada.Unchecked_Conversion` for scalar/enumeration/modular conversions, enumeration representation codes, and packed character-array/scalar bit-pattern conversion |
 | `synchronous_task_control` | `Ada.Synchronous_Task_Control` suspension state, `Set_True`/`Set_False`, `Suspend_Until_True`, and task wakeup |
 | `containers_vectors`, `containers_vectors_refs`, `containers_vectors_extra` | `Ada.Containers.Vectors` operations, references, indexing, iterators/for-of, `Generic_Sorting`, callbacks, resizing/move/swap, and `&` concatenation |
 | `containers_lists` | `Ada.Containers.Doubly_Linked_Lists` operations, cursors, splice/swap-links, callbacks, and `Generic_Sorting` |
@@ -262,7 +263,7 @@ packages are not implemented. See `docs/compiler.md` and the performance
 review/checkpoint notes in `docs/performance.md`.
 
 ACATS is vendored as `third_party/acats`. `make acats` runs the expected-pass
-list in `tests/acats/passing.txt`; the current bootstrap passes 1097 official
+list in `tests/acats/passing.txt`; the current bootstrap passes 1099 official
 tests covering derived types, scalar/wide-character handling, string and
 editing packages, host-backed Text_IO, controlled/tagged/tasking/protected
 objects, generics, aggregates, access types, tasking, and predefined numerics.
