@@ -1,6 +1,7 @@
 ;;; Lightweight predefined packages: Ada.Calendar and Ada.Exceptions.
 (define-library (tr7-ada simple-packages)
   (export install-calendar-package! install-real-time-package! install-synchronous-task-control-package! install-dynamic-priorities-package! install-exceptions-package! install-directories-package!
+          current-priority set-current-priority!
           install-assertions-package!
           install-command-line-package!
           install-environment-variables-package!

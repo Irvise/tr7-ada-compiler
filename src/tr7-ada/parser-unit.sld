@@ -893,6 +893,13 @@
 (define (parse-pragma-declaration)
   (expect-keyword! 'pragma)
   (let ((pname (expect-ident!)))
+    (if (or (eq? pname 'priority) (eq? pname 'interrupt_priority))
+        (begin
+          (expect-value! "(")
+          (let ((expr (parse-expression)))
+            (expect-value! ")")
+            (expect-value! ";")
+            (list 'priority-pragma expr)))
     (if (eq? pname 'assertion_policy)
         (begin
           (expect-value! "(")
@@ -918,7 +925,7 @@
             (if (peek-value? ";")
                 (advance-token!)
                 (begin (advance-token!) (skip))))
-          #f))))
+          #f)))))
 
 (define (parse-declarations)
   (let loop ((acc '()))

@@ -609,8 +609,9 @@ documented below and in `docs/known-issues.md`.
 - `Ada.Dynamic_Priorities`: `Get_Priority` and `Set_Priority` for the
   current or supplied task, with `System.Priority`,
   `System.Interrupt_Priority`, and `System.Default_Priority` using a
-  0..30 priority range centered at 15. `pragma Priority` is not yet applied
-  automatically to subprograms or tasks.
+  0..30 priority range centered at 15. `pragma Priority` and
+  `pragma Interrupt_Priority` set the current base priority, and newly
+  activated tasks inherit their activator's priority.
 - `Ada.Containers.Doubly_Linked_Lists` and child `Generic_Sorting`: generic
   `List`/`Cursor` types, `Empty_List`, `No_Element`, `Append`, `Prepend`,
   `Length`, `Is_Empty`, `First`/`Last`, `First_Element`/`Last_Element`,

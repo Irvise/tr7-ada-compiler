@@ -5280,6 +5280,7 @@
              (saved-return *task-return*))
         (if (not body)
             (ada-internal-error "task body is not defined"))
+        (task-value-set-priority! task (current-priority))
         (let ((result
                (call/cc
                 (lambda (caller)
@@ -11763,6 +11764,9 @@
        (set! *private-scope* #t)
        (exec-declarations (cadr decl) env)
        (set! *private-scope* saved)))
+    ((priority-pragma)
+     (let ((value (eval-expr (cadr decl) env)))
+       (set-current-priority! value)))
     ((assertion-policy-decl)
      (for-each
       (lambda (entry)
