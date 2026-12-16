@@ -80,9 +80,12 @@ authoritative feature matrix is `docs/compiler.md`.
   finalization are implemented. Class-wide conversions and tagged record
   conversions enforce runtime tag coverage, class-wide view conversions and
   view-conversion assignment lvalues preserve extensions and check tags;
-  more advanced class-wide view/access edge cases remain partial. Interfaces, multiple
-  inheritance and dispatching calls are implemented; some advanced controlled
-  semantics and edge-case tagged dispatch remain.
+  more advanced class-wide view/access edge cases remain partial. Controlled
+  finalization order, exception-unwinding finalization, and aggregate/copy
+  initialization semantics are covered by differential tests, but anonymous
+  temporary controlled results and some advanced controlled/tagged edge cases
+  remain partial. Interfaces, multiple inheritance and dispatching calls are
+  implemented; edge-case tagged dispatch remains.
 - Floating `'Succ`/`'Pred` use IEEE-style adjacent representable steps based on
   the TR7 double exponent; ordinary fixed `'Small`/`'Delta` and conversion
   rounding retain the documented predefined-target approximations.

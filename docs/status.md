@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-306 passed, 0 failed, 0 skipped
+308 passed, 0 failed, 0 skipped
 ```
 
 Covered by the differential suite:
@@ -153,6 +153,8 @@ Covered by the differential suite:
 | `representation_layout` | record component layout queries, fixed-point `Small` override, tagged `External_Tag` override, and array component-size layout |
 | `unchecked_conversion_ops` | `Ada.Unchecked_Conversion` for scalar/enumeration/modular conversions, enumeration representation codes, and packed character-array/scalar bit-pattern conversion |
 | `record_array_bit_layout` | default and explicit record field layouts (`Position`/`First_Bit`/`Last_Bit`/record `Size`), nested record and non-character packed-array `Unchecked_Conversion` bit-pattern round-trips |
+| `controlled_finalization_order` | controlled record/array finalization order (object before components, reverse component/index order), aggregate initialization, and finalization during exception unwinding from blocks and procedures |
+| `controlled_initialization` | controlled object initialization semantics: default `Initialize`, copy `Adjust`, aggregate initializers without bogus adjustment, and single adjustment of function-result initializers |
 | `synchronous_task_control` | `Ada.Synchronous_Task_Control` suspension state, `Set_True`/`Set_False`, `Suspend_Until_True`, and task wakeup |
 | `containers_vectors`, `containers_vectors_refs`, `containers_vectors_extra` | `Ada.Containers.Vectors` operations, references, indexing, iterators/for-of, `Generic_Sorting`, callbacks, resizing/move/swap, and `&` concatenation |
 | `containers_lists` | `Ada.Containers.Doubly_Linked_Lists` operations, cursors, splice/swap-links, callbacks, and `Generic_Sorting` |
@@ -230,6 +232,8 @@ Covered by the differential suite:
 | `controlled_finalize` | Ada.Finalization, controlled package objects and finalization |
 | `controlled_assignment` | controlled Initialize/Adjust/Finalize on declaration and assignment |
 | `controlled_scope` | per-scope controlled finalization at block exit |
+| `controlled_initialization` | controlled initializers: default initialization, copy adjustment, aggregate initialization, and function-result initialization |
+| `controlled_finalization_order` | controlled finalization order for records/arrays, and finalization on block/procedure exception unwinding |
 | `abstract_dispatch` | abstract tagged types, abstract primitives, overrides and derived dispatch |
 | `interface_dispatch` | interface declarations, multiple inheritance and class-wide interface dispatch |
 | `named_exception_handler` | named exception choice parameters, `Ada.Exceptions` name/message queries |
@@ -264,7 +268,7 @@ packages are not implemented. See `docs/compiler.md` and the performance
 review/checkpoint notes in `docs/performance.md`.
 
 ACATS is vendored as `third_party/acats`. `make acats` runs the expected-pass
-list in `tests/acats/passing.txt`; the current bootstrap passes 1100 official
+list in `tests/acats/passing.txt`; the current bootstrap passes 1101 official
 tests covering derived types, scalar/wide-character handling, string and
 editing packages, host-backed Text_IO, controlled/tagged/tasking/protected
 objects, generics, aggregates, access types, tasking, and predefined numerics.

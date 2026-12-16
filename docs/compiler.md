@@ -147,11 +147,16 @@ documented below and in `docs/known-issues.md`.
   `do` part.
 - Controlled-type support: `Ada.Finalization.Controlled`, derived controlled
   records, recursive controlled-component initialization/finalization,
-  `Initialize` on default initialization, `Adjust` on initial values,
-  allocation and assignment, `Finalize` before assignment and per-scope
-  finalization at block/subprogram exit. Controlled function results are
-  copied and adjusted before local blocks/frames are finalized, and constant
-  controlled objects may be updated by their `Finalize` operation.
+  `Initialize` on default initialization, `Adjust` on copy/non-aggregate
+  initializers and assignment (without adding an extra adjustment when an
+  aggregate initializes a controlled object or a function result is already
+  adjusted), `Finalize` before assignment, and per-scope finalization at
+  block/subprogram exit. Finalization runs the enclosing controlled object
+  before its components, visits records/components and array elements in
+  reverse order, and occurs while unwinding blocks/procedures on exceptions.
+  Controlled function results are copied and adjusted before local
+  blocks/frames are finalized, and constant controlled objects may be updated
+  by their `Finalize` operation.
 - Composite `out`/`in out` parameters alias actual storage through a formal
   subtype view and are checked against the actual subtype constraints and
   predicates on return. Explicit conversions and qualified expressions perform
@@ -859,9 +864,9 @@ documented below and in `docs/known-issues.md`.
   defaults/contracts, generic child units and full generic contract checking.
 - Genuinely concurrent tasking and protected-object execution; current
   tasking/protected semantics are cooperative and simulated.
-- Full controlled-type semantics (anonymous controlled results, complete
-  finalization-order edge cases) and remaining class-wide/interface dispatch
-  edge cases.
+- Full controlled-type semantics (anonymous/temporary controlled results in
+  expressions, aggregate/component edge cases) and remaining
+  class-wide/interface dispatch edge cases.
 - True concurrent tasking: scheduling preemption, timing/delay accuracy,
   and remaining task activation/termination edge cases beyond the cooperative
   model.

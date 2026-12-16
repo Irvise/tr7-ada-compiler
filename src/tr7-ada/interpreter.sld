@@ -6048,36 +6048,63 @@
           (if (not (eq? signal 'normal))
               (ada-internal-error "invalid control signal in controlled op")))))))
 
+(define (controlled-operation-call-eligible? operation type)
+  (and (controlled-type? type)
+       (or (not (eq? operation 'adjust))
+           (adjustable-controlled-type? type))))
+
 (define (controlled-tree-operation! operation type location env)
-  (let ((value (location-get location)))
+  (let ((value (location-get location))
+        (finalizing? (eq? operation 'finalize)))
     (cond
       ((and (record-type? type) (record-value? value))
-       (for-each
-        (lambda (field)
-          (let* ((name (car field))
-                 (ftype (cadr field))
-                 (entry (assq name (record-value-fields value))))
-            (when entry
-              (controlled-tree-operation! operation ftype (cdr entry) env))))
-        (record-fields type))
-       (when (and (controlled-type? type)
-                  (or (not (eq? operation 'adjust))
-                      (adjustable-controlled-type? type)))
-         (call-primitive-on-location! operation type location env)))
+       (let ((operate-components!
+              (lambda ()
+                (for-each
+                 (lambda (field)
+                   (let* ((name (car field))
+                          (ftype (cadr field))
+                          (entry (assq name (record-value-fields value))))
+                     (when entry
+                       (controlled-tree-operation!
+                        operation ftype (cdr entry) env))))
+                 (if finalizing?
+                     (reverse (record-fields type))
+                     (record-fields type))))))
+         ;; Ada finalization finalizes the object before its components, with
+         ;; components/array elements in reverse order. Initialization and
+         ;; adjustment run component operations in declaration/index order first.
+         (if finalizing?
+             (begin
+               (when (controlled-operation-call-eligible? operation type)
+                 (call-primitive-on-location! operation type location env))
+               (operate-components!))
+             (begin
+               (operate-components!)
+               (when (controlled-operation-call-eligible? operation type)
+                 (call-primitive-on-location! operation type location env))))))
       ((and (array-type? type) (array-value? value))
        (let* ((elems (array-value-elems value))
               (elem-type (array-element-type type))
-              (n (vector-length elems)))
-         (let loop ((i 0))
-           (when (< i n)
-             (let ((element-location
-                    (make-location
-                     elem-type #t
-                     (lambda () (vector-ref elems i))
-                     (lambda (v) (vector-set! elems i v)))))
-               (controlled-tree-operation! operation elem-type
-                                           element-location env))
-             (loop (+ i 1)))))))))
+              (n (vector-length elems))
+              (operate-index!
+               (lambda (i)
+                 (let ((element-location
+                        (make-location
+                         elem-type #t
+                         (lambda () (vector-ref elems i))
+                         (lambda (v) (vector-set! elems i v)))))
+                   (controlled-tree-operation! operation elem-type
+                                               element-location env)))))
+         (if finalizing?
+             (let loop ((i (- n 1)))
+               (when (>= i 0)
+                 (operate-index! i)
+                 (loop (- i 1))))
+             (let loop ((i 0))
+               (when (< i n)
+                 (operate-index! i)
+                 (loop (+ i 1))))))))))
 
 (define (finalize-controlled-objects!)
   (for-each
@@ -11568,6 +11595,7 @@
                         (set! *return-type* saved-return-type)
                         (set! *call-stack* saved-stack)
                         (set! *assignment-target-location* saved-target)
+                        (finalize-controlled-in-frame! frame)
                         (raise e)))
                (exec-declarations (procedure-decls proc) call-env)
                (set! *return-type* (procedure-return proc))
@@ -12087,6 +12115,39 @@
          (else unsigned))))
     (else value)))
 
+(define (aggregate-initializer-expression? expr)
+  (and (pair? expr)
+       (case (car expr)
+         ((aggregate extension-aggregate null-record-aggregate) #t)
+         ((qualified) (aggregate-initializer-expression? (caddr expr)))
+         (else #f))))
+
+(define (procedure-returns-controlled? proc)
+  (cond
+    ((procedure-value? proc)
+     (let ((ret (procedure-return proc)))
+       (and ret (controlled-contains? ret))))
+    ((overload-set? proc)
+     (any procedure-returns-controlled? (overload-set-procs proc)))
+    (else #f)))
+
+(define (function-result-initializer-expression? expr env)
+  (and (pair? expr)
+       (or (memq (car expr) '(apply operator-call))
+           (and (eq? (car expr) 'qualified)
+                (function-result-initializer-expression? (caddr expr) env))
+           (and (eq? (car expr) 'name)
+                (let ((proc (guard (e (#t #f))
+                              (lookup-proc (cadr expr) env))))
+                  (and proc (procedure-returns-controlled? proc)))))))
+
+(define (controlled-initializer-operation init env)
+  (cond
+    ((not init) 'initialize)
+    ((aggregate-initializer-expression? init) #f)
+    ((function-result-initializer-expression? init env) #f)
+    (else 'adjust)))
+
 (define (exec-declaration decl env)
   (case (car decl)
     ((protected-type-decl)
@@ -12199,10 +12260,11 @@
               (set! *controlled-objects*
                     (cons (list object-type name env (car env))
                           *controlled-objects*))
-              (let ((location (lookup-object name env)))
-                (controlled-tree-operation!
-                 (if init 'adjust 'initialize)
-                 object-type location env)))))
+              (let ((operation (controlled-initializer-operation init env)))
+                (when operation
+                  (let ((location (lookup-object name env)))
+                    (controlled-tree-operation!
+                     operation object-type location env)))))))
         names))))
     ((exception-decl)
      (for-each
@@ -14709,6 +14771,7 @@
                (let ((signal
                       (guard (e (#t
                                  (set-accessibility-level! saved-level)
+                                 (finalize-controlled-in-frame! frame)
                                  (raise e)))
                         (exec-declarations decls block-env)
                         (mirror-package! label frame block-env)
@@ -14766,6 +14829,7 @@
          (let ((signal
                 (guard (e (#t
                            (set-accessibility-level! saved-level)
+                           (finalize-controlled-in-frame! frame)
                            (raise e)))
                   (exec-declarations decls block-env)
                   (activate-tasks-in-frame! frame)
