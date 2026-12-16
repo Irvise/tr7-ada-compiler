@@ -675,6 +675,11 @@ documented below and in `docs/known-issues.md`.
   capacity reservation. `Ada.Containers.Hashed_Sets` provides the unbounded
   hashed set package with `Generic_Keys`, hash/equivalence callbacks,
   references, indexing, iteration/for-of, set algebra and capacity queries.
+- `Ada.Containers.Indefinite_Holders`: generic `Holder` for indefinite
+  element types, `Empty_Holder`, `To_Holder`, `Element`, `Is_Empty`, `Clear`,
+  `Replace_Element`, `Query_Element`/`Update_Element`, `Assign`/`Move`/`Copy`,
+  `Reference`/`Constant_Reference`, generalized indexing, and tampering
+  checks.
 - `Ada.Containers.Synchronized_Queue_Interfaces` and
   `Unbounded_Synchronized_Queues`/`Bounded_Synchronized_Queues` plus
   `Unbounded_Priority_Queues`/`Bounded_Priority_Queues`: generic queue

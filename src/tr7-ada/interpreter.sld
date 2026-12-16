@@ -12490,6 +12490,13 @@
            (install-ordered-maps-package!
             name frame env key-type element-type
             less-comparator eq-comparator)))
+        ((or (eq? resolved 'ada.containers.indefinite_holders)
+             (eq? (symbol-last-suffix resolved) 'indefinite_holders))
+         (let* ((frame (make-frame))
+                (element-spec (container-actual-spec actual-specs 'element_type 0))
+                (element-type (resolve-type-spec
+                               (generic-type-actual-spec element-spec) env)))
+           (install-holder-package! name frame env element-type)))
         ((or (eq? resolved 'ada.containers.vectors)
              (eq? (symbol-last-suffix resolved) 'vectors))
          (let* ((frame (make-frame))
@@ -13046,6 +13053,7 @@
                           loc))))
             (nominal-type (location-type target))
             (old-value (location-get target))
+            (_ (container-check-assignment-tamper! old-value))
             (type (effective-assignment-type nominal-type old-value))
             (value
              (let ((saved-target *assignment-target-location*))

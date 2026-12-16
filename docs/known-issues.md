@@ -162,7 +162,10 @@ authoritative feature matrix is `docs/compiler.md`.
   `Ada.Containers.Synchronized_Queue_Interfaces` and the unbounded/bounded
   synchronized and priority queue packages provide cooperative blocking
   enqueue/dequeue, priority ordering, and `Dequeue_Only_High_Priority`.
-  Other container packages (such as remaining tree/multiway containers), full
+  `Ada.Containers.Indefinite_Holders` supports indefinite element storage,
+  element replacement/update/query, references, copy/assign/move and
+  tampering checks. Other container packages (such as remaining tree/multiway
+  containers), full
   tampering finalization semantics, other Text_IO child packages, complex arrays, matrices/vectors
   and other library packages remain absent. The random generator sequence and state encoding are
   implementation defined and do not match GNAT's Mersenne Twister
