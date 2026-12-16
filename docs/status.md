@@ -268,7 +268,7 @@ packages are not implemented. See `docs/compiler.md` and the performance
 review/checkpoint notes in `docs/performance.md`.
 
 ACATS is vendored as `third_party/acats`. `make acats` runs the expected-pass
-list in `tests/acats/passing.txt`; the current bootstrap passes 1101 official
+list in `tests/acats/passing.txt`; the current bootstrap passes 1102 official
 tests covering derived types, scalar/wide-character handling, string and
 editing packages, host-backed Text_IO, controlled/tagged/tasking/protected
 objects, generics, aggregates, access types, tasking, and predefined numerics.
