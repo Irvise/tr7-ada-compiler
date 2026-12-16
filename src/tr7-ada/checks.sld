@@ -111,7 +111,7 @@
 (define *predefined-package-names*
   '(ada system standard interfaces ascii
     calendar real_time synchronous_task_control dynamic_priorities tags exceptions assertions finalization text_io integer_text_io
-    directories hierarchical_file_names
+    directories hierarchical_file_names wide_text_io
     containers vectors
     command_line environment_variables complex_io
     float_text_io editing strings maps fixed unbounded latin_1 handling

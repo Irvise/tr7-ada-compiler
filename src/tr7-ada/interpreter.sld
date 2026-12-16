@@ -990,6 +990,23 @@
       (register-package-frame! 'ada.containers containers-frame)
       (mirror-package! 'ada.containers containers-frame env))))
 
+(define (install-wide-text-io-package! env)
+  (let* ((text-frame (find-package-frame 'ada.text_io))
+         (frame (make-frame)))
+    (let loop ((namespace 0))
+      (when (< namespace 3)
+        (for-each
+         (lambda (entry)
+           (define-in-frame! frame namespace (car entry) (cdr entry)))
+         (reverse (frame-slot text-frame namespace)))
+        (loop (+ namespace 1))))
+    (define-proc!
+     'get
+     (builtin "wide_text_io.get" (lambda (args) #f))
+     (list frame))
+    (register-package-frame! 'ada.wide_text_io frame)
+    (mirror-package! 'ada.wide_text_io frame env)))
+
 (define (call-container-procedure-on-location proc location env)
   (eval-procedure-call
    proc (list (list 'pos (list 'pref-location location))) env))
@@ -1042,6 +1059,7 @@
     (install-unbounded-package! env)
     (install-editing-package! env)
     (install-text-io-package! env)
+    (install-wide-text-io-package! env)
     (install-text-io-child-packages! env)
     (install-wide-strings-package! env)
     (install-wide-wide-package! env)
@@ -1310,6 +1328,35 @@
                  (eq? (car (list-ref args position)) 'pos))
             (assoc-value-expr (list-ref args position))
             #f))))
+
+(define (execute-wide-text-get args env)
+  (let* ((raw-first (and (pair? args) (assoc-value-expr (car args))))
+         (first-value (and raw-first (eval-expr raw-first env)))
+         (explicit-file? (and first-value (text-file? first-value)))
+         (file (if explicit-file? first-value *current-input-file*))
+         (target-expr (if explicit-file?
+                          (and (pair? (cdr args))
+                               (assoc-value-expr (cadr args)))
+                          raw-first))
+         (location (eval-lvalue target-expr env))
+         (target (location-get location)))
+    (if (string? target)
+        (let loop ((i 0))
+          (when (< i (string-length target))
+            (let ((ch (text-file-input-char file)))
+              (if ch
+                  (begin (string-set! target i ch) (loop (+ i 1)))
+                  (raise (list 'ada-exception
+                               (predefined-exception 'end_error)
+                               "Wide_Text_IO.Get: end of file"))))))
+        (let ((ch (text-file-input-char file)))
+          (if ch
+              (location-set! location ch)
+              (raise (list 'ada-exception
+                           (predefined-exception 'end_error)
+                           "Wide_Text_IO.Get: end of file")))))
+    (text-file-sync-position! file)
+    #f))
 
 (define (execute-get-line args env)
   (let* ((explicit-file (assoc-arg-expr args 'file 0))
@@ -7131,6 +7178,11 @@
          ((eq? kind 'env-iterate)
           (set! *statement-call* #f)
           (let ((result (execute-environment-variables-iterate args env)))
+            (set! *statement-call* saved-statement-call)
+            result))
+         ((eq? kind 'wide-get)
+          (set! *statement-call* #f)
+          (let ((result (execute-wide-text-get args env)))
             (set! *statement-call* saved-statement-call)
             result))
          ((eq? kind 'real-time-split)

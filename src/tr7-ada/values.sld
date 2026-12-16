@@ -271,6 +271,7 @@
     ((string=? name "complex_io.put") 'complex-io-put)
     ((string=? name "complex_io.get") 'complex-io-get)
     ((string=? name "ada.environment_variables.iterate") 'env-iterate)
+    ((string=? name "wide_text_io.get") 'wide-get)
     ((string=? name "ada.real_time.split") 'real-time-split)
     ((string=? name "ada.synchronous_task_control.set_true") 'stc-set-true)
     ((string=? name "ada.synchronous_task_control.set_false") 'stc-set-false)

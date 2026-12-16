@@ -611,6 +611,9 @@ documented below and in `docs/known-issues.md`.
   `System.Interrupt_Priority`, and `System.Default_Priority` using a
   0..30 priority range centered at 15. `pragma Priority` is not yet applied
   automatically to subprograms or tasks.
+- `Ada.Wide_Text_IO`: host-backed wide-character/wide-string file I/O by
+  sharing the `Ada.Text_IO` file model, with wide-character `Get` and
+  wide-string `Get`/`Put`/`Get_Line`/`Put_Line` operations.
 - `Ada.Directories` and `Ada.Directories.Hierarchical_File_Names`:
   POSIX-style `Is_Simple_Name`, `Is_Root_Directory_Name`,
   `Is_Parent_Directory_Name`, `Is_Current_Directory_Name`, `Is_Full_Name`,
