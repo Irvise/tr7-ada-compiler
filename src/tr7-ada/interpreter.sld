@@ -6283,7 +6283,13 @@
               (not (any (lambda (a) (not (memq (car a) '(pos named)))) args)))
          (eval-operator-apply (cadr base-expr) args env
                               *expected-apply-type*))
-        (location (call-object (location-get location)))
+        ((and location
+              (or (not full-proc)
+                  (let ((value (location-get location)))
+                    (or (array-value? value)
+                        (string? value)
+                        (container-vector-value? value)))))
+         (call-object (location-get location)))
         ((and full-proc (pair? args))
          (let* ((selected
                  (select-overload-for-expected
