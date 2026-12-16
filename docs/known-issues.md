@@ -139,9 +139,12 @@ authoritative feature matrix is `docs/compiler.md`.
   `Generic_Sorting` (`Is_Sorted`, `Sort`, `Merge`), and `&` concatenation,
   with coarse tampering checks; `Ada.Containers.Indefinite_Vectors` provides
   the corresponding indefinite-element vector package with `String`
-  elements, references, iterators, `To_Vector`, and sorting. `Ada.Containers.Doubly_Linked_Lists`
-  supports list operations, cursor-stable splicing/swapping, callbacks and
-  `Generic_Sorting`. `Ada.Containers.Ordered_Maps` supports ordered keyed
+  elements, references, iterators, `To_Vector`, and sorting.
+  `Ada.Containers.Doubly_Linked_Lists` supports list operations,
+  cursor-stable splicing/swapping, callbacks and `Generic_Sorting`;
+  `Ada.Containers.Indefinite_Doubly_Linked_Lists` provides the corresponding
+  indefinite-element list package with `String` elements, references,
+  iterators, swapping/splicing, and sorting. `Ada.Containers.Ordered_Maps` supports ordered keyed
   maps, floor/ceiling/find, references/indexing, iteration/callbacks/for-of,
   copy/move/assign and tampering checks. `Ada.Containers.Hashed_Maps`
   supports the keyed map operations, capacity/reserve, references/indexing,

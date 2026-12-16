@@ -618,8 +618,10 @@ documented below and in `docs/known-issues.md`.
   priority (boosted by their own base priority), rendezvous participants
   inherit the caller's active priority, and protected calls above the
   object's ceiling raise `Program_Error`.
-- `Ada.Containers.Doubly_Linked_Lists` and child `Generic_Sorting`: generic
-  `List`/`Cursor` types, `Empty_List`, `No_Element`, `Append`, `Prepend`,
+- `Ada.Containers.Doubly_Linked_Lists`, `Indefinite_Doubly_Linked_Lists`,
+  and child `Generic_Sorting`: generic `List`/`Cursor` types (including
+  indefinite element types such as `String`), `Empty_List`, `No_Element`,
+  `Append`, `Prepend`,
   `Length`, `Is_Empty`, `First`/`Last`, `First_Element`/`Last_Element`,
   `Element`, `Next`/`Previous` function and procedure forms, `Has_Element`,
   `Clear`, `Insert`/`Delete`/`Delete_First`/`Delete_Last`,
