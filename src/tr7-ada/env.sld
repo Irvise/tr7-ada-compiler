@@ -24,9 +24,6 @@
     define-object!
     define-type!
     define-proc!
-    global-lookup-object
-    global-lookup-proc
-    global-lookup-type
     find-package-frame
     register-package-frame!
     remove-qualified-bindings!
@@ -289,10 +286,6 @@
              (or (procedure-value? closure) (overload-set? closure)))
     (set! *user-operator-defined?* #t))
   (define-in-frame! (car env) 2 name closure))
-
-(define (global-lookup-object name env) (lookup-object name env))
-(define (global-lookup-proc name env) (lookup-proc name env))
-(define (global-lookup-type name env) (lookup-type name env))
 
 
 (define (find-package-frame name)

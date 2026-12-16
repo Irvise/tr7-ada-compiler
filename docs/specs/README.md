@@ -7,11 +7,11 @@ to find them and which parts have been consulted.
 
 - The specification ships with TR7: `third_party/tr7/r7rs.pdf`.
 - Online: <https://small.r7rs.org/attachment/r7rs.pdf>
-- Libraries used by the compiler driver: `(scheme base)`, `(scheme char)`,
-  `(scheme write)`, `(scheme file)`, `(scheme process-context)`.
-- TR7's bundled SRFIs live in `third_party/tr7/tr7libs/srfi/`. Note that TR7
-  uses descriptive library names such as `(srfi lists-1)`; see
-  `docs/notes/tr7-findings.md`.
+- Libraries used by the compiler: `(scheme base)`, `(scheme char)`,
+  `(scheme write)`, `(scheme file)`, `(scheme inexact)`, `(scheme load)`,
+  `(scheme process-context)`, and `(srfi 69)`.
+- TR7's bundled SRFIs live in `third_party/tr7/tr7libs/srfi/`; see
+  `docs/references.md` and `docs/notes/tr7-findings.md` for the versions used.
 
 ## Ada 2022 (compiled language)
 

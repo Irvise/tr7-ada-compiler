@@ -129,13 +129,11 @@
           (tr7-ada util)
           (tr7-ada state)
           (tr7-ada exact-numbers)
+          (tr7-ada numeric-support)
           (tr7-ada values)
           (tr7-ada types)
           (tr7-ada env))
   (begin
-(define (numeric-real? value)
-  (or (number-value? value) (exact-rational? value)))
-
 (define (to-flonum value)
   (cond ((exact-rational? value) (exact-rational->flonum value))
         ((number-value? value) (inexact value))

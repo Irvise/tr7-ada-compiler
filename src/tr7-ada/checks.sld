@@ -1,6 +1,6 @@
 ;;; Static legality checks over the parsed compilation-unit AST.
 (define-library (tr7-ada checks)
-  (export static-check-units check-program check-units)
+  (export static-check-units check-units statement-label program-main)
   (import (scheme base)
           (scheme char)
           (tr7-ada util)

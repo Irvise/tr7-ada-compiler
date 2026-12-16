@@ -10,7 +10,8 @@
 
 (import (scheme base)
         (scheme load)
-        (scheme process-context))
+        (scheme process-context)
+        (tr7-ada cli))
 
 (define (script-directory)
   (let* ((script (car (command-line)))
@@ -22,21 +23,8 @@
          (substring script 0 (+ i 1)))
         (else (loop (- i 1)))))))
 
-(define (front-end-mode? args)
-  (let loop ((rest args) (mode 'run))
-    (cond
-      ((null? rest) (not (eq? mode 'run)))
-      ((string=? (car rest) "--check") (loop (cdr rest) 'check))
-      ((string=? (car rest) "--ast") (loop (cdr rest) 'ast))
-      ((string=? (car rest) "--tokens") (loop (cdr rest) 'tokens))
-      ((string=? (car rest) "--trace") (loop (cdr rest) mode))
-      ((and (> (string-length (car rest)) 1)
-            (char=? (string-ref (car rest) 0) #\-))
-       (loop (cdr rest) mode))
-      (else (loop (cdr rest) mode)))))
-
 (let* ((dir (script-directory))
-       (driver (if (front-end-mode? (cdr (command-line)))
+       (driver (if (front-end-args? (cdr (command-line)))
                    "ada-syntax.scm"
                    "ada-run.scm")))
   (load (string-append dir driver)))

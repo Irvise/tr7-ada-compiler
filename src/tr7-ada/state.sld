@@ -70,7 +70,32 @@
     *generic-subprogram-formals*
     *task-waits*
     *task-pending-calls*
-    *invoke-mapping-function*)
+    *invoke-mapping-function*
+    *aggregate-base-dims*
+    *task-type-priorities*
+    *protected-ceilings*
+    *fortran-array-types*
+    *array-subtype-descriptors*
+    *static-predicates*
+    *private-subtype-copies*
+    *type-base-descriptors*
+    *implicit-dereference-discriminants*
+    *access-type-levels*
+    *aggregate-choice-cache*
+    *object-address-counter*
+    *object-addresses*
+    *expected-apply-type*
+    *expected-indexed-element-type*
+    *assignment-rhs-expr*
+    *assignment-target-location*
+    *deferred-constrained-types*
+    *static-predicate-policy*
+    *dynamic-predicate-policy*
+    *assert-check-policy*
+    *suppress-predicate-checks*
+    *share-next-aggregate-cache*
+    object-address-value
+    reset-object-identity!)
   (import (scheme base)
           (srfi 69))
   (begin
@@ -144,4 +169,42 @@
     (define *task-waits* '())
     (define *task-pending-calls* '())
     (define *invoke-mapping-function* #f)
+    (define *aggregate-base-dims* '())
+    (define *task-type-priorities* '())
+    (define *protected-ceilings* '())
+    (define *fortran-array-types* '())
+    (define *array-subtype-descriptors* '())
+    (define *static-predicates* '())
+    (define *private-subtype-copies* '())
+    (define *type-base-descriptors* '())
+    (define *implicit-dereference-discriminants* '())
+    (define *access-type-levels* '())
+    (define *aggregate-choice-cache* #f)
+    (define *object-address-counter* 0)
+    (define *object-addresses* (make-hash-table eq? hash-by-identity))
+    (define *expected-apply-type* #f)
+    (define *expected-indexed-element-type* #f)
+    (define *assignment-rhs-expr* #f)
+    (define *assignment-target-location* #f)
+    (define *deferred-constrained-types* '())
+    (define *static-predicate-policy* 'ignore)
+    (define *dynamic-predicate-policy* 'ignore)
+    (define *assert-check-policy* 'ignore)
+    (define *suppress-predicate-checks* #f)
+    (define *share-next-aggregate-cache* #f)
+
+    (define (object-address-value location)
+      (if (not location)
+          0
+          (let ((existing
+                 (hash-table-ref/default *object-addresses* location #f)))
+            (or existing
+                (let ((address (+ *object-address-counter* 1)))
+                  (set! *object-address-counter* address)
+                  (hash-table-set! *object-addresses* location address)
+                  address)))))
+
+    (define (reset-object-identity!)
+      (set! *object-address-counter* 0)
+      (set! *object-addresses* (make-hash-table eq? hash-by-identity)))
 ))

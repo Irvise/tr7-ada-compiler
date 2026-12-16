@@ -1,7 +1,6 @@
 ;;; Tasking and protected-object metadata helpers.
 (define-library (tr7-ada tasking)
   (export
-    accept-parameters
     task-value-from-value
     ast-contains-task-wait?
     protected-body-operations
@@ -16,13 +15,6 @@
 (define (protected-operation-info key name)
   (let ((entry (assq key *protected-bodies*)))
     (and entry (assq name (cdr entry)))))
-
-(define (accept-parameters entries name)
-  (let ((entry (let loop ((es entries))
-                 (cond ((null? es) #f)
-                       ((eq? (caar es) name) (car es))
-                       (else (loop (cdr es)))))))
-    (and entry (cadddr entry))))
 
 (define (protected-body-operations key)
   (let ((entry (assq key *protected-bodies*)))

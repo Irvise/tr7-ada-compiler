@@ -15,7 +15,6 @@
     install-utf-encoding-package!)
   (import (scheme base)
           (scheme char)
-          (tr7-ada util)
           (tr7-ada state)
           (tr7-ada values)
           (tr7-ada types)

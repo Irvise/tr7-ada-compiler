@@ -19,6 +19,9 @@ Ada source (.adb/.ads)
 The pipeline lives in standard Scheme libraries under `src/tr7-ada/`:
 
 - `util.sld` -- diagnostics and portable helpers
+- `cli.sld` -- shared driver command-line parsing, source loading and diagnostics
+- `exact-numbers.sld` -- arbitrary-precision universal-real arithmetic
+- `numeric-support.sld` -- shared numeric conversion helpers
 - `lexer.sld` -- Ada tokens
 - `parser-core.sld` -- parser cursor, token helpers, names and diagnostics
 - `parser-expr.sld` -- expressions, aggregates and type specifications
@@ -37,8 +40,10 @@ The pipeline lives in standard Scheme libraries under `src/tr7-ada/`:
   package-qualified members with private-part hiding, `others`
   placement, duplicate/overlapping case choices and duplicate exception choices,
   label/`goto`/loop-`exit` targets and procedure/function `return` forms
-- `simple-packages.sld` -- `Ada.Calendar`, `Ada.Exceptions` and `Ada.Tags`
-  package frames/helpers
+- `simple-packages.sld` -- lightweight predefined packages: `Ada.Calendar`,
+  `Real_Time`, `Synchronous_Task_Control`, `Dynamic_Priorities`, `Exceptions`,
+  `Directories`, `Assertions`, `Command_Line`, `Environment_Variables`,
+  `Task_Identification`, and `Tags`
 - `numerics.sld` -- random, elementary and complex numeric helpers and
   predefined Numerics package installation
 - `text-io.sld` -- host-backed Text_IO file model, stream/package installers,
@@ -52,13 +57,18 @@ The pipeline lives in standard Scheme libraries under `src/tr7-ada/`:
 - `runtime-values.sld` -- type compatibility/coercion, copying, value
   equality/ordering, controlled/tagged-type coverage helpers
 - `tasking.sld` -- task/protected-object metadata and AST-wait helpers
-- `names.sld` -- dotted-name, generic instantiation AST and type-substitution
-  helpers
+- `names.sld` -- dotted-name, generic instantiation AST/actual helpers and
+  type-substitution helpers
+- `containers.sld` -- `Ada.Containers` vectors/lists/maps/sets/queues/holders/
+  trees (definite, bounded and indefinite), sorting, `Generic_Keys` and
+  container operation dispatch
 - `interpreter.sld` -- semantic packages, evaluator and execution (remaining
   systems are being split into predefined-package and evaluator modules)
 
-`src/ada.scm` is the CLI dispatcher. `tools/tr7-ada` sets `TR7_LIB_PATH` and
-runs:
+`src/ada.scm` is the thin CLI dispatcher. The full and front-end-only drivers
+share `cli.sld` for option parsing, source loading and error formatting while
+keeping parser/checker startup independent of the interpreter. `tools/tr7-ada`
+sets `TR7_LIB_PATH` and runs:
 
 ```sh
 build/tr7i -1 src/ada.scm program.adb

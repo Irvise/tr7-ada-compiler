@@ -79,3 +79,12 @@ Recommended staged extraction:
 
 The guiding constraint is to peel acyclic leaves first and avoid a risky
 "big bang" split of mutually recursive evaluator sections.
+
+## 2026-12-16 -- second structure review
+
+Follow-up cleanup shared CLI/source/diagnostic helpers in `(tr7-ada cli)`,
+centralized structural checking in `checks.sld`, removed dead checker/parser
+code, and factored shell harness job control into `tools/common.sh`. Further
+cleanup should continue peeling low-risk leaf helpers out of `interpreter.sld`
+and consolidating duplicated container registries/tamper/vector-splicing
+helpers while preserving the 294 differential and 1083 ACATS baseline.

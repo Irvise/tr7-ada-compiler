@@ -1,4 +1,5 @@
-;;; Core Ada.Containers.Vectors support and container method execution.
+;;; Ada.Containers support: vectors/lists/maps/sets/queues/holders/trees,
+;;; bounded and indefinite variants, generic sorting/keys and dispatch.
 (define-library (tr7-ada containers)
   (export set-container-evaluators!
           execute-container-op
@@ -30,7 +31,6 @@
           install-bounded-hashed-sets-package!
           install-generic-keys-package!
           container-set-binary-op
-          container-eval-expr-typed
           install-queue-interface-package!
           install-queue-package!
           queue-interface-element-type
@@ -46,6 +46,7 @@
           (tr7-ada state)
           (tr7-ada values)
           (tr7-ada types)
+          (tr7-ada names)
           (tr7-ada env)
           (tr7-ada simple-packages)
           (tr7-ada runtime-values))
@@ -132,6 +133,65 @@
 (define (container-info-reference-type info) (list-ref info 6))
 (define (container-info-element-access-type info) (list-ref info 7))
 (define (container-info-no-index info) (- (container-info-first-index info) 1))
+
+(define (container-info-kind info)
+  (let ((tag (and (>= (length info) 9) (list-ref info 8))))
+    (if (memq tag '(list map set tree)) tag 'vector)))
+
+(define (container-info-locks-storage? info)
+  (memq (container-info-kind info) '(list map set tree)))
+
+(define (container-registry-register! registry name info)
+  (let ((entry (assq name registry)))
+    (if entry
+        (begin (set-cdr! entry info) registry)
+        (cons (cons name info) registry))))
+
+(define (container-registry-ref registry name)
+  (let ((entry (assq name registry)))
+    (and entry (cdr entry))))
+
+(define (container-registry-info-for-type registry type)
+  (let loop ((entries registry))
+    (cond ((null? entries) #f)
+          ((and (container-vector-type? type)
+                (eq? (type-name (container-info-vector-type (cdar entries)))
+                     (type-name type)))
+           (cdar entries))
+          (else (loop (cdr entries))))))
+
+(define (container-registry-info-for-container registry vec)
+  (container-registry-info-for-type registry
+                                    (container-vector-value-type vec)))
+
+(define (container-reference-type info constant?)
+  (if constant?
+      (container-info-constant-reference-type info)
+      (container-info-reference-type info)))
+
+(define (make-container-reference ref-type access-type location)
+  (let ((access (make-access-value access-type location)))
+    (make-record-value
+     ref-type
+     (list (cons 'element (make-cell access-type #t access))))))
+
+(define (call-with-container-tamper storage thunk)
+  (let ((saved (container-storage-tampered? storage)))
+    (container-storage-set-tampered! storage #t)
+    (guard (e (#t (container-storage-set-tampered! storage saved)
+                  (raise e)))
+      (let ((result (thunk)))
+        (container-storage-set-tampered! storage saved)
+        result))))
+
+(define (comparator-equal? comparator a b)
+  (cond
+    ((procedure? comparator) (if (comparator a b) #t #f))
+    ((memq comparator '(< <= > >= = /=))
+     (if (eq? comparator '=)
+         (value-equal? a b)
+         (compare-values a b comparator)))
+    (else (value-equal? a b))))
 
 (define (container-no-element info)
   (make-container-cursor-value (container-info-cursor-type info) #f -1))
@@ -353,15 +413,7 @@
          offset))))
 
 (define (container-cursor-offset value info)
-  (cond
-    ((container-cursor-value? value)
-     (if (not (container-cursor-storage value))
-         -1
-         (container-cursor-index value)))
-    ((exact-integer-value? value)
-     (- value (container-info-first-index info)))
-    (else
-     (ada-internal-error "expected a Cursor or vector index"))))
+  (container-key-offset value info))
 
 (define (container-cursor-vector value)
   (if (and (container-cursor-value? value)
@@ -848,14 +900,9 @@
          (key (container-eval-expr key-expr env))
          (offset (container-key-offset key info))
          (location (container-element-location vec offset info))
-         (ref-type (if constant?
-                       (container-info-constant-reference-type info)
-                       (container-info-reference-type info)))
-         (access-type (container-info-element-access-type info))
-         (access (make-access-value access-type location)))
-    (make-record-value
-     ref-type
-     (list (cons 'element (make-cell access-type #t access))))))
+         (ref-type (container-reference-type info constant?))
+         (access-type (container-info-element-access-type info)))
+    (make-container-reference ref-type access-type location)))
 
 (define (container-iterator? value)
   (and (vector? value) (>= (vector-length value) 4)
@@ -866,9 +913,9 @@
          (vec (vector-ref iter 2))
          (start (vector-ref iter 3))
          (n (container-length vec))
-         (is-list? (and (>= (length info) 9) (eq? (list-ref info 8) 'list)))
-         (is-tree? (and (>= (length info) 10) (eq? (list-ref info 8) 'tree)))
-         (records? (and (>= (length info) 9) (eq? (list-ref info 8) 'map)))
+         (kind (container-info-kind info))
+         (is-list? (eq? kind 'list))
+         (is-tree? (eq? kind 'tree))
          (items (container-items vec))
          (tree-ids (and is-tree?
                         (if (>= (vector-length iter) 5)
@@ -909,7 +956,7 @@
 
 (define (container-vector-cursors vec info start reverse?)
   (let* ((n (container-length vec))
-         (is-list? (and (>= (length info) 9) (eq? (list-ref info 8) 'list)))
+         (is-list? (eq? (container-info-kind info) 'list))
          (items (container-items vec))
          (start-offset
           (cond
@@ -1153,12 +1200,13 @@
     (compare-values a b op)))
 
 (define (container-list-info? info)
-  (and (>= (length info) 9) (eq? (list-ref info 8) 'list)))
+  (eq? (container-info-kind info) 'list))
 (define (container-info-node-type info)
-  (and (container-list-info? info) (list-ref info 9)))
+  (let ((kind (container-info-kind info)))
+    (and (memq kind '(list map set tree)) (list-ref info 9))))
 (define (container-info-comparator info)
   (cond ((and (>= (length info) 9)
-              (not (eq? (list-ref info 8) 'list)))
+              (eq? (container-info-kind info) 'vector))
          (list-ref info 8))
         ((>= (length info) 11) (list-ref info 10))
         (else '<)))
@@ -1258,13 +1306,10 @@
 
 (define *vector-package-registry* '())
 (define (register-vector-package! name info)
-  (let ((entry (assq name *vector-package-registry*)))
-    (if entry (set-cdr! entry info)
-        (set! *vector-package-registry*
-              (cons (cons name info) *vector-package-registry*)))))
+  (set! *vector-package-registry*
+        (container-registry-register! *vector-package-registry* name info)))
 (define (vector-package-info name)
-  (let ((entry (assq name *vector-package-registry*)))
-    (and entry (cdr entry))))
+  (container-registry-ref *vector-package-registry* name))
 
 (define (container-broad-params info)
   (let ((vector-type (container-info-vector-type info))
@@ -1289,31 +1334,16 @@
 
 (define *list-package-registry* '())
 (define (register-list-package! name info)
-  (let ((entry (assq name *list-package-registry*)))
-    (if entry (set-cdr! entry info)
-        (set! *list-package-registry*
-              (cons (cons name info) *list-package-registry*)))))
+  (set! *list-package-registry*
+        (container-registry-register! *list-package-registry* name info)))
 (define (list-package-info name)
-  (let ((entry (assq name *list-package-registry*)))
-    (and entry (cdr entry))))
+  (container-registry-ref *list-package-registry* name))
 
 (define (list-info-for-container vec)
-  (let ((type (container-vector-value-type vec)))
-    (let loop ((entries *list-package-registry*))
-      (cond ((null? entries) #f)
-            ((eq? (type-name (container-info-vector-type (cdar entries)))
-                  (type-name type))
-             (cdar entries))
-            (else (loop (cdr entries)))))))
+  (container-registry-info-for-container *list-package-registry* vec))
 
 (define (list-info-for-type type)
-  (let loop ((entries *list-package-registry*))
-    (cond ((null? entries) #f)
-          ((and (container-vector-type? type)
-                (eq? (type-name (container-info-vector-type (cdar entries)))
-                     (type-name type)))
-           (cdar entries))
-          (else (loop (cdr entries))))))
+  (container-registry-info-for-type *list-package-registry* type))
 
 (define (list-node-type info) (container-info-node-type info))
 (define (list-node-value node)
@@ -1570,15 +1600,10 @@
                     node)))
       (raise-constraint! "Reference applied to No_Element"))
     (let* ((location (list-node-location node))
-           (ref-type (if constant?
-                         (container-info-constant-reference-type info)
-                         (container-info-reference-type info)))
-           (access-type (container-info-element-access-type info))
-           (access (make-access-value access-type location)))
+           (ref-type (container-reference-type info constant?))
+           (access-type (container-info-element-access-type info)))
       (container-storage-set-tampered! storage #t)
-      (make-record-value
-       ref-type
-       (list (cons 'element (make-cell access-type #t access)))))))
+      (make-container-reference ref-type access-type location))))
 
 (define (list-op-reverse args info env)
   (let* ((vec (container-vector-expr args env)) (items (list-items vec))
@@ -1711,8 +1736,6 @@
 (define (list-op-contains args info env)
   (let ((cursor (list-op-find args info env #f)))
     (and (list-cursor-node cursor) #t)))
-(define (list-node-at-cursor vec cursor info)
-  (list-cursor-node cursor))
 (define (list-remove-node-from-items items node)
   (let* ((n (vector-length items))
          (idx (list-node-index items node)))
@@ -1980,30 +2003,18 @@
     (raise-program-error! "container tampering detected")))
 
 (define (register-map-package! name info)
-  (let ((entry (assq name *map-package-registry*)))
-    (if entry
-        (set-cdr! entry info)
-        (set! *map-package-registry*
-              (cons (cons name info) *map-package-registry*)))))
+  (set! *map-package-registry*
+        (container-registry-register! *map-package-registry* name info)))
 
 (define (map-package-info name)
-  (let ((entry (assq name *map-package-registry*)))
-    (and entry (cdr entry))))
+  (container-registry-ref *map-package-registry* name))
 
 (define (map-info? info)
   (and (>= (length info) 13)
-       (memq (list-ref info 8) '(map set))))
-
+       (memq (container-info-kind info) '(map set))))
 
 (define (map-info-for-type type)
-  (let loop ((entries *map-package-registry*))
-    (cond
-      ((null? entries) #f)
-      ((and (container-vector-type? type)
-            (eq? (type-name (container-info-vector-type (cdar entries)))
-                 (type-name type)))
-       (cdar entries))
-      (else (loop (cdr entries))))))
+  (container-registry-info-for-type *map-package-registry* type))
 
 (define (map-info-for-container vec)
   (map-info-for-type (container-vector-value-type vec)))
@@ -2026,14 +2037,7 @@
   (container-sort-less? (map-info-less info) a b))
 
 (define (map-key-equal? info a b)
-  (let ((cmp (map-info-equal info)))
-    (cond
-      ((procedure? cmp) (if (cmp a b) #t #f))
-      ((memq cmp '(< <= > >= = /=))
-       (if (eq? cmp '=)
-           (value-equal? a b)
-           (compare-values a b cmp)))
-      (else (value-equal? a b)))))
+  (comparator-equal? (map-info-equal info) a b))
 
 (define (map-node-key node)
   (location-get (record-field-location node 'key)))
@@ -2064,15 +2068,6 @@
 
 (define (map-no-element info)
   (make-container-cursor-value (container-info-cursor-type info) #f -1))
-
-(define (map-copy-items items)
-  (let* ((n (vector-length items))
-         (copy (make-vector n)))
-    (let loop ((i 0))
-      (when (< i n)
-        (vector-set! copy i (copy-value (vector-ref items i)))
-        (loop (+ i 1))))
-    copy))
 
 (define (map-set-items! vec items)
   (container-set-items! vec items))
@@ -2246,21 +2241,6 @@
                        (list (vector-ref items idx)
                              (container-vector-storage vec)
                              minfo)))))))
-           ((and (pair? values) (container-vector-value? (car values))
-                 (pair? (cdr values)))
-            (let* ((vec (car values))
-                   (minfo (or (map-info-for-container vec) info))
-                   (target (cadr values)))
-              (if (container-cursor-value? target)
-                  (list (map-node-for-cursor minfo target)
-                        (container-cursor-storage target) minfo)
-                  (let* ((items (map-items vec))
-                         (idx (map-find-index-by-key minfo items target)))
-                    (if (not idx)
-                        (raise-constraint! "key not found in map")
-                        (list (vector-ref items idx)
-                              (container-vector-storage vec)
-                              minfo))))))
            (else
             (ada-internal-error "invalid map element selector"))))))))
 
@@ -2559,7 +2539,7 @@
     (map-check-tampering! target)
     (map-check-tampering! source)
     (container-check-capacity! target (map-length source))
-    (map-set-items! target (map-copy-items (map-items source)))
+    (map-set-items! target (container-copy-items (map-items source)))
     (map-clear-ref-tampered! (container-vector-storage target))
     #f))
 
@@ -2572,7 +2552,7 @@
     (map-check-tampering! target)
     (map-check-tampering! source)
     (container-check-capacity! target (map-length source))
-    (map-set-items! target (map-copy-items (map-items source)))
+    (map-set-items! target (container-copy-items (map-items source)))
     (map-clear-ref-tampered! (container-vector-storage target))
     (map-set-items! source (make-vector 0))
     (container-storage-set-tampered! (container-vector-storage source) #f)
@@ -2611,15 +2591,10 @@
          (storage (cadr resolved))
          (minfo (caddr resolved))
          (location (map-node-element-location node))
-         (ref-type (if constant?
-                       (container-info-constant-reference-type minfo)
-                       (container-info-reference-type minfo)))
-         (access-type (container-info-element-access-type minfo))
-         (access (make-access-value access-type location)))
+         (ref-type (container-reference-type minfo constant?))
+         (access-type (container-info-element-access-type minfo)))
     (map-mark-ref-tampered! storage)
-    (make-record-value
-     ref-type
-     (list (cons 'element (make-cell access-type #t access))))))
+    (make-container-reference ref-type access-type location)))
 
 (define (map-op-query args info env update?)
   (let* ((resolved (map-resolve-node args info env))
@@ -2674,9 +2649,7 @@
   (let* ((info (vector-ref iterator 1))
          (vec (vector-ref iterator 2))
          (storage (container-vector-storage vec)))
-    (if (or (map-info? info)
-            (and (>= (length info) 9) (eq? (list-ref info 8) 'list))
-            (and (>= (length info) 10) (eq? (list-ref info 8) 'tree)))
+    (if (container-info-locks-storage? info)
         (let ((saved (container-storage-tampered? storage)))
           (container-storage-set-tampered! storage #t)
           (list storage saved))
@@ -2824,7 +2797,7 @@
 ;;; Ada.Containers.Ordered_Sets and Generic_Keys support
 
 (define (set-info? info)
-  (and (>= (length info) 13) (eq? (list-ref info 8) 'set)))
+  (and (>= (length info) 13) (eq? (container-info-kind info) 'set)))
 
 (define (set-info-for-container vec)
   (let ((info (map-info-for-container vec)))
@@ -3190,7 +3163,7 @@
                                  (ada-internal-error "set operation missing Source")))))
                (result (set-algebra-value op target source minfo)))
           (map-check-tampering! target)
-          (map-set-items! target (map-copy-items (map-items result)))
+          (map-set-items! target (container-copy-items (map-items result)))
           #f))))
 
 (define (set-op-overlap args info env)
@@ -3403,19 +3376,13 @@
 ;;; Generic_Keys child package for Ordered_Sets / Ordered_Maps extension
 
 (define (gkinfo-parent g) (list-ref g 1))
-(define (gkinfo-key-type g) (list-ref g 2))
 (define (gkinfo-key-fn g) (list-ref g 3))
 (define (gkinfo-less g) (list-ref g 4))
 (define (gkinfo-equal g) (list-ref g 5))
 (define (gkinfo-reference-type g) (list-ref g 6))
 
 (define (gk-key-equal? g a b)
-  (let ((cmp (gkinfo-equal g)))
-    (if (memq cmp '(< <= > >= = /=))
-        (if (eq? cmp '=)
-            (value-equal? a b)
-            (compare-values a b cmp))
-        (value-equal? a b))))
+  (comparator-equal? (gkinfo-equal g) a b))
 
 (define (gk-node-key g node)
   ((gkinfo-key-fn g) (map-node-element node)))
@@ -3731,7 +3698,6 @@
     (and entry (cdr entry))))
 
 (define (queue-info-type info) (vector-ref info 1))
-(define (queue-info-element-type info) (vector-ref info 2))
 (define (queue-info-bounded? info) (vector-ref info 3))
 (define (queue-info-capacity info) (vector-ref info 4))
 (define (queue-info-priority? info) (vector-ref info 5))
@@ -4018,15 +3984,6 @@
   (location-set! (holder-present-location holder) #f)
   (holder-clear-tampered! holder))
 
-(define (holder-set-out! args env name position value)
-  (let ((expr (or (container-named-expr args name)
-                  (let ((ps (container-positional-exprs args)))
-                    (and (< position (length ps)) (list-ref ps position))))))
-    (when expr
-      (let ((loc (container-eval-lvalue expr env)))
-        (when (and loc (location-mutable? loc))
-          (location-set! loc (copy-value value)))))))
-
 (define (holder-op-element args info env)
   (let ((holder (holder-arg args info env)))
     (if (holder-is-empty? holder)
@@ -4108,14 +4065,11 @@
          (ref-type (if constant?
                        (holder-info-const-ref-type info)
                        (holder-info-ref-type info)))
-         (access-type (holder-info-access-type info))
-         (access (make-access-value access-type location)))
+         (access-type (holder-info-access-type info)))
     (when (holder-is-empty? holder)
       (raise-constraint! "Reference to empty Holder"))
     (holder-mark-tampered! holder)
-    (make-record-value
-     ref-type
-     (list (cons 'element (make-cell access-type #t access))))))
+    (make-container-reference ref-type access-type location)))
 
 (define (install-holder-package! name frame env element-type)
   (let* ((pkg (symbol->string name))
@@ -4183,27 +4137,11 @@
 (define *tree-ref-tampered* '())
 
 (define (register-tree-package! name info)
-  (let ((entry (assq name *tree-package-registry*)))
-    (if entry
-        (set-cdr! entry info)
-        (set! *tree-package-registry*
-              (cons (cons name info) *tree-package-registry*)))))
-
-(define (tree-package-info name)
-  (let ((entry (assq name *tree-package-registry*)))
-    (and entry (cdr entry))))
-
-(define (tree-info? info)
-  (and (>= (length info) 10) (eq? (list-ref info 8) 'tree)))
+  (set! *tree-package-registry*
+        (container-registry-register! *tree-package-registry* name info)))
 
 (define (tree-info-for-type type)
-  (let loop ((entries *tree-package-registry*))
-    (cond ((null? entries) #f)
-          ((and (container-vector-type? type)
-                (eq? (type-name (container-info-vector-type (cdar entries)))
-                     (type-name type)))
-           (cdar entries))
-          (else (loop (cdr entries))))))
+  (container-registry-info-for-type *tree-package-registry* type))
 
 (define (tree-info-for-container vec)
   (tree-info-for-type (container-vector-value-type vec)))
@@ -5106,15 +5044,10 @@
          (vec (tree-value-from-cursor cursor info))
          (storage (container-vector-storage vec))
          (location (tree-node-value-location node))
-         (ref-type (if constant?
-                       (container-info-constant-reference-type info)
-                       (container-info-reference-type info)))
-         (access-type (container-info-element-access-type info))
-         (access (make-access-value access-type location)))
+         (ref-type (container-reference-type info constant?))
+         (access-type (container-info-element-access-type info)))
     (tree-mark-ref-tampered! storage)
-    (make-record-value
-     ref-type
-     (list (cons 'element (make-cell access-type #t access))))))
+    (make-container-reference ref-type access-type location)))
 
 (define (tree-container-value-equal? a b)
   (let ((ia (and (container-vector-value? a) (tree-info-for-container a)))
@@ -5535,18 +5468,6 @@
     (else (ada-internal-error
            (string-append "unsupported container operation "
                           (symbol->string op))))))
-
-(define (container-actual-spec actuals name position)
-  (or (let loop ((as actuals))
-        (cond ((null? as) #f)
-              ((and (pair? (car as))
-                    (eq? (car (car as)) 'generic-actual)
-                    (eq? (cadr (car as)) name))
-               (car as))
-              (else (loop (cdr as)))))
-      (and (< position (length actuals))
-           (list-ref actuals position))))
-
 
 (define (install-vectors-package! name frame env index-type element-type
                                   . bounded-arg)

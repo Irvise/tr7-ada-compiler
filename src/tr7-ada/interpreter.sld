@@ -22,6 +22,7 @@
           (tr7-ada util)
           (tr7-ada state)
           (tr7-ada exact-numbers)
+          (tr7-ada numeric-support)
           (tr7-ada values)
           (tr7-ada types)
           (tr7-ada env)
@@ -35,110 +36,18 @@
           (tr7-ada tasking)
           (tr7-ada containers)
           (tr7-ada names)
-          (tr7-ada checks)
-          (tr7-ada parser))
+          (tr7-ada checks))
   (begin
-
-(define *aggregate-base-dims* '())
-(define *task-type-priorities* '())
-(define *protected-ceilings* '())
-(define *fortran-array-types* '())
-(define *array-subtype-descriptors* '())
-(define *static-predicates* '())
-(define *private-subtype-copies* '())
-(define *type-base-descriptors* '())
-(define *implicit-dereference-discriminants* '())
-(define *access-type-levels* '())
-(define *aggregate-choice-cache* #f)
-(define *object-address-counter* 0)
-(define *object-addresses* (make-hash-table eq? hash-by-identity))
-
-(define (object-address-value location)
-  (if (not location)
-      0
-      (let ((existing
-             (hash-table-ref/default *object-addresses* location #f)))
-        (or existing
-            (let ((address (+ *object-address-counter* 1)))
-              (set! *object-address-counter* address)
-              (hash-table-set! *object-addresses* location address)
-              address)))))
 
 ;; ---------------------------------------------------------------------------
 ;;; Small helpers
 ;; ---------------------------------------------------------------------------
 
 
-(define (string-trim-whitespace text)
-  (let ((n (string-length text)))
-    (let loop ((start 0))
-      (if (and (< start n) (char-whitespace? (string-ref text start)))
-          (loop (+ start 1))
-          (let loop2 ((end n))
-            (if (and (> end start)
-                     (char-whitespace? (string-ref text (- end 1))))
-                (loop2 (- end 1))
-                (substring text start end)))))))
-
-(define (asan-flonum value)
-  (if (exact-rational? value)
-      (exact-rational->flonum value)
-      (inexact value)))
-
-(define (numeric-real? value)
-  (or (number-value? value) (exact-rational? value)))
-
-(define (exact-rational-operand? value)
-  (or (exact-integer-value? value) (exact-rational? value)))
-
-(define (as-exact-rational value)
-  (if (exact-rational? value)
-      value
-      (integer->exact-rational value)))
-
-(define (complex-safe-number value)
-  (if (exact-rational? value)
-      (exact-rational->flonum value)
-      value))
-
-(define (asan-flonum-if-number value)
-  (cond ((exact-rational? value) (exact-rational->flonum value))
-        ((number? value) (inexact value))
-        (else value)))
-
-(define (flonum-binary-exponent value)
-  (let ((a (abs (asan-flonum value))))
-    (if (= a 0.0)
-        0
-        (let loop ((x a) (e 0))
-          (cond ((< x 1.0) (loop (* x 2.0) (- e 1)))
-                ((>= x 2.0) (loop (/ x 2.0) (+ e 1)))
-                (else e))))))
-
-(define (flonum-ulp value)
-  (let* ((e (flonum-binary-exponent value))
-         (n (- e 52)))
-    (let loop ((n n) (step 1.0))
-      (cond ((> n 0) (loop (- n 1) (* step 2.0)))
-            ((< n 0) (loop (+ n 1) (/ step 2.0)))
-            (else step)))))
-
-(define (coerce-integral-exact value)
-  (if (exact-rational? value)
-      (let ((n (exact-rational->fixnum value)))
-        (if n n value))
-      value))
-
 (define (box-value? value)
   (and (pair? value)
        (eq? (car value) 'box)
        (null? (cdr value))))
-
-(define *expected-apply-type* #f)
-(define *expected-indexed-element-type* #f)
-(define *assignment-rhs-expr* #f)
-(define *assignment-target-location* #f)
-(define *deferred-constrained-types* '())
 
 (define (set-trace! value) (set! *trace?* value))
 (define (call-stack) *call-stack*)
@@ -280,12 +189,6 @@
      (protected-type-env base)
      (map cons (map car discs) values)
      (protected-type-template base))))
-
-(define (remove-eq item items)
-  (let loop ((rest items) (acc '()))
-    (cond ((null? rest) (reverse acc))
-          ((eq? (car rest) item) (loop (cdr rest) acc))
-          (else (loop (cdr rest) (cons (car rest) acc))))))
 
 (define (extend-env env)
   (cons (make-frame) env))
@@ -659,17 +562,6 @@
                 (dotted-name expr))
                ((symbol? spec) spec)
                (else #f)))))
-
-(define (container-actual-spec actuals name position)
-  (or (let loop ((as actuals))
-        (cond ((null? as) #f)
-              ((and (pair? (car as))
-                    (eq? (car (car as)) 'generic-actual)
-                    (eq? (cadr (car as)) name))
-               (car as))
-              (else (loop (cdr as)))))
-      (and (< position (length actuals))
-           (list-ref actuals position))))
 
 (define (install-generic-complex-elementary-package!
          name frame env package-name)
@@ -1824,11 +1716,6 @@
           (cons (cons desc (subtype-ultimate-base base))
                 *type-base-descriptors*))))
 
-(define *static-predicate-policy* 'ignore)
-(define *dynamic-predicate-policy* 'ignore)
-(define *assert-check-policy* 'ignore)
-(define *suppress-predicate-checks* #f)
-
 (define (static-predicates-for type)
   (let ((entry (type-assoc-eq type *static-predicates*)))
     (and entry (cdr entry))))
@@ -2385,8 +2272,6 @@
                     (cons (cons expr value) *aggregate-choice-cache*))
               value)))
       (eval-expr-typed expr env type)))
-
-(define *share-next-aggregate-cache* #f)
 
 (define (call-with-aggregate-choice-cache thunk)
   (let ((saved *aggregate-choice-cache*))
@@ -12868,10 +12753,6 @@
 ;;; Statements
 ;; ---------------------------------------------------------------------------
 
-(define (statement-label stmt)
-  (and (pair? stmt) (eq? (car stmt) 'labeled)
-       (cadr stmt)))
-
 (define (label-name-matches? actual requested)
   (or (eq? actual requested)
       (let ((suffix (symbol-last-suffix requested)))
@@ -13529,8 +13410,6 @@
 ;;; Program execution and checking
 ;; ---------------------------------------------------------------------------
 
-(define (program-main program) (caddr program))
-
 ;;; Multi-unit programs and packages
 ;; ---------------------------------------------------------------------------
 
@@ -13694,8 +13573,7 @@
   (set! *string-upper-bounds* (make-hash-table eq? hash-by-identity))
   (set! *dotted-name-cache* (make-hash-table eq? hash-by-identity))
   (set! *user-operator-defined?* #f)
-  (set! *object-address-counter* 0)
-  (set! *object-addresses* (make-hash-table eq? hash-by-identity))
+  (reset-object-identity!)
   (set! *deferred-constrained-types* '())
   (set! *derived-type-parents* '())
   (set! *generic-formal-type-names* '())

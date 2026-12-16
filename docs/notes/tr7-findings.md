@@ -58,7 +58,7 @@ work does not repeat the same mistakes.
 - TR7 `guard` gives an error object. `(error-object-message e)` is concise;
   printing the raw error record can include whole environments and produced
   multi-megabyte messages (and a crash) during development.
-- `src/ada.scm` prints a short message for TR7 errors and a
+- `src/tr7-ada/cli.sld` prints a short message for TR7 errors and a
   `line:column: message` form for our own `ada-error` objects.
 
 ## Semantic environment pitfalls
@@ -162,5 +162,6 @@ work does not repeat the same mistakes.
   mistakes in the test itself, and output differences (images, leading spaces)
   are easy to miss.
 - `tools/run-tests.sh` runs each program under GNAT and under `tr7-ada`, then
-  compares stdout and exit status. `make test` does this for `tests/cases` and
-  `examples`.
+  compares stdout and exit status. `make test` covers `tests/cases`,
+  `tests/regressions`, `examples`, negative `tests/errors`, and multi-unit
+  `tests/packages` tests.

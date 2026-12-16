@@ -17,10 +17,8 @@
           exact-rational-abs
           exact-rational-pow
           exact-rational-compare
-          exact-rational-equal?
           exact-rational->flonum
           exact-rational->fixnum
-          exact-rational->string
           numeric-compare)
   (import (scheme base)
           (scheme char))
@@ -36,7 +34,6 @@
 (define big-one (cons 1 (list 1)))
 
 (define (big-zero? x) (= (car x) 0))
-(define (big-positive? x) (> (car x) 0))
 (define (big-negative? x) (< (car x) 0))
 
 ;; LIMBS are little-endian; strip high zeros.
@@ -400,9 +397,6 @@
   (big-cmp (big-mul (rat-num a) (rat-den b))
            (big-mul (rat-num b) (rat-den a))))
 
-(define (exact-rational-equal? a b)
-  (= (exact-rational-compare a b) 0))
-
 (define (exact-rational->flonum r)
   (/ (big->flonum (rat-num r))
      (big->flonum (rat-den r))))
@@ -412,17 +406,6 @@
            (= (big-cmp (rat-den r) big-one) 0))
       (big->safe-integer (rat-num r))
       #f))
-
-(define (exact-rational->string r)
-  (if (= (big-cmp (rat-den r) big-one) 0)
-      (big->decimal-string (rat-num r))
-      (string-append (big->decimal-string (rat-num r))
-                     "/"
-                     (big->decimal-string (rat-den r)))))
-
-;;; ---------------------------------------------------------------------------
-;;; Parsing and generic comparison
-;;; ---------------------------------------------------------------------------
 
 (define (parse-decimal-exponent text)
   ;; text begins with E/e

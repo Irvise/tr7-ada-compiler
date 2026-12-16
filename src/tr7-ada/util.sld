@@ -4,6 +4,7 @@
           string-ci=? string-ci<?
           string-prefix? string-suffix? string-join
           remove-underscores display-to-string
+          string-trim-whitespace remove-eq
           caddr cadddr cdddr cddddr)
   (import (scheme base) (scheme char) (scheme write))
   (begin
@@ -40,6 +41,23 @@
     (cond ((null? chars) (list->string (reverse acc)))
           ((char=? (car chars) #\_) (loop (cdr chars) acc))
           (else (loop (cdr chars) (cons (car chars) acc))))))
+
+(define (string-trim-whitespace text)
+  (let ((n (string-length text)))
+    (let loop ((start 0))
+      (if (and (< start n) (char-whitespace? (string-ref text start)))
+          (loop (+ start 1))
+          (let loop2 ((end n))
+            (if (and (> end start)
+                     (char-whitespace? (string-ref text (- end 1))))
+                (loop2 (- end 1))
+                (substring text start end)))))))
+
+(define (remove-eq item items)
+  (let loop ((xs items) (acc '()))
+    (cond ((null? xs) (reverse acc))
+          ((eq? (car xs) item) (loop (cdr xs) acc))
+          (else (loop (cdr xs) (cons (car xs) acc))))))
 
 (define (display-to-string v)
   (let ((port (open-output-string)))

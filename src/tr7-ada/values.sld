@@ -2,7 +2,7 @@
 (define-library (tr7-ada values)
   (export
     make-location
-    location?
+
     location-type
     location-mutable?
     location-get
@@ -158,7 +158,6 @@
       (vector-ref loc 6)
       #f))
 
-(define (location? x) (and (vector? x) (eq? (vector-ref x 0) 'loc)))
 (define (location-type l) (vector-ref l 1))
 (define (location-mutable? l) (vector-ref l 2))
 (define (location-get l) ((vector-ref l 3)))

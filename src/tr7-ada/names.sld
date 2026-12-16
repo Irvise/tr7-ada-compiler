@@ -6,6 +6,7 @@
     expand-generic-formals
     generic-actual-expression
     generic-actual-subprogram-name
+    container-actual-spec
     dotted-name
     dotted-operator-suffix)
   (import (scheme base)
@@ -13,8 +14,7 @@
           (srfi 69)
           (tr7-ada util)
           (tr7-ada state)
-          (tr7-ada values)
-          (tr7-ada types))
+          (tr7-ada values))
   (begin
 (define (dotted-name expr)
   (cond
@@ -103,4 +103,15 @@
     ((and (pair? expr) (memq (car expr) '(name select)))
      (dotted-name expr))
     (else #f)))
+
+(define (container-actual-spec actuals name position)
+  (or (let loop ((as actuals))
+        (cond ((null? as) #f)
+              ((and (pair? (car as))
+                    (eq? (car (car as)) 'generic-actual)
+                    (eq? (cadr (car as)) name))
+               (car as))
+              (else (loop (cdr as)))))
+      (and (< position (length actuals))
+           (list-ref actuals position))))
 ))
