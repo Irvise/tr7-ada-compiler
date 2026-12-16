@@ -36,8 +36,11 @@ authoritative feature matrix is `docs/compiler.md`.
 - `'Address`, `'Size`, `'Alignment`, `'Position`, `'First_Bit` and
   `'Last_Bit` are approximations, not a complete target layout. Representation
   attribute clauses and `pragma Pack` are parsed and influence Size/Alignment/
-  Storage_Size/Component_Size and packed array component layout; detailed record
-  layout and unchecked bit-level semantics remain approximate. Default floating
+  Storage_Size/Component_Size and packed array component layout. Explicit and
+  default record field layouts now drive component Position/First_Bit/Last_Bit,
+  record Size, and record/array Unchecked_Conversion bit-pattern packing and
+  unpacking; floating/access bit encodings and some target-layout edge cases
+  remain approximate. Default floating
   type bounds and `Duration`'s range use bounded surrogate values rather than
   a specific target floating/fixed representation.
 - Fixed-point conversion/assignment, typed arithmetic in

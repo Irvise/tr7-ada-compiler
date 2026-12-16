@@ -310,8 +310,10 @@ documented below and in `docs/known-issues.md`.
   External_Tag, and packed/component-size array layout are reflected in
   attribute queries. Enumeration representation codes are used by
   `Ada.Unchecked_Conversion`, which is implemented for scalar, enumeration,
-  modular, and packed character-array/scalar bit-pattern conversions; general
-  record/array unchecked bit layout remains approximate. Unary adding operators follow Ada simple-expression
+  modular, record, and packed array bit-pattern conversions. Default and
+  explicit record layouts drive component attributes, record Size, and
+  bit-pattern packing/unpacking; floating/access bit representations and
+  unchecked bit-order/representation edge cases remain approximate. Unary adding operators follow Ada simple-expression
   precedence, user-defined unary `not` operators are selected in typed
   contexts, and universal numeric literals convert to expected scalar
   subtypes during overload resolution. `'Access` also forms access values for
