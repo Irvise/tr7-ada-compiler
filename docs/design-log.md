@@ -237,3 +237,17 @@ Completed a second low-risk extraction/cleanup pass:
 - Verified with the full differential suite (314 tests), Guile smoke test,
   focused ACATS checks, and the full curated ACATS suite (1,113 tests) with
   zero failures or skips.
+
+
+## 2026-12-18 -- evaluator core split, second stage
+
+- Continued extracting evaluator components behind the standard hook contract:
+  - `evaluator-defaults.sld` -- defaulting and aggregate construction
+  - `evaluator-operators.sld` -- operators and equality semantics
+  - `evaluator-calls.sld` -- subprogram binding/calls and generic subprogram
+    instantiation (including the mapping-function state hook)
+  - `evaluator-statements.sld` -- statements and control-flow mechanics
+- `interpreter.sld` dropped from about 12.1k to about 7.9k lines.
+- Re-verified the full differential suite (314 tests), Guile smoke test,
+  focused ACATS checks, and the full curated ACATS suite (1,113 tests) with
+  zero failures or skips.

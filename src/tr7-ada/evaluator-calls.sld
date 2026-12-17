@@ -1,0 +1,993 @@
+;;; Subprogram binding/call mechanics, closures, argument copying and
+;;; generic subprogram instantiation, using evaluator hooks for upward calls.
+(define-library (tr7-ada evaluator-calls)
+  (export bind-arguments! bounded-length-actual call-closure
+          compatible-rename-target derive-from-type!
+          derive-primitive-subprograms! formal-subprogram-profile-matches?
+          generic-type-actual-spec operator-primitive-type
+          perform-argument-copy-outs! primitive-override-type
+          resolve-generic-actual-subprogram
+          resolve-generic-formal-package-actual resolve-params
+          subprogram-instance subprogram-instance-from-formals
+          set-evaluator-calls-hooks!)
+  (import (scheme base)
+          (scheme char)
+          (scheme write)
+          (scheme file)
+          (scheme inexact)
+          (srfi 69)
+          (tr7-ada util)
+          (tr7-ada state)
+          (tr7-ada exact-numbers)
+          (tr7-ada numeric-support)
+          (tr7-ada values)
+          (tr7-ada types)
+          (tr7-ada env)
+          (tr7-ada simple-packages)
+          (tr7-ada numerics)
+          (tr7-ada text-io)
+          (tr7-ada utf-encoding)
+          (tr7-ada strings)
+          (tr7-ada formatting)
+          (tr7-ada runtime-values)
+          (tr7-ada representations)
+          (tr7-ada attributes)
+          (tr7-ada controlled)
+          (tr7-ada unchecked)
+          (tr7-ada tasking)
+          (tr7-ada containers)
+          (tr7-ada names)
+          (tr7-ada package-runtime)
+          (tr7-ada checks)
+          (tr7-ada hooks)
+          (tr7-ada evaluator-types)
+          (tr7-ada evaluator-attributes)
+          (tr7-ada evaluator-lvalues)
+          (tr7-ada evaluator-defaults)
+          (tr7-ada evaluator-operators))
+  (begin
+
+(define *activate-tasks-in-frame!-hook* (make-hook "evaluator-calls activate-tasks-in-frame!"))
+(define *all-procedures-named-hook* (make-hook "evaluator-calls all-procedures-named"))
+(define *call-protected-operation-hook* (make-hook "evaluator-calls call-protected-operation"))
+(define *call-task-entry-hook* (make-hook "evaluator-calls call-task-entry"))
+(define *coerce-array-assignment-hook* (make-hook "evaluator-calls coerce-array-assignment"))
+(define *derived-procedure?-hook* (make-hook "evaluator-calls derived-procedure?"))
+(define *eval-expr-hook* (make-hook "evaluator-calls eval-expr"))
+(define *eval-expr-typed-hook* (make-hook "evaluator-calls eval-expr-typed"))
+(define *eval-name-hook* (make-hook "evaluator-calls eval-name"))
+(define *eval-procedure-call-hook* (make-hook "evaluator-calls eval-procedure-call"))
+(define *exec-declarations-hook* (make-hook "evaluator-calls exec-declarations"))
+(define *execute-body-hook* (make-hook "evaluator-calls execute-body"))
+(define *extend-env-hook* (make-hook "evaluator-calls extend-env"))
+(define *package-instance-origin-hook* (make-hook "evaluator-calls package-instance-origin"))
+(define *prefixed-view-bound-procedure-hook* (make-hook "evaluator-calls prefixed-view-bound-procedure"))
+(define *record-package-origin!-hook* (make-hook "evaluator-calls record-package-origin!"))
+(define *register-string-bound-for-type!-hook* (make-hook "evaluator-calls register-string-bound-for-type!"))
+(define *resolve-package-template-target-hook* (make-hook "evaluator-calls resolve-package-template-target"))
+(define *resume-task-now!-hook* (make-hook "evaluator-calls resume-task-now!"))
+(define *terminate-tasks-in-frame!-hook* (make-hook "evaluator-calls terminate-tasks-in-frame!"))
+(define *trace-line-hook* (make-hook "evaluator-calls trace-line"))
+(define *yield-current-task!-hook* (make-hook "evaluator-calls yield-current-task!"))
+
+(define (activate-tasks-in-frame! frame) (hook-invoke *activate-tasks-in-frame!-hook* frame))
+(define (all-procedures-named name env) (hook-invoke *all-procedures-named-hook* name env))
+(define (call-protected-operation obj op-name arg-asts caller-env) (hook-invoke *call-protected-operation-hook* obj op-name arg-asts caller-env))
+(define (call-task-entry task entry-name index args caller-env) (hook-invoke *call-task-entry-hook* task entry-name index args caller-env))
+(define (coerce-array-assignment type value env) (hook-invoke *coerce-array-assignment-hook* type value env))
+(define (derived-procedure? proc) (hook-invoke *derived-procedure?-hook* proc))
+(define (eval-expr expr env) (hook-invoke *eval-expr-hook* expr env))
+(define (eval-expr-typed expr env expected) (hook-invoke *eval-expr-typed-hook* expr env expected))
+(define (eval-name name env) (hook-invoke *eval-name-hook* name env))
+(define (eval-procedure-call proc args env) (hook-invoke *eval-procedure-call-hook* proc args env))
+(define (exec-declarations decls env) (hook-invoke *exec-declarations-hook* decls env))
+(define (execute-body stmts env) (hook-invoke *execute-body-hook* stmts env))
+(define (extend-env env) (hook-invoke *extend-env-hook* env))
+(define (package-instance-origin name) (hook-invoke *package-instance-origin-hook* name))
+(define (prefixed-view-bound-procedure target-name env . signature-arg) (apply hook-invoke *prefixed-view-bound-procedure-hook* target-name env signature-arg))
+(define (record-package-origin! name origin) (hook-invoke *record-package-origin!-hook* name origin))
+(define (register-string-bound-for-type! type value) (hook-invoke *register-string-bound-for-type!-hook* type value))
+(define (resolve-package-template-target target) (hook-invoke *resolve-package-template-target-hook* target))
+(define (resume-task-now! task) (hook-invoke *resume-task-now!-hook* task))
+(define (terminate-tasks-in-frame! frame) (hook-invoke *terminate-tasks-in-frame!-hook* frame))
+(define (trace-line label name depth) (hook-invoke *trace-line-hook* label name depth))
+(define (yield-current-task! . args) (apply hook-invoke *yield-current-task!-hook* args))
+
+(define (set-evaluator-calls-hooks! activate-tasks-in-frame! all-procedures-named call-protected-operation call-task-entry coerce-array-assignment derived-procedure? eval-expr eval-expr-typed eval-name eval-procedure-call exec-declarations execute-body extend-env package-instance-origin prefixed-view-bound-procedure record-package-origin! register-string-bound-for-type! resolve-package-template-target resume-task-now! terminate-tasks-in-frame! trace-line yield-current-task!)
+  (hook-set! *activate-tasks-in-frame!-hook* activate-tasks-in-frame!)
+  (hook-set! *all-procedures-named-hook* all-procedures-named)
+  (hook-set! *call-protected-operation-hook* call-protected-operation)
+  (hook-set! *call-task-entry-hook* call-task-entry)
+  (hook-set! *coerce-array-assignment-hook* coerce-array-assignment)
+  (hook-set! *derived-procedure?-hook* derived-procedure?)
+  (hook-set! *eval-expr-hook* eval-expr)
+  (hook-set! *eval-expr-typed-hook* eval-expr-typed)
+  (hook-set! *eval-name-hook* eval-name)
+  (hook-set! *eval-procedure-call-hook* eval-procedure-call)
+  (hook-set! *exec-declarations-hook* exec-declarations)
+  (hook-set! *execute-body-hook* execute-body)
+  (hook-set! *extend-env-hook* extend-env)
+  (hook-set! *package-instance-origin-hook* package-instance-origin)
+  (hook-set! *prefixed-view-bound-procedure-hook* prefixed-view-bound-procedure)
+  (hook-set! *record-package-origin!-hook* record-package-origin!)
+  (hook-set! *register-string-bound-for-type!-hook* register-string-bound-for-type!)
+  (hook-set! *resolve-package-template-target-hook* resolve-package-template-target)
+  (hook-set! *resume-task-now!-hook* resume-task-now!)
+  (hook-set! *terminate-tasks-in-frame!-hook* terminate-tasks-in-frame!)
+  (hook-set! *trace-line-hook* trace-line)
+  (hook-set! *yield-current-task!-hook* yield-current-task!))
+
+(define (bounded-length-actual actuals env)
+  (let* ((actual
+         (let loop ((as actuals))
+           (cond ((null? as) #f)
+                 ((and (pair? (car as))
+                       (eq? (car (car as)) 'generic-actual)
+                       (eq? (cadr (car as)) 'max))
+                  (car as))
+                 ((and (pair? (car as))
+                       (eq? (car (car as)) 'generic-actual-value))
+                  (car as))
+                 (else (loop (cdr as))))))
+        (actual (or actual (and (pair? actuals) (car actuals)))))
+    (if (not actual)
+        (ada-internal-error "Generic_Bounded_Length needs a bound")
+        (eval-expr (generic-actual-expression actual) env))))
+(define (conforming-subtype? formal actual)
+  (and (pair? formal) (pair? actual)
+       (let ((fb (subtype-ultimate-base formal))
+             (ab (subtype-ultimate-base actual)))
+         (or (eq? fb ab)
+             (and (pair? fb) (pair? ab)
+                  (eq? (type-name fb) (type-name ab)))))))
+(define (formal-subprogram-profile-matches? formal proc env)
+  (and (procedure-value? proc)
+       (let* ((formal-params (cadddr formal))
+              (formal-ret (car (cddddr formal)))
+              (actual-params (procedure-params proc))
+              (actual-ret (procedure-return proc))
+              (params-match?
+               (and (= (length formal-params) (length actual-params))
+                    (let loop ((fs formal-params) (ps actual-params))
+                      (cond
+                        ((null? fs) #t)
+                        ((and (pair? (car fs)) (>= (length (car fs)) 3)
+                              (pair? (car ps)))
+                         (let* ((formal-type
+                                 (resolve-type-spec (caddr (car fs)) env))
+                                (actual-type (caddr (car ps))))
+                           (if (and (eq? (cadr (car fs)) (cadr (car ps)))
+                                    (conforming-subtype?
+                                     formal-type actual-type))
+                               (loop (cdr fs) (cdr ps))
+                               #f)))
+                        (else #f)))))
+              (ret-match?
+               (if formal-ret
+                   (let ((formal-type (resolve-type-spec formal-ret env)))
+                     (and actual-ret
+                          (conforming-subtype? formal-type actual-ret)))
+                   (not actual-ret))))
+         (and params-match? ret-match?))))
+(define (resolve-generic-actual-subprogram expr env)
+  (let* ((name (generic-actual-subprogram-name expr))
+         (suffix (and name (symbol-last-suffix name)))
+         (prefixed (and name
+                        (prefixed-view-bound-procedure name env))))
+    (or prefixed
+        (and name (lookup-proc name env))
+        (and suffix (lookup-proc suffix env))
+        (ada-internal-error
+         (string-append "generic subprogram actual not found: "
+                        (if name (symbol->string name) "<invalid>"))))))
+(define (select-formal-subprogram-actual proc formal env)
+  (cond
+    ((builtin? proc) proc)
+    ((procedure-value? proc)
+     (and (formal-subprogram-profile-matches? formal proc env) proc))
+    ((overload-set? proc)
+     (let loop ((ps (overload-set-procs proc)))
+       (cond
+         ((null? ps) #f)
+         ((and (procedure-value? (car ps))
+               (formal-subprogram-profile-matches? formal (car ps) env))
+          (car ps))
+         (else (loop (cdr ps))))))
+    (else #f)))
+(define (generic-type-actual-spec spec)
+  (cond
+    ((and (pair? spec) (eq? (car spec) 'type-ref)) spec)
+    ((and (pair? spec) (eq? (car spec) 'generic-actual))
+     (let* ((expr (caddr spec))
+            (name (cond ((and (pair? expr) (eq? (car expr) 'name))
+                         (cadr expr))
+                        ((and (pair? expr) (memq (car expr) '(name select)))
+                         (dotted-name expr))
+                        (else #f))))
+       (if name (list 'type-ref name) spec)))
+    ((and (pair? spec) (eq? (car spec) 'generic-actual-value))
+     (let* ((expr (cadr spec))
+            (name (cond ((and (pair? expr) (eq? (car expr) 'name))
+                         (cadr expr))
+                        ((and (pair? expr) (memq (car expr) '(name select)))
+                         (dotted-name expr))
+                        (else #f))))
+       (if name (list 'type-ref name) spec)))
+    (else spec)))
+(define (resolve-generic-formal-package-actual formal actual-spec env)
+  (let* ((expr (generic-actual-expression actual-spec))
+         (pkg-name (generic-actual-subprogram-name expr))
+         (pkg-name (or (and pkg-name (expand-package-alias pkg-name))
+                       pkg-name))
+         (pkg-frame (and pkg-name (find-package-frame pkg-name))))
+    (if (not pkg-frame)
+        (ada-internal-error
+         (string-append
+          "generic package actual not found: "
+          (if pkg-name (symbol->string pkg-name) "<invalid>")))
+        (let* ((raw-target (caddr formal))
+               (formal-target
+                (if (symbol? raw-target)
+                    (resolve-package-template-target raw-target)
+                    raw-target))
+               (origin (or (package-instance-origin pkg-name)
+                           pkg-name)))
+          (when (and (symbol? formal-target)
+                     (not (equal? origin formal-target)))
+            (ada-internal-error
+             (string-append
+              "generic formal package actual '"
+              (symbol->string pkg-name)
+              "' is not an instance of '"
+              (symbol->string formal-target) "'")))
+          (list pkg-name pkg-frame)))))
+(define (subprogram-instance-from-formals target formals actual-specs env name)
+  (let* ((expanded (expand-generic-formals formals))
+         (n (length expanded))
+         (slots (make-vector n #f)))
+    (if (> (length actual-specs) n)
+        (ada-internal-error "too many generic actuals"))
+    (let loop ((as actual-specs) (pos 0))
+      (when (pair? as)
+        (let ((spec (car as)))
+          (if (and (pair? spec)
+                   (eq? (car spec) 'generic-actual)
+                   (symbol? (cadr spec)))
+              (let find ((i 0))
+                (if (>= i n)
+                    (ada-internal-error
+                     (string-append "unknown generic formal parameter '"
+                                    (symbol->string (cadr spec)) "'"))
+                    (if (eq? (cadr (list-ref expanded i)) (cadr spec))
+                        (begin
+                          (vector-set! slots i spec)
+                          (loop (cdr as) pos))
+                        (find (+ i 1)))))
+              (let place ((p pos))
+                (cond
+                  ((>= p n)
+                   (ada-internal-error "too many generic actuals"))
+                  ((vector-ref slots p)
+                   (place (+ p 1)))
+                  (else
+                   (vector-set! slots p spec)
+                   (loop (cdr as) (+ p 1)))))))))
+    (let check ((i 0))
+      (if (< i n)
+          (let* ((formal (list-ref expanded i))
+                 (spec (vector-ref slots i))
+                 (default (or (and (eq? (car formal) 'object)
+                                   (>= (length formal) 5)
+                                   (list-ref formal 4))
+                              (and (eq? (car formal) 'subprogram)
+                                   (>= (length formal) 6)
+                                   (list-ref formal 5)))))
+            (if (or spec default)
+                (check (+ i 1))
+                (ada-internal-error "generic actual count mismatch")))))
+    (let* ((clone-env (extend-env (procedure-env target)))
+           (subst '()))
+      (let loop ((i 0))
+        (when (< i n)
+          (let* ((formal (list-ref expanded i))
+                 (spec (vector-ref slots i))
+                 (tag (car formal)))
+            (cond
+              ((eq? tag 'type)
+               (let* ((fname (cadr formal))
+                      (actual-type
+                       (resolve-type-spec
+                        (generic-type-actual-spec spec) env)))
+                 (define-type! fname actual-type clone-env)
+                 (set! subst (cons (cons fname actual-type) subst))))
+              ((eq? tag 'object)
+               (let* ((oname (cadr formal))
+                      (mode (caddr formal))
+                      (type-spec (cadddr formal))
+                      (default (and (>= (length formal) 5)
+                                    (list-ref formal 4)))
+                      (type (resolve-type-spec type-spec clone-env))
+                      (missing? (not spec))
+                      (actual-expr
+                       (if missing?
+                           default
+                           (generic-actual-expression spec))))
+                 (if (memq mode '(out in-out))
+                     (define-object! oname (eval-lvalue actual-expr env)
+                                     clone-env)
+                     (let ((value
+                            (copy-value
+                             (require-type
+                              type
+                              (eval-expr-typed
+                               actual-expr (if missing? clone-env env) type)
+                              (symbol->string oname)))))
+                       (when (record-value? value)
+                         (record-value-set-constrained! value #t))
+                       (register-string-bound-for-type! type value)
+                       (define-object! oname
+                                       (make-cell type #f value)
+                                       clone-env)))))
+              ((eq? tag 'package)
+               (let* ((formal-name (cadr formal))
+                      (spec (vector-ref slots i))
+                      (resolved
+                       (resolve-generic-formal-package-actual
+                        formal spec env))
+                      (pkg-frame (cadr resolved)))
+                 (mirror-package! formal-name pkg-frame clone-env)
+                 (register-package-frame! formal-name pkg-frame)
+                 (let* ((actual-name (car resolved))
+                        (actual-origin (or (package-instance-origin actual-name)
+                                           actual-name)))
+                   (record-package-origin! formal-name actual-origin))
+                 (for-each
+                  (lambda (type-entry)
+                    (let ((type-name (car type-entry))
+                          (type-desc (cdr type-entry)))
+                      (define-type! type-name type-desc clone-env)
+                      (unless (assq type-name subst)
+                        (set! subst
+                              (cons (cons type-name type-desc)
+                                    subst)))))
+                  (reverse (frame-slot pkg-frame 1)))))
+              ((eq? tag 'subprogram)
+               (let* ((default (and (>= (length formal) 6)
+                                    (list-ref formal 5)))
+                      (expr (cond
+                              (spec (generic-actual-expression spec))
+                              ((eq? default 'box)
+                               (list 'name (cadr formal)))
+                              (default (list 'name default))
+                              (else (ada-internal-error
+                                     "missing generic subprogram actual"))))
+                      (raw-proc (resolve-generic-actual-subprogram expr env))
+                      (proc (or (select-formal-subprogram-actual
+                                 raw-proc formal clone-env)
+                                (ada-internal-error
+                                 (string-append
+                                  "generic actual subprogram for '"
+                                  (symbol->string (cadr formal))
+                                  "' does not match formal profile"))))
+                      (pname (cadr formal))
+                      (formal-params (and (>= (length formal) 4)
+                                          (list-ref formal 3)))
+                      (formal-ret (and (>= (length formal) 5)
+                                       (list-ref formal 4)))
+                      (resolved-params
+                       (if (list? formal-params)
+                           (resolve-params formal-params clone-env)
+                           '()))
+                      (resolved-ret
+                       (and formal-ret
+                            (resolve-type-spec formal-ret clone-env)))
+                      (wrapper
+                       (make-procedure pname resolved-params resolved-ret '()
+                                       (list 'rename proc) clone-env)))
+                 (define-proc! pname wrapper clone-env)))
+              (else #t)))
+          (loop (+ i 1))))
+      (for-each
+       (lambda (formal)
+         (when (and (pair? formal)
+                    (eq? (car formal) 'use-clause))
+           (import-package! (cadr formal) (car clone-env) clone-env)))
+       formals)
+      (let* ((params (procedure-params target))
+             (ret (procedure-return target))
+             (proc (make-procedure
+                    name
+                    (map (lambda (p)
+                           (list (car p) (cadr p)
+                                 (substitute-type (caddr p) subst)
+                                 (cadddr p)))
+                         params)
+                    (and ret (substitute-type ret subst))
+                    (procedure-decls target)
+                    (procedure-body target)
+                    clone-env)))
+        (define-proc! name proc env)))))
+(define (subprogram-instance target actuals env name . object-actuals)
+  (let* ((params (procedure-params target))
+         (ret (procedure-return target))
+         (profile-names
+          (unique-names
+           (append (map (lambda (p) (type-name (caddr p))) params)
+                   (if ret (list (type-name ret)) '()))))
+         (formals (let loop ((names *generic-formal-type-names*) (acc '()))
+                    (cond ((null? names) (reverse acc))
+                          ((memq (car names) profile-names)
+                           (loop (cdr names) (cons (car names) acc)))
+                          (else (loop (cdr names) acc)))))
+         (subst (map cons formals actuals))
+         (clone-env (extend-env (procedure-env target))))
+    (if (not (= (length formals) (length actuals)))
+        (ada-internal-error "generic actual count mismatch"))
+    (for-each (lambda (pair)
+                (define-type! (car pair) (cdr pair) clone-env))
+              subst)
+    (when (pair? object-actuals)
+      (for-each
+       (lambda (entry)
+         (define-object! (car entry)
+                         (make-cell #f #t (cdr entry)) clone-env))
+       (car object-actuals)))
+    (define-object! '*generic-instance*
+                    (make-cell #f #f #t) clone-env)
+    (define-proc!
+     name
+     (make-procedure
+      name
+      (map (lambda (p)
+             (list (car p) (cadr p)
+                   (substitute-type (caddr p) subst)
+                   (cadddr p)))
+           params)
+      (and ret (substitute-type ret subst))
+      (procedure-decls target)
+      (procedure-body target)
+      clone-env)
+     env)))
+(define (type-mentions-base? type base-name)
+  (cond
+    ((not (pair? type)) #f)
+    ((eq? (type-name type) base-name) #t)
+    ((access-type? type)
+     (let ((designated (access-type-designated type)))
+       (and designated (type-mentions-base? designated base-name))))
+    (else #f)))
+(define (derive-type-mentioning type base-name descriptor)
+  (cond
+    ((not (pair? type)) type)
+    ((eq? (type-name type) base-name) descriptor)
+    ((access-type? type)
+     (let ((designated (access-type-designated type)))
+       (if (and designated (type-mentions-base? designated base-name))
+           (make-access-type
+            (type-name type)
+            (derive-type-mentioning designated base-name descriptor)
+            (access-type-null-excluding? type))
+           type)))
+    (else type)))
+(define (derive-subprogram proc base param-descriptor ret-descriptor)
+  (if (not (procedure-value? proc))
+      proc
+      (let* ((params (procedure-params proc))
+             (ret (procedure-return proc))
+             (base-name (type-name base))
+             (mentions
+              (or (and ret (type-mentions-base? ret base-name))
+                  (let loop ((ps params))
+                    (cond ((null? ps) #f)
+                          ((type-mentions-base? (caddr (car ps)) base-name) #t)
+                          (else (loop (cdr ps))))))))
+        (if (not mentions)
+            #f
+            (make-procedure
+             (procedure-name proc)
+             (map (lambda (p)
+                    (list (car p) (cadr p)
+                          (derive-type-mentioning
+                           (caddr p) base-name param-descriptor)
+                          (cadddr p)))
+                  params)
+             (if (and ret (type-mentions-base? ret base-name))
+                 (derive-type-mentioning ret base-name ret-descriptor)
+                 ret)
+             (procedure-decls proc)
+             (procedure-body proc)
+             (procedure-env proc))))))
+(define (local-procedure-same-profile name proc env)
+  (let ((entry (assq name (frame-slot (car env) 2))))
+    (and entry
+         (let loop ((ps (if (overload-set? (cdr entry))
+                            (overload-set-procs (cdr entry))
+                            (list (cdr entry)))))
+           (cond ((null? ps) #f)
+                 ((and (procedure-value? (car ps))
+                       (procedure-same-profile? (car ps) proc))
+                  (car ps))
+                 (else (loop (cdr ps))))))))
+(define (symbol-qualified? name)
+  (and (memv #\. (string->list (symbol->string name))) #t))
+(define (derive-primitive-subprograms! base param-descriptor ret-descriptor env)
+  (let* ((seen '())
+         (extra
+          (let loop ((ps (map cdr *package-frames*)) (acc '()))
+            (cond ((null? ps) (reverse acc))
+                  ((memq (car ps) env) (loop (cdr ps) acc))
+                  (else (loop (cdr ps) (cons (car ps) acc))))))
+         (frames (append env extra)))
+    (for-each
+     (lambda (frame)
+       (let ((include-hidden? (memq frame env)))
+       (for-each
+        (lambda (entry)
+          (let ((value (cdr entry)))
+            (unless (or (symbol-qualified? (car entry))
+                        (and (not include-hidden?)
+                             (hidden-name? frame 2 (car entry))))
+            (for-each
+             (lambda (proc)
+               (if (and (procedure-value? proc)
+                        (not (memq proc seen))
+                        (or include-hidden?
+                            (not (procedure-hidden? proc))))
+                   (begin
+                     (set! seen (cons proc seen))
+                     (mark-primitive! proc (type-name base))
+                     (let ((derived (derive-subprogram proc base
+                                                       param-descriptor
+                                                       ret-descriptor)))
+                       (when derived
+                         (let ((local (local-procedure-same-profile
+                                       (procedure-name proc) derived env)))
+                           (if local
+                               (mark-primitive! local
+                                                (type-name param-descriptor))
+                               (begin
+                                 (mark-primitive! derived
+                                                  (type-name param-descriptor))
+                                 (register-derived-procedure! proc derived)
+                                 (define-proc! (procedure-name proc)
+                                               derived env)))))))))
+             (reverse
+              (if (overload-set? value)
+                  (overload-set-procs value)
+                  (list value)))))))
+        (frame-slot frame 2))))
+     frames)))
+(define (derive-from-type! base descriptor env)
+  (derive-primitive-subprograms! base descriptor descriptor env)
+  (for-each
+   (lambda (iname)
+     (let ((iface (lookup-type iname env)))
+       (when (and iface (not (eq? (type-name iface)
+                                  (type-name base))))
+         (derive-primitive-subprograms!
+          iface descriptor descriptor env))))
+   (or (interfaces-of (type-name base)) '())))
+(define (compatible-rename-target target params ret)
+  (cond
+    ((not target) #f)
+    ((builtin? target) target)
+    ((procedure-value? target)
+     (and (procedure-profile-matches? target params ret) target))
+    ((overload-set? target)
+     (let ((matching
+            (let loop ((ps (overload-set-procs target)) (acc '()))
+              (cond ((null? ps) (reverse acc))
+                    ((or (builtin? (car ps))
+                         (and (procedure-value? (car ps))
+                              (procedure-profile-matches?
+                               (car ps) params ret)))
+                     (loop (cdr ps) (cons (car ps) acc)))
+                    (else (loop (cdr ps) acc))))))
+       (cond ((null? matching) #f)
+             ((null? (cdr matching)) (car matching))
+             (else (make-overload-set matching)))))
+    (else #f)))
+(define (predefined-scalar-type-name? name)
+  (memq name '(integer natural positive short_integer long_integer
+               float short_float long_float duration boolean character
+               wide_character wide_wide_character string wide_string
+               wide_wide_string)))
+(define (operator-primitive-type name params ret)
+  (and (memq name '(= /= < <= > >= + - * / ** & and or xor not abs mod rem))
+       (let loop ((ps params))
+         (cond
+           ((null? ps)
+            (and ret
+                 (let ((n (and (pair? ret) (type-name ret))))
+                   (and n (symbol? n)
+                        (not (predefined-scalar-type-name? n))
+                        n))))
+           (else
+            (let* ((type (caddr (car ps)))
+                   (n (and (pair? type) (type-name type))))
+              (if (and n (symbol? n)
+                       (not (predefined-scalar-type-name? n)))
+                  n
+                  (loop (cdr ps)))))))))
+(define (primitive-override-type name params ret env)
+  (let* ((candidate (make-procedure name params ret '() '() env))
+         (existing (lookup-proc-local name env))
+         (procs (cond ((overload-set? existing) (overload-set-procs existing))
+                      (existing (list existing))
+                      (else '()))))
+    (let loop ((ps procs))
+      (cond ((null? ps) #f)
+            ((and (procedure-value? (car ps))
+                  (procedure-primitive? (car ps))
+                  (procedure-same-profile? (car ps) candidate)
+                  (pair? params)
+                  (pair? (procedure-params (car ps)))
+                  (eq? (type-name (caddr (car params)))
+                       (type-name (caddr (car (procedure-params (car ps)))))))
+             (type-name (caddr (car params))))
+            (else (loop (cdr ps)))))))
+(define (resolve-params params env)
+  (map (lambda (p)
+         (let* ((type-spec (caddr p))
+                (resolved (resolve-type-spec type-spec env))
+                (resolved
+                 (if (and (pair? type-spec)
+                          (memq (car type-spec)
+                                '(access-spec not-null-spec))
+                          (access-type? resolved)
+                          (let* ((designated
+                                  (access-type-designated resolved)))
+                            (and designated
+                                 (let ((name (type-name designated)))
+                                   (and (symbol? name)
+                                        (assq name *tagged-type-parents*))))))
+                     (make-access-type
+                      (type-name resolved)
+                      (access-type-designated resolved) #t)
+                     resolved)))
+           (list (car p) (cadr p) resolved (cadddr p))))
+       params))
+(define (array-bounds-exact-match? formal-dims actual-dims)
+  (cond
+    ((or (null? formal-dims) (null? actual-dims))
+     (and (null? formal-dims) (null? actual-dims)))
+    ((dim-unbounded? (car formal-dims))
+     (array-bounds-exact-match? (cdr formal-dims) (cdr actual-dims)))
+    ((not (value-equal? (cadr (car formal-dims))
+                        (cadr (car actual-dims))))
+     #f)
+    ((not (value-equal? (caddr (car formal-dims))
+                        (caddr (car actual-dims))))
+     #f)
+    (else (array-bounds-exact-match? (cdr formal-dims)
+                                     (cdr actual-dims)))))
+(define (formal-composite-actual-compatible? type value)
+  (cond
+    ((array-type? type)
+     (and (array-value? value)
+          (array-bounds-exact-match? (array-type-dims type)
+                                     (array-value-dims value))
+          (type-accepts? type value)))
+    ((record-type? type)
+     (and (record-value? value)
+          (type-accepts? type value)))
+    (else #t)))
+(define (perform-argument-copy-outs! copy-outs)
+  (for-each
+   (lambda (entry)
+     (let ((location (car entry))
+           (actual-type (cadr entry))
+           (formal-cell (caddr entry))
+           (name (cadddr entry)))
+       (location-set! location
+                      (require-type actual-type
+                                    (location-get formal-cell)
+                                    "out parameter"))))
+   copy-outs))
+(define (bind-arguments! proc arg-asts caller-env frame)
+  (let* ((params (procedure-params proc))
+         (n (length params))
+         (slots (make-vector n #f))
+         (positional 0))
+    (for-each
+     (lambda (assoc)
+       (cond
+         ((eq? (car assoc) 'named)
+          (let ((name (cadr assoc)))
+            (if (not (symbol? name))
+                (ada-internal-error "named parameter must be an identifier"))
+            (let loop ((ps params) (i 0))
+              (cond
+                ((null? ps)
+                 (ada-internal-error
+                  (string-append "unknown parameter " (symbol->string name))))
+                ((eq? (caar ps) name)
+                 (vector-set! slots i (caddr assoc)))
+                (else (loop (cdr ps) (+ i 1)))))))
+         ((eq? (car assoc) 'pos)
+          (if (>= positional n)
+              (ada-internal-error "too many arguments"))
+          (vector-set! slots positional (cadr assoc))
+          (set! positional (+ positional 1)))
+         (else (ada-internal-error (string-append "invalid argument association " (display-to-string assoc))))))
+     arg-asts)
+    (let loop ((index 0) (copy-outs '()))
+      (if (>= index n)
+          (reverse copy-outs)
+        (let* ((param (list-ref params index))
+               (name (car param))
+               (mode (cadr param))
+               (type (caddr param))
+               (default (cadddr param))
+               (arg (vector-ref slots index)))
+          (cond
+            ((not arg)
+             (if default
+                 (define-object!
+                  name
+                  (make-cell type (if (eq? mode 'in) #f #t)
+                             (register-string-bound-for-type!
+                              type
+                              (require-type
+                               type
+                               (coerce-record-assignment
+                                type
+                                (coerce-array-assignment
+                                 type
+                                 (eval-expr-typed default
+                                                  (procedure-env proc) type)
+                                 (procedure-env proc)))
+                               (symbol->string name))))
+                  (list frame))
+                 (ada-internal-error
+                  (string-append "missing argument for "
+                                 (symbol->string name))))
+             (loop (+ index 1) copy-outs))
+            ((memq mode '(out in-out))
+             (let ((location (eval-lvalue arg caller-env)))
+               (if (or (scalar-type? type) (enum-type? type)
+                       (access-type? type))
+                   (let* ((formal-cell
+                           (make-cell
+                            type #t
+                            (if (eq? mode 'in-out)
+                                (require-type type (location-get location)
+                                              (symbol->string name))
+                                (default-value type)))))
+                     (define-object! name formal-cell (list frame))
+                     (loop (+ index 1)
+                           (cons (list location (location-type location)
+                                       formal-cell name)
+                                 copy-outs)))
+                   (let* ((actual-type (location-type location))
+                          ;; A distinct descriptor preserves the actual
+                          ;; constraints without applying its subtype
+                          ;; predicates inside the subprogram body.
+                          (view-type (append actual-type '()))
+                          (formal-location
+                           (make-location
+                            view-type #t
+                            (lambda () (location-get location))
+                            (lambda (v) (location-set! location v))
+                            (location-identity location)
+                            (location-accessibility location))))
+                     (when (not (formal-composite-actual-compatible?
+                                 type (location-get location)))
+                       (raise-constraint!
+                        "actual parameter subtype constraints mismatch"))
+                     (define-object! name formal-location (list frame))
+                     ;; Out/in-out composite actuals alias storage but are
+                     ;; checked against the actual subtype on return.
+                     (loop (+ index 1)
+                           (cons (list location actual-type
+                                       formal-location name)
+                                 copy-outs))))))
+            (else
+             (let* ((raw (eval-expr-typed arg caller-env type))
+                    (raw (if (container-reference-value? raw)
+                             (location-get (container-reference-location raw))
+                             raw))
+                    (value (copy-value
+                            (require-type type raw
+                                          (symbol->string name)))))
+               (when (record-value? value)
+                 (record-value-set-constrained! value #t))
+               (register-string-bound-for-type! type value)
+               (define-object! name (make-cell type (if (eq? mode 'in) #f #t) value)
+                               (list frame))
+               (loop (+ index 1) copy-outs)))))))))
+(define (invoke-function-value proc value)
+  (cond
+    ((builtin? proc) ((builtin-function proc) (list value)))
+    ((procedure-value? proc)
+     (call-closure proc (list (list 'pos value)) '()))
+    (else
+     (ada-internal-error "mapping function value is not callable"))))
+(set! *invoke-mapping-function* invoke-function-value)
+
+(define (find-completed-derived-original proc)
+  (let* ((name (procedure-name proc))
+         (arity (length (procedure-params proc)))
+         (all (append
+               (let ((visible (lookup-proc name (procedure-env proc))))
+                 (cond ((overload-set? visible)
+                        (overload-set-procs visible))
+                       ((procedure-value? visible) (list visible))
+                       (else '())))
+               (all-procedures-named name (procedure-env proc)))))
+    (let loop ((ps all))
+      (cond
+        ((null? ps) #f)
+        ((and (procedure-value? (car ps))
+              (not (eq? (car ps) proc))
+              (not (procedure-forward? (car ps)))
+              (not (derived-procedure? (car ps)))
+              (= (length (procedure-params (car ps))) arity))
+         (car ps))
+        (else (loop (cdr ps)))))))
+(define (call-container-op-with-blocking op info arg-asts caller-env)
+  (let loop ()
+    (let ((result
+           (guard (e ((and (pair? e) (eq? (car e) 'container-queue-block))
+                      (yield-current-task! #t)
+                      (loop)))
+             (execute-container-op op info arg-asts caller-env))))
+      (let ((wakes (container-take-pending-wakes!)))
+        (for-each
+         (lambda (task)
+           (when (and task (task-value? task) (not (task-value-done? task)))
+             (resume-task-now! task)))
+         wakes))
+      result)))
+(define (call-closure proc arg-asts caller-env)
+  (if (and (pair? (procedure-body proc))
+           (eq? (car (procedure-body proc)) 'container-op))
+      (call-container-op-with-blocking
+       (cadr (procedure-body proc))
+       (caddr (procedure-body proc))
+       arg-asts caller-env)
+      (call-closure-general proc arg-asts caller-env)))
+(define (call-closure-general proc arg-asts caller-env)
+  (if (and (pair? (procedure-body proc))
+           (eq? (car (procedure-body proc)) 'unchecked-deallocate))
+      (if (or (null? arg-asts) (not (eq? (caar arg-asts) 'pos)))
+          (ada-internal-error "Unchecked_Deallocation needs an access object")
+          (let* ((body (procedure-body proc))
+                 (designated-type (and (pair? (cdr body)) (cadr body)))
+                 (location (eval-lvalue (cadr (car arg-asts)) caller-env))
+                 (value (location-get location)))
+            (unless (access-value? value)
+              (ada-internal-error
+               "Unchecked_Deallocation requires an access object"))
+            (when (not (null-access? value))
+              (let ((cell (access-value-cell value)))
+                (when (and designated-type
+                           (controlled-contains? designated-type))
+                  (unregister-controlled-allocation! cell)
+                  (controlled-tree-operation!
+                   'finalize designated-type cell caller-env))))
+            (location-set! location (null-access))))
+  (if (and (pair? (procedure-body proc))
+           (eq? (car (procedure-body proc)) 'prefixed-view-bound))
+      (let* ((target (cadr (procedure-body proc)))
+             (prefix-node (caddr (procedure-body proc)))
+             (full-args (cons (list 'pos prefix-node) arg-asts)))
+        (eval-procedure-call target full-args caller-env))
+  (if (and (pair? (procedure-body proc))
+           (eq? (car (procedure-body proc)) 'protected-operation-access))
+      (call-protected-operation (cadr (procedure-body proc))
+                                (caddr (procedure-body proc))
+                                arg-asts caller-env)
+  (begin
+  (when (procedure-forward? proc)
+    (let ((real (and (derived-procedure? proc)
+                     (find-completed-derived-original proc))))
+      (if real
+          (set! proc real)
+          (raise-program-error!
+           (string-append "call of unelaborated subprogram "
+                          (symbol->string (procedure-name proc)))))))
+  (if (and (pair? (procedure-body proc))
+           (eq? (car (procedure-body proc)) 'object-rename))
+      (eval-name (cadr (procedure-body proc)) caller-env)
+  (if (and (pair? (procedure-body proc))
+           (eq? (car (procedure-body proc)) 'rename))
+      (let ((target (cadr (procedure-body proc))))
+        (cond
+          ((and (pair? target)
+                (eq? (car target) 'task-entry-rename))
+           (let* ((location (lookup-object (cadr target) caller-env))
+                  (task-value (and location (location-get location)))
+                  (task (and (task-value? task-value)
+                             (task-value-from-value task-value))))
+             (if (not task)
+                 (ada-internal-error "task entry rename target not found")
+                 (call-task-entry task (caddr target) #f
+                                  arg-asts caller-env))))
+          ((and (pair? target) (eq? (car target) 'operator))
+           (let ((op (cadr target)))
+             (cond
+               ((= (length arg-asts) 1)
+                (eval-unary op (eval-expr (cadr (car arg-asts))
+                                          caller-env)))
+               ((= (length arg-asts) 2)
+                (eval-binary op (cadr (car arg-asts))
+                             (cadr (cadr arg-asts)) caller-env))
+               (else
+                (ada-internal-error "operator rename arity")))))
+          (else
+           (if (pair? (procedure-params proc))
+               (let* ((frame (make-frame))
+                      (copy-outs
+                       (bind-arguments! proc arg-asts caller-env frame))
+                      (call-env (cons frame (procedure-env proc)))
+                      (forward-args
+                       (map (lambda (p)
+                              (list 'pos (list 'name (car p))))
+                            (procedure-params proc)))
+                      (result (eval-procedure-call target forward-args
+                                                   call-env)))
+                 (perform-argument-copy-outs! copy-outs)
+                 result)
+               (eval-procedure-call target arg-asts caller-env)))))
+  (let ((frame (make-frame))
+        (saved-return-type *return-type*)
+        (saved-stack *call-stack*)
+        (saved-target *assignment-target-location*))
+    (when *trace?*
+      (trace-line "CALL" (procedure-name proc) (length saved-stack)))
+    (set! *call-stack* (cons (procedure-name proc) saved-stack))
+    (let ((copy-outs (bind-arguments! proc arg-asts caller-env frame)))
+    ;; A target name in the caller's assignment RHS is not visible in the
+    ;; callee's body.
+    (set! *assignment-target-location* #f)
+    (let ((call-env (cons frame (procedure-env proc)))
+          (saved-accessibility (current-accessibility-level)))
+      (set-accessibility-level! (+ saved-accessibility 1))
+      (let ((signal
+             (guard (e (#t
+                        (set-accessibility-level! saved-accessibility)
+                        (set! *return-type* saved-return-type)
+                        (set! *call-stack* saved-stack)
+                        (set! *assignment-target-location* saved-target)
+                        (terminate-tasks-in-frame! frame)
+                        (finalize-controlled-in-frame! frame)
+                        (raise e)))
+               (exec-declarations (procedure-decls proc) call-env)
+               (activate-tasks-in-frame! frame)
+               (set! *return-type* (procedure-return proc))
+               (execute-body (procedure-body proc) call-env))))
+        (set-accessibility-level! saved-accessibility)
+        (set! *return-type* saved-return-type)
+        (set! *call-stack* saved-stack)
+        (set! *assignment-target-location* saved-target)
+        (when *trace?*
+          (trace-line "RET " (procedure-name proc) (length saved-stack)))
+        (let ((result
+        (cond
+          ((eq? signal 'normal)
+           (if (procedure-return proc)
+               (raise-program-error!
+                (string-append "function "
+                               (symbol->string (procedure-name proc))
+                               " returned without a value"))
+               (if #f #f)))
+          ((and (pair? signal) (eq? (car signal) 'return))
+           (if (procedure-return proc)
+               (if (eq? (cadr signal) 'no-value)
+                   (raise-program-error!
+                    (string-append "function "
+                                   (symbol->string (procedure-name proc))
+                                   " returned without a value"))
+                   (require-type (procedure-return proc) (cadr signal)
+                                 "function result"))
+               (if (eq? (cadr signal) 'no-value)
+                   (if #f #f)
+                   (ada-internal-error "procedure returned a value"))))
+          (else (ada-internal-error "invalid control signal in procedure")))))
+          (perform-argument-copy-outs! copy-outs)
+          (terminate-tasks-in-frame! frame)
+          (finalize-controlled-in-frame! frame)
+          result))))))))))))
+
+))

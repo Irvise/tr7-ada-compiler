@@ -105,12 +105,19 @@ The pipeline lives in standard Scheme libraries under `src/tr7-ada/`:
   (layout, representation, bounds, names and predicate loops) using hooks
 - `evaluator-lvalues.sld` -- lvalue resolution and implicit-dereference helpers
   using evaluator hooks and the extracted attribute module
+- `evaluator-defaults.sld` -- default-value construction and array/record
+  aggregate evaluation/subtype inference using evaluator hooks
+- `evaluator-operators.sld` -- operator evaluation, arithmetic/concat helpers
+  and predefined/user-defined equality semantics
+- `evaluator-calls.sld` -- subprogram binding/call mechanics, closures,
+  argument copying and generic subprogram instantiation
+- `evaluator-statements.sld` -- statement execution and control-flow mechanics
 - `interpreter.sld` -- semantic packages, evaluator and execution facade;
   representation, attribute, controlled-runtime, container-support,
   package-runtime, checker and these evaluator-helper systems are extracted
   into the libraries listed above, while the remaining core keeps predefined
-  package dispatch, expression/operator evaluation, aggregate construction,
-  subprogram calls, declarations and statements
+  package dispatch, expression evaluation, declarations and multi-unit
+  execution
 
 `src/ada.scm` is the thin CLI dispatcher. The full and front-end-only drivers
 share `cli.sld` for option parsing, source loading and error formatting while
