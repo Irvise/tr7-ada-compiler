@@ -196,3 +196,28 @@ Completed a second low-risk extraction/cleanup pass:
   and hook contracts in `docs/modularity.md`.
 - Verification: full differential suite 314 passed, full curated ACATS 1,113
   passed, zero failures or skips.
+
+
+## 2026-12-17 -- checker package split
+
+- Split `checks.sld` into a small static-check facade over:
+  - `checks-core.sld` -- shared error/declaration helpers and mutable
+    analysis-table accessors
+  - `checks-scope.sld` -- lexical/package-use scope and export-resolution pass
+  - `checks-legality.sld` -- declaration/type/statement legality checks
+- Removed direct cross-module mutation of raw analysis globals by exposing
+  explicit accessors/setters in the checker core.
+- Verified with the full differential suite (314 tests) and the full curated
+  ACATS suite (1,113 tests).
+
+
+## 2026-12-17 -- string package split
+
+- Split `strings.sld` into a facade over:
+  - `strings-core.sld` -- shared string utilities, character sets, mappings,
+    trimming/scanning and comparison helpers
+  - `strings-characters.sld` -- wide string/wide-wide/Latin-1/character
+    handling and editing helpers/installers
+  - `strings-unbounded.sld` -- unbounded-string package installation
+  - `strings-fixed.sld` -- fixed/maps/bounded strings package installation
+- Preserved the complete exported surface through `strings.sld`.

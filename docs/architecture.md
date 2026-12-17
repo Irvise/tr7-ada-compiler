@@ -52,12 +52,12 @@ The pipeline lives in standard Scheme libraries under `src/tr7-ada/`:
   using evaluator callbacks to stay acyclic with the evaluator core
 - `env.sld` -- frames, namespaces, lookup, visibility helpers, package frames/
   aliases/mirroring, `use` import logic and definition helpers
-- `checks.sld` -- AST legality checks for duplicate declarations/parameters/
-  literals/components, constant assignment, undeclared assignment/type/use
-  references, lexical/package-use scoped bare value/type names and simple
-  package-qualified members with private-part hiding, `others`
-  placement, duplicate/overlapping case choices and duplicate exception choices,
-  label/`goto`/loop-`exit` targets and procedure/function `return` forms
+- `checks.sld` -- static-check facade preserving the checker API
+- `checks-core.sld` -- shared checker helpers and mutable analysis tables
+- `checks-scope.sld` -- lexical/package-use scope and export-resolution pass
+- `checks-legality.sld` -- declaration, type, statement and control-flow
+  legality checks (duplicates, constants, labels/`goto`, case/exception
+  choices, visibility, assignment targets and return forms)
 - `simple-packages.sld` -- facade preserving the lightweight predefined-package
   exports, composed from family libraries:
   - `packages-time.sld` -- `Ada.Calendar` family and `Ada.Real_Time`
@@ -71,8 +71,14 @@ The pipeline lives in standard Scheme libraries under `src/tr7-ada/`:
   child/numeric IO packages and numeric formatting helpers
 - `utf-encoding.sld` -- UTF-8/UTF-16 encoding, decoding and
   `Ada.Strings.UTF_Encoding` package installation
-- `strings.sld` -- `Ada.Strings` fixed/maps/bounded/unbounded/wide packages,
-  character handling, editing and string transformation helpers
+- `strings.sld` -- string-library facade preserving the public helper/installer
+  exports, composed from family libraries:
+  - `strings-core.sld` -- shared bounds, character sets, mappings, trimming,
+    scans and value/comparison helpers
+  - `strings-characters.sld` -- wide-character/wide-string packages,
+    character handling, Latin-1 helpers and `Ada.Text_IO.Editing` picture helpers
+  - `strings-unbounded.sld` -- `Ada.Strings.Unbounded` package installer
+  - `strings-fixed.sld` -- `Ada.Strings` fixed/maps/bounded package installer
 - `formatting.sld` -- bounded-string formatting and `Decimal_Output`
   picture rendering/package installation
 - `runtime-values.sld` -- type compatibility/coercion, copying, value

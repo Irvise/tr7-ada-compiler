@@ -20,7 +20,11 @@ subset grows. They apply to runtime/helper libraries under `src/tr7-ada/`.
     `packages-tasking-meta`;
   - `containers` facade over `container-sequences`, `container-maps`,
     `container-sets`, `container-keys`, `container-trees`, `container-queues`,
-    and `container-holders`.
+    and `container-holders`;
+  - `checks` facade over `checks-core`, `checks-scope`, and
+    `checks-legality`;
+  - `strings` facade over `strings-core`, `strings-characters`,
+    `strings-unbounded`, and `strings-fixed`.
 - A family module owns its registry, AST operations, installer and operation
   dispatch (`try-execute-<family>-...-op`). The facade composes dispatchers and
   handles only cross-family coordination.
