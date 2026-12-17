@@ -19,6 +19,8 @@ Ada source (.adb/.ads)
 The pipeline lives in standard Scheme libraries under `src/tr7-ada/`:
 
 - `util.sld` -- diagnostics and portable helpers
+- `hooks.sld` -- uniform optional callback-hook objects and invocation helpers
+  used to break dependency cycles between leaf libraries and the evaluator
 - `cli.sld` -- shared driver command-line parsing, source loading and diagnostics
 - `exact-numbers.sld` -- arbitrary-precision universal-real arithmetic
 - `numeric-support.sld` -- shared numeric conversion helpers
@@ -41,8 +43,8 @@ The pipeline lives in standard Scheme libraries under `src/tr7-ada/`:
   hook for primitive operation dispatch
 - `unchecked.sld` -- `Ada.Unchecked_Conversion` scalar/enumeration/record/
   array bit-pattern conversion helpers, with a default-value callback hook
-- `container-support.sld` -- shared container evaluator callbacks, metadata
-  accessors, registry lookup, tamper-tracking, broad operation profiles,
+- `container-support.sld` -- shared container hooks, metadata accessors,
+  registry lookup, tamper-tracking, broad operation profiles,
   callback/out-parameter and comparator helpers
 - `package-runtime.sld` -- predefined-package runtime handlers and installers
   for Complex_IO, Calendar/Real_Time split operations, Synchronous_Task_Control,
@@ -56,10 +58,13 @@ The pipeline lives in standard Scheme libraries under `src/tr7-ada/`:
   package-qualified members with private-part hiding, `others`
   placement, duplicate/overlapping case choices and duplicate exception choices,
   label/`goto`/loop-`exit` targets and procedure/function `return` forms
-- `simple-packages.sld` -- lightweight predefined packages: `Ada.Calendar`,
-  `Real_Time`, `Synchronous_Task_Control`, `Dynamic_Priorities`, `Exceptions`,
-  `Directories`, `Assertions`, `Command_Line`, `Environment_Variables`,
-  `Task_Identification`, and `Tags`
+- `simple-packages.sld` -- facade preserving the lightweight predefined-package
+  exports, composed from family libraries:
+  - `packages-time.sld` -- `Ada.Calendar` family and `Ada.Real_Time`
+  - `packages-system.sld` -- `Assertions`, `Command_Line`, `Directories`,
+    `Environment_Variables`
+  - `packages-tasking-meta.sld` -- `Synchronous_Task_Control`,
+    `Dynamic_Priorities`, `Exceptions`, `Task_Identification`, `Tags`
 - `numerics.sld` -- random, elementary and complex numeric helpers and
   predefined Numerics package installation
 - `text-io.sld` -- host-backed Text_IO file model, stream/package installers,
@@ -75,9 +80,13 @@ The pipeline lives in standard Scheme libraries under `src/tr7-ada/`:
 - `tasking.sld` -- task/protected-object metadata and AST-wait helpers
 - `names.sld` -- dotted-name, generic instantiation AST/actual helpers and
   type-substitution helpers
-- `containers.sld` -- `Ada.Containers` vectors/lists/maps/sets (definite,
-  bounded and indefinite), sorting, `Generic_Keys` and container operation
-  dispatch
+- `containers.sld` -- `Ada.Containers` facade, cross-family index/iteration
+  helpers and operation dispatch across family modules
+- `container-sequences.sld` -- generic sequence operations, vectors/lists,
+  sorting and vector package installers
+- `container-maps.sld` -- ordered, hashed and bounded map support
+- `container-sets.sld` -- ordered, hashed and bounded set support
+- `container-keys.sld` -- `Generic_Keys` child-package support
 - `container-queues.sld` -- synchronized/priority queue interfaces and
   packages, including cooperative wait/wake handling
 - `container-holders.sld` -- indefinite holder operations and assignment
@@ -105,6 +114,10 @@ run mode uses `src/ada-run.scm`.
 
 TR7 only passes extra arguments to `(command-line)` in `-1` mode; see
 `docs/notes/tr7-findings.md`.
+
+
+Structural rules for adding modules, splitting package families and using
+shared cores and hooks are documented in `docs/modularity.md`.
 
 ## Language-generation priorities
 

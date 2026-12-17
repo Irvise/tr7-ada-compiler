@@ -177,3 +177,22 @@ Completed a second low-risk extraction/cleanup pass:
   interpreter dropped by about 800 lines. Verification passed the full
   differential suite (314 tests) and the full 1,113-test curated ACATS list
   with zero failures or skips.
+
+
+## 2026-12-17 -- modular package splitting and uniform hooks
+
+- Finished splitting `containers.sld`: it is now a small facade plus cross-family
+  index/iteration helpers and dispatch over `container-sequences`,
+  `container-maps`, `container-sets`, `container-keys`, `container-trees`,
+  `container-queues` and `container-holders`. Shared sequence infrastructure
+  moved into `container-support`.
+- Split `simple-packages.sld` into a re-exporting facade over
+  `packages-time`, `packages-system` and `packages-tasking-meta`.
+- Added `(tr7-ada hooks)` with uniform hook objects, setters and invocation
+  helpers, and converted controlled, unchecked, runtime-values,
+  container-support and package-runtime callbacks to it. Removed dead
+  container queue yield/wake callback plumbing.
+- Documented the rules for module boundaries, shared cores, family splitting
+  and hook contracts in `docs/modularity.md`.
+- Verification: full differential suite 314 passed, full curated ACATS 1,113
+  passed, zero failures or skips.

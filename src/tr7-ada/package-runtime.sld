@@ -2,7 +2,7 @@
 ;;; Calendar/Real_Time split operations, Synchronous_Task_Control,
 ;;; Environment_Variables iteration, wide Text_IO and extra modular packages.
 (define-library (tr7-ada package-runtime)
-  (export set-package-runtime-evaluators!
+  (export set-package-runtime-hooks!
           install-generic-complex-elementary-package!
           execute-complex-io-put
           execute-complex-io-get
@@ -33,38 +33,46 @@
           (tr7-ada simple-packages)
           (tr7-ada text-io)
           (tr7-ada strings)
-          (tr7-ada numerics))
+          (tr7-ada numerics)
+          (tr7-ada hooks))
   (begin
 
-(define *package-runtime-eval-expr* #f)
-(define *package-runtime-eval-lvalue* #f)
-(define *package-runtime-infer-type* #f)
-(define *package-runtime-call-procedure* #f)
-(define *package-runtime-resume-task* #f)
-(define *package-runtime-yield-task* #f)
+(define *package-runtime-eval-expr-hook* (make-hook "package-runtime eval-expr"))
+(define *package-runtime-eval-lvalue-hook*
+  (make-hook "package-runtime eval-lvalue"))
+(define *package-runtime-infer-type-hook*
+  (make-hook "package-runtime infer-expression-type"))
+(define *package-runtime-call-procedure-hook*
+  (make-hook "package-runtime call-procedure-with-values"))
+(define *package-runtime-resume-task-hook*
+  (make-hook "package-runtime resume-task-now!"))
+(define *package-runtime-yield-task-hook*
+  (make-hook "package-runtime yield-current-task!"))
 
-(define (set-package-runtime-evaluators!
+(define (set-package-runtime-hooks!
          eval-expr eval-lvalue infer-type call-procedure
          resume-task yield-task)
-  (set! *package-runtime-eval-expr* eval-expr)
-  (set! *package-runtime-eval-lvalue* eval-lvalue)
-  (set! *package-runtime-infer-type* infer-type)
-  (set! *package-runtime-call-procedure* call-procedure)
-  (set! *package-runtime-resume-task* resume-task)
-  (set! *package-runtime-yield-task* yield-task))
+  (hook-set! *package-runtime-eval-expr-hook* eval-expr)
+  (hook-set! *package-runtime-eval-lvalue-hook* eval-lvalue)
+  (hook-set! *package-runtime-infer-type-hook* infer-type)
+  (hook-set! *package-runtime-call-procedure-hook* call-procedure)
+  (hook-set! *package-runtime-resume-task-hook* resume-task)
+  (hook-set! *package-runtime-yield-task-hook* yield-task))
 
 (define (eval-expr expr env)
-  (*package-runtime-eval-expr* expr env))
+  (hook-invoke *package-runtime-eval-expr-hook* expr env))
 (define (eval-lvalue expr env)
-  (*package-runtime-eval-lvalue* expr env))
+  (hook-invoke *package-runtime-eval-lvalue-hook* expr env))
 (define (infer-expression-type expr env)
-  (*package-runtime-infer-type* expr env))
+  (hook-invoke *package-runtime-infer-type-hook* expr env))
 (define (call-procedure-with-values proc values env)
-  (*package-runtime-call-procedure* proc values env))
+  (hook-invoke *package-runtime-call-procedure-hook* proc values env))
 (define (resume-task-now! task)
-  (*package-runtime-resume-task* task))
+  (hook-invoke *package-runtime-resume-task-hook* task))
 (define (yield-current-task! . args)
-  (apply *package-runtime-yield-task* args))
+  (if (null? args)
+      (hook-invoke *package-runtime-yield-task-hook*)
+      (hook-invoke *package-runtime-yield-task-hook* (car args))))
 
 (define (assoc-value-expr assoc)
   (case (car assoc)

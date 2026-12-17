@@ -575,17 +575,13 @@
    env))
 
 (define (container-current-task-hook) *current-task*)
-(define (container-queue-yield-hook) (yield-current-task! #t))
-(define (container-queue-wake-hook task) (resume-task-now! task))
 
 (define (make-global-environment)
-  (set-container-evaluators! eval-expr eval-lvalue default-value
-                             call-container-procedure-on-location
-                             call-container-procedure-on-key-element
-                             eval-expr-typed
-                             container-current-task-hook
-                             container-queue-yield-hook
-                             container-queue-wake-hook)
+  (set-container-hooks! eval-expr eval-lvalue default-value
+                        call-container-procedure-on-location
+                        call-container-procedure-on-key-element
+                        eval-expr-typed
+                        container-current-task-hook)
   (set! *predefined-exceptions* '())
   (let ((env (list (make-frame))))
     (define-type! 'integer
@@ -1475,7 +1471,7 @@
        (string-append where ": subtype predicate failed for "
                       (symbol->string (type-name type)))))))
 
-(set-runtime-predicate-checker! check-runtime-predicates!)
+(set-runtime-predicate-checker-hook! check-runtime-predicates!)
 
 (define (resolve-type-spec spec env)
   (case (car spec)
@@ -1889,7 +1885,7 @@
     (else (ada-internal-error (string-append "cannot default this type: " (display-to-string type))))))
 
 
-(set-unchecked-default-value! default-value)
+(set-unchecked-hooks! default-value)
 
 (define (default-component-value type env)
   (let ((value (if *component-default-override*
@@ -5569,7 +5565,7 @@
               (ada-internal-error "invalid control signal in controlled op")))))))
 
 
-(set-controlled-operation-call! call-primitive-on-location!)
+(set-controlled-hooks! call-primitive-on-location!)
 
 (define (find-select-alt alts tag)
   (let loop ((as alts))
@@ -14143,7 +14139,7 @@
       (set-accessibility-level! 0))))
 
 
-(set-package-runtime-evaluators!
+(set-package-runtime-hooks!
  eval-expr eval-lvalue infer-expression-type call-procedure-with-values
  resume-task-now! yield-current-task!)
 

@@ -1,7 +1,7 @@
 ;;; Ada.Unchecked_Conversion scalar/enumeration/record/array bit patterns.
 (define-library (tr7-ada unchecked)
   (export
-    set-unchecked-default-value!
+    set-unchecked-hooks!
     enum-type-codes
     enum-value-code
     enum-value-from-code
@@ -17,18 +17,18 @@
           (tr7-ada types)
           (tr7-ada numeric-support)
           (tr7-ada runtime-values)
-          (tr7-ada representations))
+          (tr7-ada representations)
+          (tr7-ada hooks))
   (begin
 
-(define *unchecked-default-value* #f)
+(define *unchecked-default-value-hook*
+  (make-hook "unchecked conversion default-value"))
 
-(define (set-unchecked-default-value! proc)
-  (set! *unchecked-default-value* proc))
+(define (set-unchecked-hooks! proc)
+  (hook-set! *unchecked-default-value-hook* proc))
 
 (define (unchecked-default-value type)
-  (if *unchecked-default-value*
-      (*unchecked-default-value* type)
-      (ada-internal-error "unchecked conversion default-value hook is not installed")))
+  (hook-invoke *unchecked-default-value-hook* type))
 
 (define (enum-type-codes type)
   (or (type-representation-get (type-name type) 'enum_codes)

@@ -1,7 +1,7 @@
 ;;; Controlled-type tree operations, initializers/adjusters, and finalization.
 (define-library (tr7-ada controlled)
   (export
-    set-controlled-operation-call!
+    set-controlled-hooks!
     adjustable-controlled-type?
     controlled-tree-operation!
     finalize-controlled-objects!
@@ -12,18 +12,18 @@
           (tr7-ada values)
           (tr7-ada types)
           (tr7-ada env)
-          (tr7-ada runtime-values))
+          (tr7-ada runtime-values)
+          (tr7-ada hooks))
   (begin
 
-(define *controlled-operation-call* #f)
+(define *controlled-operation-hook*
+  (make-hook "controlled operation call"))
 
-(define (set-controlled-operation-call! proc)
-  (set! *controlled-operation-call* proc))
+(define (set-controlled-hooks! proc)
+  (hook-set! *controlled-operation-hook* proc))
 
 (define (controlled-operation-hook! operation type location env)
-  (if *controlled-operation-call*
-      (*controlled-operation-call* operation type location env)
-      (ada-internal-error "controlled operation hook is not installed")))
+  (hook-invoke *controlled-operation-hook* operation type location env))
 
 (define (adjustable-controlled-type? type)
   (and (record-type? type)

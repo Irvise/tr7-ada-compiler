@@ -8,13 +8,13 @@
     type-accepts?
     designated-subtype-accepts?
     require-type
-    set-runtime-predicate-checker!
+    set-runtime-predicate-checker-hook!
     coerce-record-assignment
     copy-value
     comparison-value
     value-equal?
     compare-values
-    set-container-value-equality!
+    set-runtime-values-hooks!
     interfaces-of
     controlled-type?
     controlled-contains?
@@ -31,7 +31,8 @@
           (tr7-ada simple-packages)
           (tr7-ada numerics)
           (tr7-ada text-io)
-          (tr7-ada strings))
+          (tr7-ada strings)
+          (tr7-ada hooks))
   (begin
 (define (numeric-operand? v)
   (or (number-value? v) (exact-rational? v)))
@@ -240,16 +241,18 @@
        (else #f)))
     (else #f)))
 
-(define *runtime-predicate-checker* #f)
-(define (set-runtime-predicate-checker! proc)
-  (set! *runtime-predicate-checker* proc))
+(define *runtime-predicate-checker-hook*
+  (make-hook "runtime predicate checker"))
+
+(define (set-runtime-predicate-checker-hook! proc)
+  (hook-set! *runtime-predicate-checker-hook* proc))
 
 (define (require-type type value where)
   (let ((value (coerce-value-to-type type value)))
   (if (type-accepts? type value)
       (begin
-        (when *runtime-predicate-checker*
-          (*runtime-predicate-checker* type value where))
+        (when (hook-installed? *runtime-predicate-checker-hook*)
+          (hook-invoke *runtime-predicate-checker-hook* type value where))
         value)
       (raise-constraint!
        (string-append where ": value does not match declared type "
@@ -266,9 +269,11 @@
         result)
       value))
 
-(define *container-value-equality* #f)
-(define (set-container-value-equality! proc)
-  (set! *container-value-equality* proc))
+(define *container-value-equality-hook*
+  (make-hook "container value equality"))
+
+(define (set-runtime-values-hooks! container-value-equality)
+  (hook-set! *container-value-equality-hook* container-value-equality))
 
 (define (copy-value value)
   (cond
@@ -394,8 +399,9 @@
      (string=? (if (unbounded-value? a) (unbounded-text a) a)
                (if (unbounded-value? b) (unbounded-text b) b)))
     ((and (container-vector-value? a) (container-vector-value? b))
-     (let ((handled (and *container-value-equality*
-                         (*container-value-equality* a b))))
+     (let ((handled (if (hook-installed? *container-value-equality-hook*)
+                        (hook-invoke *container-value-equality-hook* a b)
+                        'not-handled)))
        (if (not (eq? handled 'not-handled))
            handled
            (let ((ea (container-storage-items (container-vector-storage a)))

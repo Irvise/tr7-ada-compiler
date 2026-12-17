@@ -2,7 +2,7 @@
 ;;; tamper tracking, and registry lookups.
 (define-library (tr7-ada container-support)
   (export
-    set-container-evaluators!
+    set-container-hooks!
     container-eval-expr
     container-eval-expr-typed
     container-eval-lvalue
@@ -45,71 +45,67 @@
     container-info-from-vector
     container-key-offset
     container-current-task-value
-    container-call-location-callback
-    container-call-map-process-callback
+    container-call-map-process
     container-callback-procedure
     container-call-location
     container-broad-params
     map-set-out!
-    container-sort-less?)
+    container-sort-less?
+    container-reference-value?
+    container-reference-location
+    container-iterator?
+    container-vector-iterator-cursor-type
+    container-iterator-begin!
+    container-iterator-end!)
   (import (scheme base)
           (scheme char)
           (tr7-ada util)
           (tr7-ada values)
           (tr7-ada types)
-          (tr7-ada runtime-values))
+          (tr7-ada runtime-values)
+          (tr7-ada hooks))
   (begin
 
-(define *container-eval-expr* #f)
-(define *container-eval-lvalue* #f)
-(define *container-default-value* #f)
-(define *container-call-location* #f)
-(define *container-call-map-process* #f)
-(define *container-eval-expr-typed* #f)
-(define *container-current-task* #f)
-(define *container-queue-yield* #f)
-(define *container-queue-wake* #f)
+(define *container-eval-expr-hook* (make-hook "container eval-expr"))
+(define *container-eval-expr-typed-hook*
+  (make-hook "container eval-expr-typed"))
+(define *container-eval-lvalue-hook* (make-hook "container eval-lvalue"))
+(define *container-default-value-hook*
+  (make-hook "container default-value"))
+(define *container-call-location-hook*
+  (make-hook "container call-location"))
+(define *container-call-map-process-hook*
+  (make-hook "container call-map-process"))
+(define *container-current-task-hook*
+  (make-hook "container current-task"))
 
 (define (container-current-task-value)
-  (and *container-current-task* (*container-current-task*)))
+  (if (hook-installed? *container-current-task-hook*)
+      (hook-invoke *container-current-task-hook*)
+      #f))
 
-(define (container-call-location-callback)
-  *container-call-location*)
-
-(define (container-call-map-process-callback)
-  *container-call-map-process*)
-
-(define (set-container-evaluators! eval-expr eval-lvalue default-value . call)
-  (set! *container-eval-expr* eval-expr)
-  (set! *container-eval-lvalue* eval-lvalue)
-  (set! *container-default-value* default-value)
-  (when (pair? call) (set! *container-call-location* (car call)))
-  (when (and (pair? call) (pair? (cdr call)))
-    (set! *container-call-map-process* (cadr call)))
-  (when (and (pair? call) (pair? (cdr call)) (pair? (cddr call)))
-    (set! *container-eval-expr-typed* (caddr call)))
-  (when (and (pair? call) (pair? (cdr call)) (pair? (cddr call))
-             (pair? (cdddr call)))
-    (set! *container-current-task* (cadddr call)))
-  (when (and (pair? call) (pair? (cdr call)) (pair? (cddr call))
-             (pair? (cdddr call)) (pair? (cdr (cddddr call))))
-    (set! *container-queue-yield* (car (cddddr call))))
-  (when (and (pair? call) (pair? (cdr call)) (pair? (cddr call))
-             (pair? (cdddr call)) (pair? (cdr (cddddr call)))
-             (pair? (cddr (cddddr call))))
-    (set! *container-queue-wake* (cadr (cddddr call)))))
+(define (set-container-hooks!
+         eval-expr eval-lvalue default-value call-location
+         call-map-process eval-expr-typed current-task)
+  (hook-set! *container-eval-expr-hook* eval-expr)
+  (hook-set! *container-eval-lvalue-hook* eval-lvalue)
+  (hook-set! *container-default-value-hook* default-value)
+  (hook-set! *container-call-location-hook* call-location)
+  (hook-set! *container-call-map-process-hook* call-map-process)
+  (hook-set! *container-eval-expr-typed-hook* eval-expr-typed)
+  (hook-set! *container-current-task-hook* current-task))
 
 (define (container-eval-expr expr env)
-  (*container-eval-expr* expr env))
+  (hook-invoke *container-eval-expr-hook* expr env))
 
 (define (container-eval-expr-typed expr env type)
-  (*container-eval-expr-typed* expr env type))
+  (hook-invoke *container-eval-expr-typed-hook* expr env type))
 
 (define (container-eval-lvalue expr env)
-  (*container-eval-lvalue* expr env))
+  (hook-invoke *container-eval-lvalue-hook* expr env))
 
 (define (container-default-value type)
-  (*container-default-value* type))
+  (hook-invoke *container-default-value-hook* type))
 
 (define (container-assoc-value-expr assoc)
   (case (car assoc)
@@ -307,7 +303,11 @@
         (else value)))
 
 (define (container-call-location callback location env)
-  ((container-call-location-callback) callback location env))
+  (hook-invoke *container-call-location-hook* callback location env))
+
+(define (container-call-map-process callback key-location element-location env)
+  (hook-invoke *container-call-map-process-hook*
+               callback key-location element-location env))
 
 (define (container-broad-params info)
   (let ((vector-type (container-info-vector-type info))
@@ -341,5 +341,38 @@
   (let ((op (case comparator
               ((>) >) ((<) <) ((>=) >=) ((<=) <=) ((=) =) (else <))))
     (compare-values a b op)))
+
+
+(define (container-reference-value? value)
+  (and (record-value? value)
+       (let* ((type (record-value-type value))
+              (name (symbol->string (type-name type))))
+         (or (string-suffix? ".reference_type" name)
+             (string-suffix? ".constant_reference_type" name)))))
+
+(define (container-reference-location value)
+  (let ((field (record-field-location value 'element)))
+    (access-value-cell (location-get field))))
+
+(define (container-iterator? value)
+  (and (vector? value) (>= (vector-length value) 4)
+       (eq? (vector-ref value 0) 'container-vector-iterator)))
+
+(define (container-vector-iterator-cursor-type iter)
+  (container-info-cursor-type (vector-ref iter 1)))
+
+(define (container-iterator-begin! iterator)
+  (let* ((info (vector-ref iterator 1))
+         (vec (vector-ref iterator 2))
+         (storage (container-vector-storage vec)))
+    (if (container-info-locks-storage? info)
+        (let ((saved (container-storage-tampered? storage)))
+          (container-storage-set-tampered! storage #t)
+          (list storage saved))
+        #f)))
+
+(define (container-iterator-end! token)
+  (when token
+    (container-storage-set-tampered! (car token) (cadr token))))
 
 ))
