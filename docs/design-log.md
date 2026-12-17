@@ -221,3 +221,19 @@ Completed a second low-risk extraction/cleanup pass:
   - `strings-unbounded.sld` -- unbounded-string package installation
   - `strings-fixed.sld` -- fixed/maps/bounded strings package installation
 - Preserved the complete exported surface through `strings.sld`.
+
+
+## 2026-12-17 -- evaluator core split, first stage
+
+- Extracted three major evaluator components from `interpreter.sld` using the
+  standard `(tr7-ada hooks)` contract:
+  - `evaluator-types.sld` -- type/subtype resolution, constraints, access
+    ownership and static predicates
+  - `evaluator-attributes.sld` -- evaluator-facing attribute evaluation
+  - `evaluator-lvalues.sld` -- lvalue resolution and implicit dereference
+- Added explicit boundary hook installation in the interpreter for each
+  extracted component, keeping dependency direction acyclic.
+- `interpreter.sld` dropped from about 14.1k to about 12.1k lines.
+- Verified with the full differential suite (314 tests), Guile smoke test,
+  focused ACATS checks, and the full curated ACATS suite (1,113 tests) with
+  zero failures or skips.

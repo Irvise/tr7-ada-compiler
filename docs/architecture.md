@@ -99,11 +99,18 @@ The pipeline lives in standard Scheme libraries under `src/tr7-ada/`:
   tampering checks
 - `container-trees.sld` -- multiway-tree nodes, operations, equality,
   assignment preservation, package installation and tree dispatch
+- `evaluator-types.sld` -- type/subtype resolution, constraints, access-type
+  ownership and static-predicate helpers behind an explicit evaluator hook set
+- `evaluator-attributes.sld` -- evaluator-facing Ada attribute evaluation
+  (layout, representation, bounds, names and predicate loops) using hooks
+- `evaluator-lvalues.sld` -- lvalue resolution and implicit-dereference helpers
+  using evaluator hooks and the extracted attribute module
 - `interpreter.sld` -- semantic packages, evaluator and execution facade;
-  representation, attribute, controlled-runtime and shared container-support
-  systems are extracted into the leaf libraries listed above, while the
-  remaining evaluator core keeps type resolution, attributes/operators tied
-  to expressions, predefined package dispatch, declarations and statements
+  representation, attribute, controlled-runtime, container-support,
+  package-runtime, checker and these evaluator-helper systems are extracted
+  into the libraries listed above, while the remaining core keeps predefined
+  package dispatch, expression/operator evaluation, aggregate construction,
+  subprogram calls, declarations and statements
 
 `src/ada.scm` is the thin CLI dispatcher. The full and front-end-only drivers
 share `cli.sld` for option parsing, source loading and error formatting while
