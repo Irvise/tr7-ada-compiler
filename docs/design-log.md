@@ -251,3 +251,20 @@ Completed a second low-risk extraction/cleanup pass:
 - Re-verified the full differential suite (314 tests), Guile smoke test,
   focused ACATS checks, and the full curated ACATS suite (1,113 tests) with
   zero failures or skips.
+
+
+## 2026-12-18 -- evaluator core split, third stage
+
+- Extracted the two largest remaining evaluator sections:
+  - `evaluator-expressions.sld` -- expression evaluation, overload dispatch,
+    builtin-call handling, conversions and expression type inference
+  - `evaluator-declarations.sld` -- declaration elaboration, representation
+    clauses, protected/task helpers and generic instantiation
+- Restored top-level hook installation side effects that belonged to extracted
+  sections (unchecked default-value hook, controlled-operation hook, and
+  mapping-function dispatch hook) inside their owning modules.
+- `interpreter.sld` dropped from about 7.9k to about 1.35k lines, leaving a
+  small orchestration core (helpers, global-environment setup, numeric/text
+  handlers and multi-unit execution).
+- Re-verified the full differential suite (314 tests), Guile smoke test and
+  the full curated ACATS suite (1,113 tests) with zero failures or skips.

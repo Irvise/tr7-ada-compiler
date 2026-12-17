@@ -1292,4 +1292,7 @@
        (make-record-value type cells)))))))
     (else (ada-internal-error "aggregate requires an array or record type"))))
 
+
+(set-unchecked-hooks! default-value)
+
 ))
