@@ -268,3 +268,33 @@ Completed a second low-risk extraction/cleanup pass:
   handlers and multi-unit execution).
 - Re-verified the full differential suite (314 tests), Guile smoke test and
   the full curated ACATS suite (1,113 tests) with zero failures or skips.
+
+
+## 2026-12-18 -- split remaining large parser/checker/data/interpreter units
+
+- Split `evaluator-expressions.sld` (about 4.1k lines) into a facade plus
+  focused modules: expression bounds, overloads, aggregates, membership,
+  indexing, conversions, tasking, names and builtins. Upward references to
+  the facade core use the standard hook contract installed by the facade;
+  `set-controlled-hooks!` now lives in the owning tasking module.
+- Split `evaluator-declarations.sld` (about 2.5k lines) into a facade plus
+  tasking, type/representation and generic/package declaration family modules.
+  Public declaration hook and origin/template APIs are preserved by forwarding
+  through the facade.
+- Split `container-sequences.sld` into a shared sequence core, list and vector
+  family modules behind the existing facade and dispatch.
+- Split `parser-unit.sld` into declaration and statement parsers with a small
+  compilation-unit facade; statement parsing requires declaration-block parsing
+  through an explicit hook installed by the declaration module.
+- Split `checks-scope.sld` into scope model/export collection helpers, AST
+  walkers and the resolution-pass facade.
+- Split `text-io.sld` into file model, package installers and numeric IO
+  modules; `formatting.sld` into decimal-output and bounded-string modules;
+  `strings-characters.sld` into editing, wide and Latin-1 modules. Existing
+  public facades re-export the complete prior surfaces.
+- Split `interpreter.sld` into support helpers, global-environment setup and
+  I/O handlers, leaving program orchestration and subsystem hook wiring in the
+  facade.
+- Verification: full differential suite 314 passed, zero failures or skips;
+  curated ACATS suite 1,113 passed, zero failures or skips; Guile front-end
+  smoke check (`--check examples/hello.adb`) passed.

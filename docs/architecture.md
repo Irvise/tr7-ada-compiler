@@ -27,7 +27,11 @@ The pipeline lives in standard Scheme libraries under `src/tr7-ada/`:
 - `lexer.sld` -- Ada tokens
 - `parser-core.sld` -- parser cursor, token helpers, names and diagnostics
 - `parser-expr.sld` -- expressions, aggregates and type specifications
-- `parser-unit.sld` -- declarations, statements and compilation units
+- `parser-statements.sld` -- statements, exception handlers, accept/select
+  statements, using hooks for declaration-block parsing
+- `parser-declarations.sld` -- declarations, subprograms, generic/task/
+  protected units and package units
+- `parser-unit.sld` -- compilation-unit and source entry points (facade)
 - `parser.sld` -- public parser facade
 - `state.sld` -- mutable per-run runtime state shared by interpreter modules
 - `values.sld` -- core predicates, exception helpers, locations,
@@ -54,7 +58,12 @@ The pipeline lives in standard Scheme libraries under `src/tr7-ada/`:
   aliases/mirroring, `use` import logic and definition helpers
 - `checks.sld` -- static-check facade preserving the checker API
 - `checks-core.sld` -- shared checker helpers and mutable analysis tables
+- `checks-scope-core.sld` -- scope data model, name/export collection,
+  package visibility and import/use resolution helpers
+- `checks-scope-walkers.sld` -- AST walkers for declarations, statements,
+  expressions and generic formals
 - `checks-scope.sld` -- lexical/package-use scope and export-resolution pass
+  facade
 - `checks-legality.sld` -- declaration, type, statement and control-flow
   legality checks (duplicates, constants, labels/`goto`, case/exception
   choices, visibility, assignment targets and return forms)
@@ -67,20 +76,28 @@ The pipeline lives in standard Scheme libraries under `src/tr7-ada/`:
     `Dynamic_Priorities`, `Exceptions`, `Task_Identification`, `Tags`
 - `numerics.sld` -- random, elementary and complex numeric helpers and
   predefined Numerics package installation
-- `text-io.sld` -- host-backed Text_IO file model, stream/package installers,
-  child/numeric IO packages and numeric formatting helpers
+- `text-io.sld` -- Text_IO facade preserving the public helper/installer exports
+  - `text-io-model.sld` -- host-backed file model, buffers, line/character
+    input and token/number parsing
+  - `text-io-packages.sld` -- `Ada.Text_IO` and child package installers
+  - `text-io-numeric.sld` -- numeric Text_IO formatting helpers and package
+    installer
 - `utf-encoding.sld` -- UTF-8/UTF-16 encoding, decoding and
   `Ada.Strings.UTF_Encoding` package installation
 - `strings.sld` -- string-library facade preserving the public helper/installer
   exports, composed from family libraries:
   - `strings-core.sld` -- shared bounds, character sets, mappings, trimming,
     scans and value/comparison helpers
-  - `strings-characters.sld` -- wide-character/wide-string packages,
-    character handling, Latin-1 helpers and `Ada.Text_IO.Editing` picture helpers
+  - `strings-characters.sld` -- facade over wide/editing/Latin-1 helpers:
+    - `strings-wide.sld` -- wide/wide-wide string packages and classification
+    - `strings-editing.sld` -- `Ada.Text_IO.Editing` picture helpers/installer
+    - `strings-latin1.sld` -- Latin-1 helpers and `Characters.Handling`
   - `strings-unbounded.sld` -- `Ada.Strings.Unbounded` package installer
   - `strings-fixed.sld` -- `Ada.Strings` fixed/maps/bounded package installer
-- `formatting.sld` -- bounded-string formatting and `Decimal_Output`
-  picture rendering/package installation
+- `formatting.sld` -- formatting facade over:
+  - `formatting-decimal.sld` -- `Decimal_Output` picture rendering/installer
+  - `formatting-bounded.sld` -- bounded/unbounded string formatting and IO
+    package installers
 - `runtime-values.sld` -- type compatibility/coercion, copying, value
   equality/ordering, controlled/tagged-type coverage helpers
 - `tasking.sld` -- task/protected-object metadata and AST-wait helpers
@@ -88,8 +105,11 @@ The pipeline lives in standard Scheme libraries under `src/tr7-ada/`:
   type-substitution helpers
 - `containers.sld` -- `Ada.Containers` facade, cross-family index/iteration
   helpers and operation dispatch across family modules
-- `container-sequences.sld` -- generic sequence operations, vectors/lists,
-  sorting and vector package installers
+- `container-sequences.sld` -- sequence facade and cross-family dispatch over:
+  - `container-sequence-core.sld` -- generic sequence/vector operations,
+    cursor helpers and sorting primitives
+  - `container-lists.sld` -- doubly-linked list operations and installers
+  - `container-vectors.sld` -- vector package installers
 - `container-maps.sld` -- ordered, hashed and bounded map support
 - `container-sets.sld` -- ordered, hashed and bounded set support
 - `container-keys.sld` -- `Generic_Keys` child-package support
@@ -112,15 +132,40 @@ The pipeline lives in standard Scheme libraries under `src/tr7-ada/`:
 - `evaluator-calls.sld` -- subprogram binding/call mechanics, closures,
   argument copying and generic subprogram instantiation
 - `evaluator-statements.sld` -- statement execution and control-flow mechanics
-- `evaluator-expressions.sld` -- expression evaluation, overload dispatch,
-  predefined builtin-call handling, conversions and expression type inference
-- `evaluator-declarations.sld` -- declaration elaboration, representation
-  clauses, protected/task helpers and generic instantiation
-- `interpreter.sld` -- semantic packages, evaluator and execution facade;
-  representation, attribute, controlled-runtime, container-support,
-  package-runtime, checker and evaluator subsystems are extracted into the
-  libraries listed above, while the remaining core keeps small helpers,
-  global-environment setup, numeric/text handlers and multi-unit orchestration
+- `evaluator-expressions.sld` -- expression-evaluation facade preserving the
+  public surface, composing focused expression family modules behind hooks:
+  - `evaluator-expression-bounds.sld` -- array bound validation, index-subtype
+    checks and array offset helpers
+  - `evaluator-overloads.sld` -- overload candidate matching, scoring and
+    operator-call resolution
+  - `evaluator-expression-aggregates.sld` -- extension/delta aggregates and
+    fixed-point binary helpers
+  - `evaluator-membership.sld` -- case-choice matching and membership tests
+  - `evaluator-expression-indexing.sld` -- positional arguments and array/string
+    indexing evaluation
+  - `evaluator-conversions.sld` -- value/type conversions and array conversion
+    checks
+  - `evaluator-tasking.sld` -- task scheduling, protected operations, entry
+    calls, accept and select statement execution
+  - `evaluator-expression-names.sld` -- name lookup, nullary calls, prefixed
+    views, implicit dereference and selected-name evaluation
+  - `evaluator-builtins.sld` -- builtin overload selection and predefined
+    string/token/text-IO dispatch helpers
+- `evaluator-declarations.sld` -- declaration-elaboration facade composing:
+  - `evaluator-declaration-tasking.sld` -- protected/task declaration handlers
+  - `evaluator-declaration-types.sld` -- type/subtype/representation-clause
+    handlers
+  - `evaluator-declaration-generics.sld` -- generic package/subprogram
+    instantiation and package declaration handlers
+- `interpreter.sld` -- execution facade and multi-unit orchestration, composing:
+  - `interpreter-support.sld` -- protected-object/record/generic helper support
+    and runtime tracing state
+  - `interpreter-environment.sld` -- predefined global environment setup and
+    numeric/complex package handlers
+  - `interpreter-io.sld` -- numeric and text I/O builtin handlers
+  (representation, attribute, controlled-runtime, container-support,
+  package-runtime, checker and evaluator subsystems remain in their own
+  libraries listed above)
 
 `src/ada.scm` is the thin CLI dispatcher. The full and front-end-only drivers
 share `cli.sld` for option parsing, source loading and error formatting while
