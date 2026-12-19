@@ -106,5 +106,6 @@ Hello, Ada 2022 from Scheme!
 
 ## License
 
-Not yet chosen. TR7 itself is distributed under a BSD-0-Clause-style license;
+`tr7-ada` is distributed under the same ISC-style / 0-clause BSD-style
+license as TR7. See [LICENSE](LICENSE).
 see `third_party/tr7/COPYING`.
