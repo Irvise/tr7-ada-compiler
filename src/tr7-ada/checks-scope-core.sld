@@ -101,13 +101,9 @@
       (string-prefix? "system." (symbol->string name))))
 
 (define (predefined-package? name)
-  (and (not (memq name *known-package-names*))
-       (or (memq name *predefined-package-names*)
-           (let ((first (package-first-name name)))
-             (or (eq? first 'ada)
-                 (eq? first 'system)
-                 (and (not (memq first *known-package-names*))
-                      (memq first *predefined-package-names*)))))))
+  (let ((first (package-first-name name)))
+    (or (eq? first 'ada)
+        (eq? first 'system))))
 
 (define (static-check-use name)
   (when (and (symbol? name) (not (package-visible? name)))
