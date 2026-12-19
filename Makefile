@@ -7,7 +7,7 @@ TR7_DIR := third_party/tr7
 BUILD   := build
 TR7I    := $(BUILD)/tr7i
 
-.PHONY: all host check-host test acats clean distclean
+.PHONY: all host check-host test acats guile-smoke clean distclean
 
 all: host
 
@@ -25,6 +25,9 @@ check-host: host
 # set on the command line) and default to a capped nproc-based worker count.
 test: host
 	tools/run-tests.sh
+
+guile-smoke: host
+	tools/run-guile-smoke.sh
 
 acats: host
 	tools/run-acats.sh
