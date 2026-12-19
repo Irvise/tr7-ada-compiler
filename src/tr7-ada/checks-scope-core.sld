@@ -100,6 +100,15 @@
       (string-prefix? "ada." (symbol->string name))
       (string-prefix? "system." (symbol->string name))))
 
+(define (predefined-package? name)
+  (and (not (memq name *known-package-names*))
+       (or (memq name *predefined-package-names*)
+           (let ((first (package-first-name name)))
+             (or (eq? first 'ada)
+                 (eq? first 'system)
+                 (and (not (memq first *known-package-names*))
+                      (memq first *predefined-package-names*)))))))
+
 (define (static-check-use name)
   (when (and (symbol? name) (not (package-visible? name)))
     (check-error
@@ -124,6 +133,11 @@
                   (string-append "use type selects undeclared type '"
                                  (symbol->string selected) "'"))))
               ((predefined-package-type? parent suffix) #t)
+              ((and (predefined-package? parent)
+                    (assoc parent *predefined-package-types*))
+               (check-error
+                (string-append "use type selects undeclared type '"
+                               (symbol->string selected) "'")))
               ;; Generic instances and packages without static scope exports
               ;; keep the historical permissive behavior.
               (else #t))))))))
@@ -299,7 +313,7 @@
     (fixed character_mapping character_mapping_function character_range character_ranges character_sequence character_set direction membership trim_end)
     (float_random generator state uniformly_distributed)
     (maps character_mapping character_mapping_function character_range character_ranges character_sequence character_set direction membership trim_end)
-    (system.storage_elements count_type hash_type storage_element stream_element)
+    (system.storage_elements storage_offset storage_count storage_element storage_array)
     (text_io count file_mode file_type positive_count)
     (unbounded unbounded_string)
     (wide_fixed wide_character wide_character_mapping wide_character_mapping_function wide_character_range wide_character_ranges wide_character_sequence wide_character_set wide_string)
