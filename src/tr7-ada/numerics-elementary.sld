@@ -48,13 +48,12 @@
           (scheme char)
           (scheme write)
           (scheme inexact)
-          (only (tr7-ada util) ada-internal-error cadddr caddr)
-          (only (tr7-ada state) *argument-error* *complex-type-registry* *random-reset-count*)
+          (only (tr7-ada util) ada-internal-error)
+          (only (tr7-ada state) *argument-error*)
           (only (tr7-ada exact-numbers) exact-rational->flonum exact-rational? parse-exact-real)
           (only (tr7-ada numeric-support) numeric-real?)
-          (only (tr7-ada values) boolean-value? builtin exact-integer-value? find-raw-entry location-get make-cell make-exception-object number-value? raise-argument-error! raise-constraint! type-name)
-          (only (tr7-ada types) enum-high enum-low enum-type? enum-value-index enum-value? make-enum-value make-record-type make-record-value make-scalar-type record-field-location record-value-type record-value? scalar-base scalar-high scalar-low scalar-type?)
-          (only (tr7-ada env) define-object! define-proc! define-type! lookup-type make-frame mirror-package! register-package-frame!)
+          (only (tr7-ada values) builtin find-raw-entry make-cell make-exception-object number-value? raise-argument-error! raise-constraint!)
+          (only (tr7-ada env) define-object! define-proc! lookup-type make-frame mirror-package! register-package-frame!)
           )
   (begin
 

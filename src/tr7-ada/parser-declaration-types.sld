@@ -13,10 +13,9 @@
   (import
           (scheme base)
           (scheme char)
-          (only (tr7-ada util) ada-error)
-          (only (tr7-ada lexer) token-is-keyword? token-is-value? token-kind token-value token=?)
-          (only (tr7-ada parser-core) accept-defining-name! accept-ident! accept-keyword! accept-op! accept-value! advance-token! expect-any-name! expect-defining-name! expect-ident! expect-keyword! expect-value! parse-error parse-selected-name parser-position peek-ident? peek-keyword? peek-kind? peek-op? peek-token peek-token-n peek-value? set-parser-position!)
-          (only (tr7-ada parser-expr) parse-case-choices parse-expression parse-index-definitions parse-name parse-parenthesized parse-range-expression parse-type-spec)
+          (only (tr7-ada lexer) token-is-keyword? token-kind token-value token=?)
+          (only (tr7-ada parser-core) accept-keyword! accept-value! advance-token! expect-any-name! expect-ident! expect-keyword! expect-value! parse-error parse-selected-name peek-keyword? peek-op? peek-token peek-token-n peek-value?)
+          (only (tr7-ada parser-expr) parse-case-choices parse-expression parse-index-definitions parse-type-spec)
           (only (tr7-ada parser-declaration-generics) parse-parameter-list)
           (only (tr7-ada parser-statements) statement-end?)
           )
