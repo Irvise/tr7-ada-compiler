@@ -52,7 +52,7 @@
           (scheme base)
           (scheme char)
           (only (tr7-ada util) cadddr caddr package-first-name package-parent-name string-prefix?)
-          (only (tr7-ada checks-core) check-error dotted-symbol? unwrap-limited-def)
+          (only (tr7-ada checks-core) check-error dotted-symbol? dotted-symbol-suffix unwrap-limited-def)
           )
   (begin
 
@@ -106,10 +106,27 @@
      (string-append "use of undeclared package '"
                     (symbol->string name) "'"))))
 
+(define (predefined-package-type? package type)
+  (let ((entry (assoc package *predefined-package-types*)))
+    (and entry (memq type (cdr entry)))))
+
 (define (static-check-use-type selected)
   (let ((parent (and (symbol? selected) (package-parent-name selected))))
     (when parent
-      (static-check-use parent))))
+      (static-check-use parent)
+      (let ((suffix (dotted-symbol-suffix selected)))
+        (when suffix
+          (let ((exports (scope-lookup-package '() parent)))
+            (cond
+              (exports
+               (when (not (memq suffix (cdr exports)))
+                 (check-error
+                  (string-append "use type selects undeclared type '"
+                                 (symbol->string selected) "'"))))
+              ((predefined-package-type? parent suffix) #t)
+              ;; Generic instances and packages without static scope exports
+              ;; keep the historical permissive behavior.
+              (else #t))))))))
 
 (define *predefined-type-names*
   '(integer natural positive short_integer long_integer long_long_integer
@@ -238,6 +255,58 @@
     wide_character wide_character_mapping wide_character_mapping_function wide_character_sequence wide_character_set wide_fixed wide_maps wide_space
     wide_string wide_wide_character wide_wide_character_mapping wide_wide_character_mapping_function wide_wide_character_sequence wide_wide_character_set wide_wide_fixed wide_wide_maps
     wide_wide_space wide_wide_string xor year))
+
+(define *predefined-package-types*
+  '(
+    (ada.calendar day_duration day_number month_number time year_number)
+    (ada.calendar.arithmetic day_count leap_seconds_count)
+    (ada.calendar.formatting day_name hour_number minute_number second_duration second_number)
+    (ada.calendar.time_zones time_offset)
+    (ada.characters.conversions wide_wide_character wide_wide_character_mapping wide_wide_character_mapping_function wide_wide_character_range wide_wide_character_ranges wide_wide_character_sequence wide_wide_character_set wide_wide_string)
+    (ada.command_line exit_status)
+    (ada.containers count_type hash_type storage_element stream_element)
+    (ada.directories name_case_kind)
+    (ada.directories.hierarchical_file_names name_case_kind)
+    (ada.exceptions exception_id exception_occurrence)
+    (ada.numerics.float_random generator state uniformly_distributed)
+    (ada.real_time seconds_count time time_span)
+    (ada.streams count_type hash_type storage_element stream_element)
+    (system address interrupt_priority priority storage_element)
+    (ada.strings character_mapping character_mapping_function character_range character_ranges character_sequence character_set direction membership trim_end)
+    (ada.strings.bounded character_mapping character_mapping_function character_range character_ranges character_sequence character_set direction membership trim_end)
+    (ada.strings.fixed character_mapping character_mapping_function character_range character_ranges character_sequence character_set direction membership trim_end)
+    (ada.strings.maps character_mapping character_mapping_function character_range character_ranges character_sequence character_set direction membership trim_end)
+    (ada.strings.maps.constants character_mapping character_mapping_function character_range character_ranges character_sequence character_set direction membership trim_end)
+    (ada.strings.unbounded unbounded_string)
+    (ada.strings.utf_encoding encoding utf_16_string utf_16_wide_string utf_16be_string utf_16le_string utf_8_string utf_string)
+    (ada.strings.utf_encoding.conversions encoding utf_16_string utf_16_wide_string utf_16be_string utf_16le_string utf_8_string utf_string)
+    (ada.strings.utf_encoding.strings encoding utf_16_string utf_16_wide_string utf_16be_string utf_16le_string utf_8_string utf_string)
+    (ada.strings.wide_fixed wide_character wide_character_mapping wide_character_mapping_function wide_character_range wide_character_ranges wide_character_sequence wide_character_set wide_string)
+    (ada.strings.wide_maps wide_character wide_character_mapping wide_character_mapping_function wide_character_range wide_character_ranges wide_character_sequence wide_character_set wide_string)
+    (ada.strings.wide_maps.wide_constants wide_character wide_character_mapping wide_character_mapping_function wide_character_range wide_character_ranges wide_character_sequence wide_character_set wide_string)
+    (ada.strings.wide_unbounded unbounded_string)
+    (ada.strings.wide_wide_fixed wide_wide_character wide_wide_character_mapping wide_wide_character_mapping_function wide_wide_character_range wide_wide_character_ranges wide_wide_character_sequence wide_wide_character_set wide_wide_string)
+    (ada.strings.wide_wide_maps wide_wide_character wide_wide_character_mapping wide_wide_character_mapping_function wide_wide_character_range wide_wide_character_ranges wide_wide_character_sequence wide_wide_character_set wide_wide_string)
+    (ada.strings.wide_wide_unbounded unbounded_string)
+    (ada.synchronous_task_control suspension_object)
+    (ada.tags tag)
+    (ada.task_identification task_id)
+    (ada.text_io count file_mode file_type positive_count)
+    (ada.text_io.editing picture)
+    (ada.wide_characters.handling wide_character wide_character_mapping wide_character_mapping_function wide_character_range wide_character_ranges wide_character_sequence wide_character_set wide_string)
+    (ada.wide_wide_characters.handling wide_wide_character wide_wide_character_mapping wide_wide_character_mapping_function wide_wide_character_range wide_wide_character_ranges wide_wide_character_sequence wide_wide_character_set wide_wide_string)
+    (editing picture)
+    (fixed character_mapping character_mapping_function character_range character_ranges character_sequence character_set direction membership trim_end)
+    (float_random generator state uniformly_distributed)
+    (maps character_mapping character_mapping_function character_range character_ranges character_sequence character_set direction membership trim_end)
+    (system.storage_elements count_type hash_type storage_element stream_element)
+    (text_io count file_mode file_type positive_count)
+    (unbounded unbounded_string)
+    (wide_fixed wide_character wide_character_mapping wide_character_mapping_function wide_character_range wide_character_ranges wide_character_sequence wide_character_set wide_string)
+    (wide_maps wide_character wide_character_mapping wide_character_mapping_function wide_character_range wide_character_ranges wide_character_sequence wide_character_set wide_string)
+    (wide_wide_fixed wide_wide_character wide_wide_character_mapping wide_wide_character_mapping_function wide_wide_character_range wide_wide_character_ranges wide_wide_character_sequence wide_wide_character_set wide_wide_string)
+    (wide_wide_maps wide_wide_character wide_wide_character_mapping wide_wide_character_mapping_function wide_wide_character_range wide_wide_character_ranges wide_wide_character_sequence wide_wide_character_set wide_wide_string)
+    ))
 
 (define *package-exports* '())
 
