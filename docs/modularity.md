@@ -60,6 +60,9 @@ Leaf modules that need evaluator services use `(tr7-ada hooks)`:
 - The interpreter installs hooks once at the boundary between the evaluator
   and leaf libraries. Leaf libraries must not capture evaluator internals
   directly or call GNAT.
+- Facades must import a hook owner before any module that installs hooks into
+  it during load. A module that calls `set-...-hooks!` must not be imported
+  before the module that defines those hooks.
 
 ## 5. Cross-family dispatch and shared surface
 
