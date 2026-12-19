@@ -14,16 +14,18 @@
           container-preserve-assignment!
           install-tree-package!
           try-execute-tree-container-op)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
-          (tr7-ada util)
-          (tr7-ada state)
-          (tr7-ada values)
-          (tr7-ada types)
-          (tr7-ada env)
-          (tr7-ada simple-packages)
-          (tr7-ada runtime-values)
-          (tr7-ada container-support))
+          (only (tr7-ada util) caddr)
+          (only (tr7-ada state) *statement-call*)
+          (only (tr7-ada values) any location-get location-mutable? location-set! make-cell make-procedure procedure-value? raise-constraint! raise-program-error! type-name)
+          (only (tr7-ada types) access-value? container-cursor-index container-cursor-storage container-cursor-value-type container-cursor-value? container-storage-items container-storage-set-items! container-storage-set-tampered! container-storage-tampered? container-storage? container-vector-storage container-vector-value-type container-vector-value? make-access-type make-container-cursor-type make-container-cursor-value make-container-storage make-container-vector-type make-container-vector-value make-record-type make-record-value record-field-location)
+          (only (tr7-ada env) define-object! define-proc! define-type! lookup-type mirror-package! register-package-frame!)
+          (only (tr7-ada simple-packages) mark-tagged-type!)
+          (only (tr7-ada runtime-values) copy-value value-equal?)
+          (only (tr7-ada container-support) container-arg-expr container-broad-params container-call-location container-callback-procedure container-check-capacity! container-default-value container-eval-expr container-eval-lvalue container-info container-info-cursor-type container-info-element-access-type container-info-element-type container-info-vector-type container-items container-named-expr container-positional-exprs container-reference-type container-registry-info-for-type container-registry-register! container-vector-expr make-container-reference map-set-out!)
+          )
   (begin
 
 ;;; Ada.Containers.Multiway_Trees support

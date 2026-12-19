@@ -2,16 +2,17 @@
 (define-library (tr7-ada text-io-packages)
   (export install-text-io-child-packages!
           install-text-io-package!)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
           (scheme write)
           (scheme file)
-          (tr7-ada util)
-          (tr7-ada state)
-          (tr7-ada values)
-          (tr7-ada types)
-          (tr7-ada env)
-          (tr7-ada text-io-model)
+          (only (tr7-ada util) ada-internal-error caddr)
+          (only (tr7-ada state) *current-error-file* *current-input-file* *current-output-file* *text-files*)
+          (only (tr7-ada values) builtin exact-integer-value? location-get make-cell make-exception-object max-integer predefined-exception)
+          (only (tr7-ada types) enum-value-index make-enum-type make-enum-value make-scalar-type value->string-for-output)
+          (only (tr7-ada env) define-object! define-proc! define-type! lookup-object lookup-type make-frame mirror-package! register-package-frame!)
+          (only (tr7-ada text-io-model) host-file-lines host-write-text-file join-lines make-text-file text-file-buffer text-file-col text-file-flush! text-file-input-char text-file-input-offset text-file-input-text text-file-kind text-file-line text-file-line-length text-file-lines text-file-mode text-file-name text-file-new-line! text-file-open? text-file-page text-file-page-length text-file-position text-file-put! text-file-require-input-mode! text-file-set-buffer! text-file-set-col! text-file-set-input-offset! text-file-set-input-text! text-file-set-kind! text-file-set-line! text-file-set-line-length! text-file-set-lines! text-file-set-mode! text-file-set-name! text-file-set-open! text-file-set-page! text-file-set-page-length! text-file-set-position! text-file-sync-position! text-file? text-io-new-line-args text-io-output-text! text-io-value-equal?)
           )
   (begin
 

@@ -13,12 +13,14 @@
     *bom16be*
     *bom16le*
     install-utf-encoding-package!)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
-          (tr7-ada state)
-          (tr7-ada values)
-          (tr7-ada types)
-          (tr7-ada env))
+          (only (tr7-ada state) *encoding-error*)
+          (only (tr7-ada values) any builtin make-cell make-exception-object raise-encoding-error!)
+          (only (tr7-ada types) enum-value-index enum-value? make-enum-type make-enum-value)
+          (only (tr7-ada env) define-object! define-proc! define-type! lookup-type make-frame mirror-package! register-package-frame!)
+          )
   (begin
 (define (utf8-encode-string text)
   (let loop ((i 0) (acc ""))

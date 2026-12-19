@@ -56,16 +56,15 @@
           list-cursor-node
           list-no-element
           list-node-index)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
-          (tr7-ada util)
-          (tr7-ada state)
-          (tr7-ada values)
-          (tr7-ada types)
-          (tr7-ada env)
-          (tr7-ada simple-packages)
-          (tr7-ada runtime-values)
-          (tr7-ada container-support)
+          (only (tr7-ada util) ada-internal-error)
+          (only (tr7-ada state) *statement-call*)
+          (only (tr7-ada values) exact-integer-value? location-mutable? location-set! make-cell raise-constraint!)
+          (only (tr7-ada types) array-value-elems array-value? container-cursor-index container-cursor-storage container-cursor-value-type container-cursor-value? container-storage-capacity container-storage-items container-storage-set-items! container-storage-set-tampered! container-storage-tampered? container-vector-storage container-vector-type-bounded? container-vector-type-capacity container-vector-type? container-vector-value-type container-vector-value? make-container-cursor-value make-container-storage make-container-vector-value)
+          (only (tr7-ada runtime-values) copy-value value-equal?)
+          (only (tr7-ada container-support) container-arg-expr container-call-location container-callback-procedure container-check-capacity! container-check-tampering! container-default-value container-element-location container-ensure-capacity! container-eval-expr container-eval-expr-typed container-eval-lvalue container-info-cursor-type container-info-element-access-type container-info-element-type container-info-first-index container-info-kind container-info-no-index container-info-vector-type container-items container-key-offset container-length container-named-expr container-no-element container-positional-exprs container-reference-type container-set-items! container-sort-less? container-specialize-bounded container-vector-expr make-container-reference raise-capacity-error!)
           )
   (begin
 

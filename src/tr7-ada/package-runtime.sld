@@ -23,18 +23,20 @@
           assoc-value-expr
           calendar-split-named-arg-expr
           find-raw-entry)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
-          (tr7-ada util)
-          (tr7-ada state)
-          (tr7-ada values)
-          (tr7-ada types)
-          (tr7-ada env)
-          (tr7-ada simple-packages)
-          (tr7-ada text-io)
-          (tr7-ada strings)
-          (tr7-ada numerics)
-          (tr7-ada hooks))
+          (only (tr7-ada util) ada-internal-error caddr)
+          (only (tr7-ada state) *current-input-file* *current-task* *data-error* *layout-error* *modular-types*)
+          (only (tr7-ada values) builtin builtin-data builtin? find-raw-entry location-get location-set! location-type make-cell procedure-value? raise-constraint! raise-program-error! type-name)
+          (only (tr7-ada types) access-value-cell access-value? make-scalar-type null-access? pad-output-left record-field-location scalar-digits task-value?)
+          (only (tr7-ada env) define-in-frame! define-object! define-proc! define-type! expand-package-alias find-package-frame frame-lookup-type frame-slot lookup-object lookup-type make-frame mirror-package! register-package-frame!)
+          (only (tr7-ada simple-packages) calendar-arithmetic-difference-values calendar-split-day-duration-values calendar-split-time-values environment-variables-list)
+          (only (tr7-ada text-io) render-floating-image text-file-input-char text-file-unread-char text-file? text-io-output-text!)
+          (only (tr7-ada strings) string-lower-bound)
+          (only (tr7-ada numerics) complex-im complex-re complex-type-real-type complex-value? install-complex-elementary-functions-package! make-complex-value)
+          (only (tr7-ada hooks) hook-invoke hook-set! make-hook)
+          )
   (begin
 
 (define *package-runtime-eval-expr-hook* (make-hook "package-runtime eval-expr"))

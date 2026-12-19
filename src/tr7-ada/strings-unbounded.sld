@@ -1,16 +1,17 @@
 ;;; Ada.Strings.Unbounded package installer.
 (define-library (tr7-ada strings-unbounded)
   (export install-unbounded-package!)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
           (scheme write)
           (srfi 69)
-          (tr7-ada util)
-          (tr7-ada state)
-          (tr7-ada values)
-          (tr7-ada types)
-          (tr7-ada env)
-          (tr7-ada strings-core)
+          (only (tr7-ada util) cadddr caddr)
+          (only (tr7-ada state) *statement-call* *strings-index-error* *strings-pattern-error*)
+          (only (tr7-ada values) builtin exact-integer-value? make-cell)
+          (only (tr7-ada types) access-value? array-value-elems array-value? enum-value-index enum-value?)
+          (only (tr7-ada env) define-object! define-proc! define-type! frame-slot make-frame mirror-package! register-package-frame!)
+          (only (tr7-ada strings-core) character-mapping-value? character-set-value? equal-case-insensitive less-case-insensitive make-unbounded make-unbounded-type register-string-lower-bound! register-string-upper-bound! string-character-in-set? string-delete-value string-find string-head string-index-non-blank string-mutate-copy! string-tail string-translate-by string-trim-sets strings-compare-values strings-direction-index strings-trim strings-trim-side strings-value-equal? unbounded-as-text unbounded-text unbounded-value?)
           )
   (begin
 

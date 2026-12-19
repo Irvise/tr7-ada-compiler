@@ -16,11 +16,13 @@
     type-size-bits
     value-size-bits
     type-alignment-bytes)
-  (import (scheme base)
-          (tr7-ada util)
-          (tr7-ada state)
-          (tr7-ada values)
-          (tr7-ada types))
+  (import
+          (scheme base)
+          (only (tr7-ada util) cadddr caddr)
+          (only (tr7-ada state) *type-representations*)
+          (only (tr7-ada values) boolean-value? exact-integer-value? flonum-value? type-name type-tag)
+          (only (tr7-ada types) access-value? array-element-type array-type-dims array-value-high array-value-low array-value-type array-value? dims-length discriminated-record-type? enum-value? record-fields record-value-type record-value? scalar-base scalar-high scalar-low)
+          )
   (begin
 
 (define (type-representation-entry name)

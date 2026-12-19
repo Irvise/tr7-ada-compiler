@@ -11,12 +11,12 @@
           walk-scope-decls
           walk-scope-mode
           walk-scope-stmts)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
-          (tr7-ada util)
-          (tr7-ada values)
-          (tr7-ada checks-core)
-          (tr7-ada checks-scope-core)
+          (only (tr7-ada util) cadddr caddr cddddr package-first-name package-parent-name replace-dotted-first-component)
+          (only (tr7-ada checks-core) check-error dotted-symbol-suffix dotted-symbol? parameter-list-names)
+          (only (tr7-ada checks-scope-core) *package-exports* *package-spec-contexts* *protected-exports* check-expression-category collect-decl-list-names collect-decl-list-public-names collect-decl-list-value-types derived-parent-package discriminant-names dotted-package-prefix list-drop list-head parameter-value-types scope-add-exports scope-add-package scope-add-value-types scope-add-values scope-apply-contexts scope-apply-decl-uses scope-has-type? scope-import-package scope-lookup-body-package scope-lookup-package scope-lookup-value-type scope-lookup-visible-package scope-package-body-exports-transitive scope-package-exports-transitive scope-push-value-frame scope-visible-name?)
           )
   (begin
 
@@ -541,6 +541,7 @@
         ((package-rename separate-body-stub
           separate-subprogram-stub)
          (walk-scope (cdr decl) scope))
+        ((assertion-policy-decl) #t)
         (else
          (walk-scope (cdr decl) scope)))))
 

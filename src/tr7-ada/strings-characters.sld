@@ -21,18 +21,13 @@
           wide-wide-lower-char
           wide-wide-map-string
           wide-wide-upper-char)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
           (scheme write)
           (srfi 69)
-          (tr7-ada util)
-          (tr7-ada state)
-          (tr7-ada values)
-          (tr7-ada types)
-          (tr7-ada env)
-          (tr7-ada strings-core)
-          (tr7-ada strings-editing)
-          (tr7-ada strings-wide)
-          (tr7-ada strings-latin1)
+          (only (tr7-ada strings-editing) editing-bracket-ok? editing-uppercase-string editing-valid-picture? install-editing-package! make-picture picture-value-flag picture-value-string picture-value? string-char-position string-index-char)
+          (only (tr7-ada strings-wide) install-wide-strings-package! install-wide-wide-package! wide-wide-classification wide-wide-lower-char wide-wide-map-string wide-wide-upper-char)
+          (only (tr7-ada strings-latin1) *latin1-names* install-characters-handling! latin1-basic-char latin1-lower-char latin1-upper-char)
           )
   (begin))

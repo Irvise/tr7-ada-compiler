@@ -12,16 +12,16 @@
           map-node-key-location map-node-set-element! map-op-first
           map-op-last map-package-info map-resolve-node map-set-items!
           register-map-package! try-execute-map-container-op)
-  (import (scheme base)
-          (tr7-ada util)
-          (tr7-ada state)
-          (tr7-ada values)
-          (tr7-ada types)
-          (tr7-ada env)
-          (tr7-ada simple-packages)
-          (tr7-ada runtime-values)
-          (tr7-ada container-support)
-          (tr7-ada container-sequences)
+  (import
+          (scheme base)
+          (only (tr7-ada util) ada-internal-error caddr)
+          (only (tr7-ada values) location-get location-set! make-cell make-procedure raise-constraint! raise-program-error! type-name)
+          (only (tr7-ada types) container-cursor-index container-cursor-storage container-cursor-type-vector container-cursor-type? container-cursor-value-type container-cursor-value? container-storage-capacity container-storage-items container-storage-set-tampered! container-storage-tampered? container-vector-storage container-vector-value-type container-vector-value? make-access-type make-container-cursor-type make-container-cursor-value make-container-storage make-container-vector-type make-container-vector-value make-record-type make-record-value record-field-location)
+          (only (tr7-ada env) define-object! define-proc! define-type! lookup-type mirror-package! register-package-frame!)
+          (only (tr7-ada simple-packages) mark-tagged-type!)
+          (only (tr7-ada runtime-values) copy-value)
+          (only (tr7-ada container-support) comparator-equal? container-arg-expr container-broad-params container-call-location container-call-map-process container-callback-procedure container-check-capacity! container-check-tampering! container-ensure-capacity! container-eval-expr container-eval-expr-typed container-info container-info-cursor-type container-info-element-access-type container-info-element-type container-items container-length container-named-expr container-positional-exprs container-reference-type container-registry-info-for-type container-registry-ref container-registry-register! container-set-items! container-sort-less? container-vector-expr make-container-reference map-set-out!)
+          (only (tr7-ada container-sequences) container-copy-items container-cursor-at container-make-slot-value container-vector-cursors)
           )
   (begin
 

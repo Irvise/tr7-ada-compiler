@@ -3,10 +3,12 @@
   (export numeric-real? asan-flonum asan-flonum-if-number
           exact-rational-operand? as-exact-rational complex-safe-number
           flonum-binary-exponent flonum-ulp coerce-integral-exact)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme inexact)
-          (tr7-ada exact-numbers)
-          (tr7-ada values))
+          (only (tr7-ada exact-numbers) exact-rational->fixnum exact-rational->flonum exact-rational? integer->exact-rational)
+          (only (tr7-ada values) exact-integer-value? number-value?)
+          )
   (begin
 
 (define (asan-flonum value)

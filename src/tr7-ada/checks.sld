@@ -1,10 +1,12 @@
 ;;; Static legality checks over the parsed compilation-unit AST.
 (define-library (tr7-ada checks)
   (export static-check-units check-units statement-label program-main)
-  (import (scheme base)
-          (tr7-ada util)
-          (tr7-ada checks-scope)
-          (tr7-ada checks-legality))
+  (import
+          (scheme base)
+          (only (tr7-ada util) ada-internal-error cadddr)
+          (only (tr7-ada checks-scope) run-scope-pass!)
+          (only (tr7-ada checks-legality) program-main statement-label static-check-unit)
+          )
   (begin
 
 (define (static-check-units units)

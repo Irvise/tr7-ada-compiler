@@ -20,8 +20,10 @@
           exact-rational->flonum
           exact-rational->fixnum
           numeric-compare)
-  (import (scheme base)
-          (scheme char))
+  (import
+          (scheme base)
+          (scheme char)
+          )
   (begin
 
 (define big-base 1000000)

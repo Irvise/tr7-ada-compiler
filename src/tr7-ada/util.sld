@@ -8,7 +8,11 @@
           package-parent-name package-first-name
           replace-dotted-first-component
           caddr cadddr cdddr cddddr)
-  (import (scheme base) (scheme char) (scheme write))
+  (import
+          (scheme base)
+          (scheme char)
+          (scheme write)
+          )
   (begin
 
 (define (caddr x) (car (cddr x)))

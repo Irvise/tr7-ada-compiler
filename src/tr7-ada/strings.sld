@@ -78,9 +78,11 @@
     string-apply-character-mapping
     install-unbounded-package!
     install-strings-package!)
-  (import (scheme base)
-          (tr7-ada strings-core)
-          (tr7-ada strings-characters)
-          (tr7-ada strings-unbounded)
-          (tr7-ada strings-fixed))
+  (import
+          (scheme base)
+          (only (tr7-ada strings-core) case-insensitive-text character-mapping-value? character-set-add! character-set-binary character-set-complement character-set-from-value character-set-size character-set-subset? character-set-to-string character-set-value? equal-case-insensitive identity-character-mapping identity-mapping-template less-case-insensitive make-character-set-from-ranges make-empty-character-set make-unbounded make-unbounded-type mapping-domain mapping-range mapping-selected-chars register-string-lower-bound! register-string-upper-bound! string-all-char? string-apply-character-mapping string-bounds-default? string-bounds-registered? string-character-in-set? string-delete-value string-find string-head string-index-non-blank string-index-set string-insert-value string-lower-bound string-move-value string-mutate-copy! string-overwrite-value string-tail string-translate-by string-translate-value string-trim-sets string-upper-bound strings-direction-index strings-enum-index strings-index-error strings-justify-kind strings-trim strings-trim-side strings-truncation-kind unbounded-as-text unbounded-text unbounded-type? unbounded-value?)
+          (only (tr7-ada strings-characters) *latin1-names* editing-bracket-ok? editing-uppercase-string editing-valid-picture? install-characters-handling! install-editing-package! install-wide-strings-package! install-wide-wide-package! latin1-basic-char latin1-lower-char latin1-upper-char make-picture picture-value-flag picture-value-string picture-value? string-char-position string-index-char wide-wide-classification wide-wide-lower-char wide-wide-map-string wide-wide-upper-char)
+          (only (tr7-ada strings-unbounded) install-unbounded-package!)
+          (only (tr7-ada strings-fixed) install-strings-package!)
+          )
   (begin))

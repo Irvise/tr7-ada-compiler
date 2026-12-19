@@ -5,16 +5,17 @@
           queue-interface-element-type
           container-take-pending-wakes!
           try-execute-queue-container-op)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
-          (tr7-ada util)
-          (tr7-ada state)
-          (tr7-ada values)
-          (tr7-ada types)
-          (tr7-ada env)
-          (tr7-ada simple-packages)
-          (tr7-ada runtime-values)
-          (tr7-ada container-support))
+          (only (tr7-ada util) ada-internal-error caddr)
+          (only (tr7-ada values) location-get location-mutable? location-set! make-procedure raise-program-error! type-name)
+          (only (tr7-ada types) make-record-type record-field-location record-value-type record-value?)
+          (only (tr7-ada env) define-proc! define-type! expand-package-alias lookup-type mirror-package! register-package-frame!)
+          (only (tr7-ada simple-packages) mark-tagged-type!)
+          (only (tr7-ada runtime-values) copy-value)
+          (only (tr7-ada container-support) container-current-task-value container-eval-expr container-eval-lvalue container-named-expr container-positional-exprs container-sort-less?)
+          )
   (begin
 
 ;;; Synchronized queue packages

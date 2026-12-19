@@ -3,15 +3,17 @@
   (export install-holder-package!
           container-check-assignment-tamper!
           try-execute-holder-container-op)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
-          (tr7-ada util)
-          (tr7-ada values)
-          (tr7-ada types)
-          (tr7-ada env)
-          (tr7-ada simple-packages)
-          (tr7-ada runtime-values)
-          (tr7-ada container-support))
+          (only (tr7-ada util) ada-internal-error caddr string-suffix?)
+          (only (tr7-ada values) location-get location-set! make-cell make-procedure raise-constraint! raise-program-error! type-name)
+          (only (tr7-ada types) make-access-type make-record-type record-field-location record-value-type record-value?)
+          (only (tr7-ada env) define-object! define-proc! define-type! lookup-type mirror-package! register-package-frame!)
+          (only (tr7-ada simple-packages) mark-tagged-type!)
+          (only (tr7-ada runtime-values) copy-value)
+          (only (tr7-ada container-support) container-arg-expr container-call-location container-callback-procedure container-default-value container-eval-expr container-named-expr container-positional-exprs make-container-reference)
+          )
   (begin
 
 ;;; Ada.Containers.Indefinite_Holders

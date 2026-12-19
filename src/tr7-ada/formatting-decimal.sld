@@ -5,17 +5,17 @@
           decimal-round-split
           decimal-valid-picture-value?
           install-decimal-output-instance!)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
           (scheme write)
-          (tr7-ada util)
-          (tr7-ada state)
-          (tr7-ada exact-numbers)
-          (tr7-ada values)
-          (tr7-ada types)
-          (tr7-ada env)
-          (tr7-ada text-io)
-          (tr7-ada strings)
+          (only (tr7-ada util) cadddr caddr cddddr)
+          (only (tr7-ada state) *layout-error*)
+          (only (tr7-ada exact-numbers) exact-rational->flonum exact-rational?)
+          (only (tr7-ada values) builtin)
+          (only (tr7-ada env) define-proc!)
+          (only (tr7-ada text-io) text-file-put! text-file?)
+          (only (tr7-ada strings) editing-uppercase-string picture-value-string picture-value? string-char-position string-index-char)
           )
   (begin
 

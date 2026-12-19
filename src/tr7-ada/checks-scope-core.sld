@@ -48,11 +48,11 @@
           scope-visible-name?
           static-check-use
           static-check-use-type)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
-          (tr7-ada util)
-          (tr7-ada values)
-          (tr7-ada checks-core)
+          (only (tr7-ada util) cadddr caddr package-first-name package-parent-name string-prefix?)
+          (only (tr7-ada checks-core) check-error dotted-symbol? unwrap-limited-def)
           )
   (begin
 

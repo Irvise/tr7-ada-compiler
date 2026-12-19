@@ -34,8 +34,10 @@
     raise-tag-error!
     mark-tagged-type!
     tagged-type-parent)
-  (import (scheme base)
-          (tr7-ada packages-time)
-          (tr7-ada packages-system)
-          (tr7-ada packages-tasking-meta))
+  (import
+          (scheme base)
+          (only (tr7-ada packages-time) calendar-arithmetic-difference-values calendar-split-day-duration-values calendar-split-time-values install-calendar-arithmetic-package! install-calendar-formatting-package! install-calendar-package! install-calendar-time-zones-package! install-real-time-package!)
+          (only (tr7-ada packages-system) environment-variables-list install-assertions-package! install-command-line-package! install-directories-package! install-environment-variables-package!)
+          (only (tr7-ada packages-tasking-meta) current-active-priority current-priority install-dynamic-priorities-package! install-exceptions-package! install-synchronous-task-control-package! install-tags-package! install-task-identification-package! lookup-tag-name make-registered-tag make-tag mark-tagged-type! raise-tag-error! set-active-priority! set-current-priority! tag-name-for-type tag-origin-name tag-type? tag-value-name tag-value? tagged-type-parent)
+          )
   (begin))

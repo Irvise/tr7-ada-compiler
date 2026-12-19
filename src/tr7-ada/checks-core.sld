@@ -5,10 +5,10 @@
           declared-names dotted-symbol-suffix dotted-symbol?
           known-object-name? parameter-list-names remove-names
           set-access-type-names! set-known-object-names! unwrap-limited-def)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
-          (tr7-ada util)
-          (tr7-ada values)
+          (only (tr7-ada util) ada-error cadddr caddr)
           )
   (begin
 

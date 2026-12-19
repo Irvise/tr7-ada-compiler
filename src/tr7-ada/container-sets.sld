@@ -5,17 +5,17 @@
           install-ordered-sets-package! set-info-for-container set-info?
           set-node-set-element! set-remove-node-from-storage!
           try-execute-set-container-op)
-  (import (scheme base)
-          (tr7-ada util)
-          (tr7-ada state)
-          (tr7-ada values)
-          (tr7-ada types)
-          (tr7-ada env)
-          (tr7-ada simple-packages)
-          (tr7-ada runtime-values)
-          (tr7-ada container-support)
-          (tr7-ada container-sequences)
-          (tr7-ada container-maps)
+  (import
+          (scheme base)
+          (only (tr7-ada util) ada-internal-error cadddr caddr)
+          (only (tr7-ada values) location-force-set! make-cell make-procedure raise-constraint! type-name)
+          (only (tr7-ada types) container-cursor-index container-cursor-value? container-storage-items container-storage-set-items! container-storage-set-tampered! container-storage-tampered? container-vector-storage container-vector-value-type container-vector-value? make-access-type make-container-cursor-type make-container-storage make-container-vector-type make-container-vector-value make-record-type)
+          (only (tr7-ada env) define-object! define-proc! define-type! lookup-type mirror-package! register-package-frame!)
+          (only (tr7-ada simple-packages) mark-tagged-type!)
+          (only (tr7-ada runtime-values) copy-value value-equal?)
+          (only (tr7-ada container-support) container-arg-expr container-broad-params container-call-location container-callback-procedure container-check-tampering! container-eval-expr container-eval-expr-typed container-info container-info-element-type container-info-kind container-named-expr container-positional-exprs container-vector-expr map-set-out!)
+          (only (tr7-ada container-sequences) container-copy-items container-cursor-at container-make-slot-value container-op-set-length)
+          (only (tr7-ada container-maps) map-check-tampering! map-clear-ref-tampered! map-cursor-index-valid? map-delete-range! map-find-index-by-key map-info-for-container map-info-for-cursor map-insert-node! map-items map-key-equal? map-length map-lower-bound map-make-node map-no-element map-node-element map-node-element-location map-node-for-cursor map-node-key map-node-key-location map-node-set-element! map-op-first map-op-last map-resolve-node map-set-items! register-map-package!)
           )
   (begin
 

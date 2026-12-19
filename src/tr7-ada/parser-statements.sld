@@ -5,13 +5,13 @@
           parse-statements
           set-parser-statements-hooks!)
 
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
-          (tr7-ada util)
-          (tr7-ada lexer)
-          (tr7-ada parser-core)
-          (tr7-ada parser-expr)
-          (tr7-ada hooks)
+          (only (tr7-ada lexer) token-is-value? token-kind token-value)
+          (only (tr7-ada parser-core) accept-defining-name! accept-ident! accept-keyword! accept-op! accept-value! advance-token! expect-ident! expect-keyword! expect-op! expect-value! parse-error parse-selected-name peek-ident? peek-keyword? peek-token peek-token-n peek-value?)
+          (only (tr7-ada parser-expr) parse-case-choices parse-expression parse-name parse-range-expression parse-type-spec)
+          (only (tr7-ada hooks) hook-invoke hook-set! make-hook)
           )
   (begin
 

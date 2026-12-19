@@ -5,16 +5,16 @@
           install-calendar-arithmetic-package! calendar-split-time-values
           calendar-split-day-duration-values
           calendar-arithmetic-difference-values install-real-time-package!)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
           (scheme file)
           (scheme process-context)
-          (tr7-ada util)
-          (tr7-ada state)
-          (tr7-ada exact-numbers)
-          (tr7-ada values)
-          (tr7-ada types)
-          (tr7-ada env)
+          (only (tr7-ada util) ada-internal-error cadddr caddr)
+          (only (tr7-ada exact-numbers) exact-rational->flonum exact-rational?)
+          (only (tr7-ada values) builtin exact-integer-value? make-cell make-exception-object max-integer min-integer number-value? predefined-exception raise-constraint! type-name)
+          (only (tr7-ada types) make-enum-type make-enum-value make-scalar-type)
+          (only (tr7-ada env) define-object! define-proc! define-type! make-frame mirror-package! register-package-frame!)
           )
   (begin
 

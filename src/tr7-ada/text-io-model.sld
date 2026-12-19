@@ -50,15 +50,14 @@
           text-io-output-text!
           text-io-read-line!
           text-io-value-equal?)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
           (scheme write)
           (scheme file)
-          (tr7-ada util)
-          (tr7-ada state)
-          (tr7-ada values)
-          (tr7-ada types)
-          (tr7-ada env)
+          (only (tr7-ada state) *current-input-file* *current-output-file* *data-error* *standard-input-buffer* *standard-input-offset* *text-files*)
+          (only (tr7-ada values) boolean-value? number-value? predefined-exception)
+          (only (tr7-ada types) enum-base-name enum-value-index enum-value-type enum-value?)
           )
   (begin
 

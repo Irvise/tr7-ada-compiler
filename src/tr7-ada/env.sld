@@ -36,13 +36,15 @@
     import-visible-binding!
     import-package!
     apply-use-clauses!)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
           (srfi 69)
-          (tr7-ada util)
-          (tr7-ada state)
-          (tr7-ada values)
-          (tr7-ada types))
+          (only (tr7-ada util) ada-internal-error caddr package-parent-name string-prefix?)
+          (only (tr7-ada state) *hidden-procedures* *main-program-name* *package-aliases* *package-frames* *private-scope* *type-qualified-names* *user-operator-defined?*)
+          (only (tr7-ada values) builtin? make-overload-set overload-set-procs overload-set? procedure-params procedure-return procedure-value? same-procedure-binding? symbol-append type-name)
+          (only (tr7-ada types) access-type-designated access-type?)
+          )
   (begin
 
 ;; A frame is #(objects types procedures hidden caches... counts...).

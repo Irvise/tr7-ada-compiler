@@ -11,14 +11,16 @@
     value->bit-pattern
     bit-pattern->value
     unchecked-convert-value)
-  (import (scheme base)
-          (tr7-ada util)
-          (tr7-ada values)
-          (tr7-ada types)
-          (tr7-ada numeric-support)
-          (tr7-ada runtime-values)
-          (tr7-ada representations)
-          (tr7-ada hooks))
+  (import
+          (scheme base)
+          (only (tr7-ada util) ada-internal-error caddr)
+          (only (tr7-ada values) boolean-value? exact-integer-value? location-get make-cell type-name)
+          (only (tr7-ada types) access-type? array-base-name array-element-type array-index-name array-type-dims array-type? array-value-elems array-value-type array-value? dims-length enum-literals enum-type? enum-value-index enum-value-type enum-value? make-array-type-dims make-array-value-dims make-enum-value make-record-value record-type? record-value-fields record-value-type record-value? scalar-base scalar-low scalar-type? string-type?)
+          (only (tr7-ada numeric-support) asan-flonum)
+          (only (tr7-ada runtime-values) comparison-value)
+          (only (tr7-ada representations) record-layout-infos type-component-size-bits type-representation-get type-size-bits)
+          (only (tr7-ada hooks) hook-invoke hook-set! make-hook)
+          )
   (begin
 
 (define *unchecked-default-value-hook*

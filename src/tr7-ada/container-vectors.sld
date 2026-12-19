@@ -3,17 +3,15 @@
   (export install-bounded-vectors-package!
           install-vectors-package!
           vector-package-info)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
-          (tr7-ada util)
-          (tr7-ada state)
-          (tr7-ada values)
-          (tr7-ada types)
-          (tr7-ada env)
-          (tr7-ada simple-packages)
-          (tr7-ada runtime-values)
-          (tr7-ada container-support)
-          (tr7-ada container-sequence-core)
+          (only (tr7-ada util) caddr)
+          (only (tr7-ada values) exact-integer-value? make-cell make-procedure type-name)
+          (only (tr7-ada types) make-access-type make-container-cursor-type make-container-storage make-container-vector-type make-container-vector-value make-record-type scalar-low scalar-type?)
+          (only (tr7-ada env) define-object! define-proc! define-type! lookup-type mirror-package! register-package-frame!)
+          (only (tr7-ada simple-packages) mark-tagged-type!)
+          (only (tr7-ada container-support) container-broad-params container-no-element container-registry-ref container-registry-register!)
           )
   (begin
 

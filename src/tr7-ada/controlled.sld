@@ -6,14 +6,16 @@
     controlled-tree-operation!
     finalize-controlled-objects!
     finalize-controlled-in-frame!)
-  (import (scheme base)
-          (tr7-ada util)
-          (tr7-ada state)
-          (tr7-ada values)
-          (tr7-ada types)
-          (tr7-ada env)
-          (tr7-ada runtime-values)
-          (tr7-ada hooks))
+  (import
+          (scheme base)
+          (only (tr7-ada util) cadddr caddr)
+          (only (tr7-ada state) *controlled-allocations* *controlled-objects*)
+          (only (tr7-ada values) ada-exception-condition? location-get make-location raise-program-error!)
+          (only (tr7-ada types) array-element-type array-type? array-value-elems array-value? protected-type-env protected-type-template protected-type? protected-value-frame protected-value? record-fields record-type? record-value-fields record-value?)
+          (only (tr7-ada env) lookup-object)
+          (only (tr7-ada runtime-values) controlled-type? record-descendant-of?)
+          (only (tr7-ada hooks) hook-invoke hook-set! make-hook)
+          )
   (begin
 
 (define *controlled-operation-hook*

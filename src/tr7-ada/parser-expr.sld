@@ -11,11 +11,13 @@
         expr-name-of parse-argument-list parse-type-spec
         parse-index-definitions parse-index-constraints
         parse-index-definition parse-case-choices)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
-          (tr7-ada util)
-          (tr7-ada lexer)
-          (tr7-ada parser-core))
+          (only (tr7-ada util) caddr)
+          (only (tr7-ada lexer) token-is-keyword? token-kind token-value token=?)
+          (only (tr7-ada parser-core) accept-keyword! accept-op! accept-value! advance-token! expect-any-name! expect-ident! expect-keyword! expect-selected-component-name! expect-value! operator-name? parse-error parse-selected-name peek-ident? peek-keyword? peek-op? peek-token peek-token-n peek-value?)
+          )
   (begin
 (define (parse-name)
   (let ((name (expect-ident!)))

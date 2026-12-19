@@ -3,8 +3,12 @@
   (export tokenize token-kind token-value token-line token-column
           token=? token-is-keyword? token-is-value?
           ada-keywords ada-keyword?)
-  (import (scheme base) (scheme char) (tr7-ada util)
-          (tr7-ada exact-numbers))
+  (import
+          (scheme base)
+          (scheme char)
+          (only (tr7-ada util) ada-error remove-underscores)
+          (only (tr7-ada exact-numbers) exact-rational->fixnum parse-exact-real)
+          )
   (begin
 ;; ---------------------------------------------------------------------------
 ;;; Lexer

@@ -5,11 +5,13 @@
           report-error
           parse-command-line
           front-end-args?)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
           (scheme write)
           (scheme file)
-          (scheme process-context))
+          (scheme process-context)
+          )
   (begin
 
 (define *diagnostic-source* "")

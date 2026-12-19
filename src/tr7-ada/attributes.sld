@@ -15,14 +15,16 @@
     floating-rounding-away
     floating-adjacent
     floating-leading-part)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
-          (tr7-ada util)
-          (tr7-ada values)
-          (tr7-ada types)
-          (tr7-ada exact-numbers)
-          (tr7-ada numeric-support)
-          (tr7-ada runtime-values))
+          (only (tr7-ada util) ada-internal-error caddr)
+          (only (tr7-ada values) boolean-value? exact-integer-value? raise-constraint! type-name)
+          (only (tr7-ada types) enum-high enum-low enum-type? enum-value-index enum-value-type enum-value? make-enum-value scalar-base scalar-delta scalar-digits scalar-high scalar-low scalar-type?)
+          (only (tr7-ada exact-numbers) numeric-compare)
+          (only (tr7-ada numeric-support) asan-flonum flonum-binary-exponent flonum-ulp)
+          (only (tr7-ada runtime-values) comparison-value value-equal?)
+          )
   (begin
 
 (define (discrete-next value)

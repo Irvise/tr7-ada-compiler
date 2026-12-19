@@ -40,17 +40,17 @@
           list-op-swap
           list-op-swap-links
           list-package-info)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
-          (tr7-ada util)
-          (tr7-ada state)
-          (tr7-ada values)
-          (tr7-ada types)
-          (tr7-ada env)
-          (tr7-ada simple-packages)
-          (tr7-ada runtime-values)
-          (tr7-ada container-support)
-          (tr7-ada container-sequence-core)
+          (only (tr7-ada util) caddr)
+          (only (tr7-ada values) location-get location-mutable? location-set! make-cell make-procedure raise-constraint! type-name)
+          (only (tr7-ada types) container-cursor-storage container-cursor-value? container-storage-items container-storage-set-tampered! container-storage-tampered? container-vector-storage make-access-type make-container-cursor-type make-container-storage make-container-vector-type make-container-vector-value make-record-type make-record-value record-field-location)
+          (only (tr7-ada env) define-object! define-proc! define-type! lookup-type mirror-package! register-package-frame!)
+          (only (tr7-ada simple-packages) mark-tagged-type!)
+          (only (tr7-ada runtime-values) copy-value value-equal?)
+          (only (tr7-ada container-support) container-arg-expr container-broad-params container-call-location container-callback-procedure container-check-capacity! container-check-tampering! container-eval-expr container-eval-lvalue container-info container-info-cursor-type container-info-element-access-type container-info-element-type container-info-vector-type container-items container-length container-named-expr container-positional-exprs container-reference-type container-registry-info-for-container container-registry-info-for-type container-registry-ref container-registry-register! container-set-items! container-sort-less? container-vector-expr make-container-reference)
+          (only (tr7-ada container-sequence-core) container-info-comparator container-info-node-type container-make-slot-value list-cursor-at list-cursor-node list-no-element list-node-index)
           )
   (begin
 

@@ -102,8 +102,10 @@
     *share-next-aggregate-cache*
     object-address-value
     reset-object-identity!)
-  (import (scheme base)
-          (srfi 69))
+  (import
+          (scheme base)
+          (srfi 69)
+          )
   (begin
     (define *return-type* #f)
     (define *trace?* #f)

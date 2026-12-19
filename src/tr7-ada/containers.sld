@@ -20,24 +20,21 @@
           install-tree-package! install-vector-sorting-package!
           install-vectors-package! queue-interface-element-type
           set-container-hooks! tree-initialize-container!)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
-          (tr7-ada util)
-          (tr7-ada state)
-          (tr7-ada values)
-          (tr7-ada types)
-          (tr7-ada names)
-          (tr7-ada env)
-          (tr7-ada simple-packages)
-          (tr7-ada runtime-values)
-          (tr7-ada container-support)
-          (tr7-ada container-sequences)
-          (tr7-ada container-maps)
-          (tr7-ada container-sets)
-          (tr7-ada container-keys)
-          (tr7-ada container-trees)
-          (tr7-ada container-queues)
-          (tr7-ada container-holders)
+          (only (tr7-ada util) ada-internal-error)
+          (only (tr7-ada values) exact-integer-value? location-get make-location raise-constraint!)
+          (only (tr7-ada types) container-cursor-index container-cursor-storage container-cursor-value? container-storage-items container-storage-set-tampered! container-storage-tampered? container-vector-storage container-vector-type-element container-vector-value-type container-vector-value?)
+          (only (tr7-ada runtime-values) copy-value set-runtime-values-hooks!)
+          (only (tr7-ada container-support) container-element-location container-info-from-vector container-info-kind container-items container-iterator-begin! container-iterator-end! container-iterator? container-key-offset container-length container-reference-location container-reference-value? container-vector-iterator-cursor-type set-container-hooks!)
+          (only (tr7-ada container-sequences) container-concat-values container-cursor-at install-bounded-list-package! install-bounded-vectors-package! install-list-package! install-vector-sorting-package! install-vectors-package! list-cursor-at list-cursor-node list-info-for-container list-info-for-type list-items list-node-index list-node-location try-execute-sequence-container-op)
+          (only (tr7-ada container-maps) install-bounded-hashed-maps-package! install-bounded-maps-package! install-hashed-maps-package! install-ordered-maps-package! map-info-for-container map-info-for-type map-map-key-location map-node-element-location try-execute-map-container-op)
+          (only (tr7-ada container-sets) container-set-binary-op install-bounded-hashed-sets-package! install-bounded-sets-package! install-hashed-sets-package! install-ordered-sets-package! try-execute-set-container-op)
+          (only (tr7-ada container-keys) install-generic-keys-package! try-execute-keys-container-op)
+          (only (tr7-ada container-trees) container-preserve-assignment! install-tree-package! tree-alive-node-at tree-container-value-equal? tree-cursor-at tree-descendant-ids tree-info-for-container tree-info-for-type tree-initialize-container! tree-mark-ref-tampered! tree-node-from-cursor tree-node-value-location try-execute-tree-container-op)
+          (only (tr7-ada container-queues) container-take-pending-wakes! install-queue-interface-package! install-queue-package! queue-interface-element-type try-execute-queue-container-op)
+          (only (tr7-ada container-holders) container-check-assignment-tamper! install-holder-package! try-execute-holder-container-op)
           )
   (begin
 
@@ -184,26 +181,26 @@
                               (container-cursor-at vec offset info))
                           acc)))))))
 
+(define *container-dispatchers*
+  (list try-execute-sequence-container-op
+        try-execute-map-container-op
+        try-execute-set-container-op
+        try-execute-keys-container-op
+        try-execute-queue-container-op
+        try-execute-holder-container-op
+        try-execute-tree-container-op))
+
 (define (execute-container-op op info arg-asts caller-env)
-  (let ((result (or (try-execute-sequence-container-op
-                     op info arg-asts caller-env)
-                    (try-execute-map-container-op
-                     op info arg-asts caller-env)
-                    (try-execute-set-container-op
-                     op info arg-asts caller-env)
-                    (try-execute-keys-container-op
-                     op info arg-asts caller-env)
-                    (try-execute-queue-container-op
-                     op info arg-asts caller-env)
-                    (try-execute-holder-container-op
-                     op info arg-asts caller-env)
-                    (try-execute-tree-container-op
-                     op info arg-asts caller-env))))
-    (if result
-        (cdr result)
-        (ada-internal-error
-         (string-append "unsupported container operation "
-                        (symbol->string op))))))
+  (let loop ((dispatchers *container-dispatchers*)
+             (result #f))
+    (if (or result (null? dispatchers))
+        (if result
+            (cdr result)
+            (ada-internal-error
+             (string-append "unsupported container operation "
+                            (symbol->string op))))
+        (loop (cdr dispatchers)
+              (or result ((car dispatchers) op info arg-asts caller-env))))))
 
 (set-runtime-values-hooks!
  (lambda (a b) (tree-container-value-equal? a b)))

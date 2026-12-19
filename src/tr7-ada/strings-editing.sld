@@ -10,16 +10,14 @@
           picture-value?
           string-char-position
           string-index-char)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
           (scheme write)
           (srfi 69)
-          (tr7-ada util)
-          (tr7-ada state)
-          (tr7-ada values)
-          (tr7-ada types)
-          (tr7-ada env)
-          (tr7-ada strings-core)
+          (only (tr7-ada state) *picture-error*)
+          (only (tr7-ada values) builtin make-cell make-exception-object)
+          (only (tr7-ada env) define-object! define-proc! define-type! lookup-type make-frame mirror-package! register-package-frame!)
           )
   (begin
 

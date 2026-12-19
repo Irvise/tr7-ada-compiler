@@ -3,13 +3,13 @@
   (export run-scope-pass!
           static-check-use
           static-check-use-type)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
-          (tr7-ada util)
-          (tr7-ada values)
-          (tr7-ada checks-core)
-          (tr7-ada checks-scope-core)
-          (tr7-ada checks-scope-walkers)
+          (only (tr7-ada util) cadddr caddr)
+          (only (tr7-ada checks-core) collect-unit-object-names set-access-type-names! set-known-object-names!)
+          (only (tr7-ada checks-scope-core) *known-package-names* *package-body-exports* *package-derived-parents* *package-exports* *package-spec-contexts* *package-spec-uses* *predefined-type-names* *predefined-value-names* *protected-exports* *unit-contexts* *unit-decl-exports* collect-decl-list-names collect-package-body-exports collect-package-derived-parents collect-package-exports collect-package-spec-uses collect-protected-exports collect-unit-access-type-names collect-unit-package-names decl-direct-value-names make-scope scope-add-exports scope-add-package scope-add-values scope-apply-contexts scope-apply-decl-uses scope-import-package scope-lookup-package scope-package-body-exports-transitive static-check-use static-check-use-type)
+          (only (tr7-ada checks-scope-walkers) *generic-body-formals* collect-package-spec-contexts find-package-exports-by-name scope-add-ancestor-packages scope-add-decl-packages scope-add-generic-formal-packages scope-package-body-contexts walk-scope-decl walk-scope-decls walk-scope-mode walk-scope-stmts)
           )
   (begin
 
@@ -72,7 +72,8 @@
                 (if entry
                     (set-cdr! entry formals)
                     (set! acc (cons (cons (cadr inner) formals) acc)))))))
-        (for-each walk tree)))
+        (when (list? tree)
+          (for-each walk tree))))
     (for-each walk units)
     acc))
 

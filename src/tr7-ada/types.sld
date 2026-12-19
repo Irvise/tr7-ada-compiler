@@ -180,12 +180,14 @@
     container-cursor-index
     container-cursor-set-index!
     discrete-position)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
-          (tr7-ada util)
-          (tr7-ada state)
-          (tr7-ada exact-numbers)
-          (tr7-ada values))
+          (only (tr7-ada util) ada-internal-error cadddr caddr cddddr display-to-string string-ci=?)
+          (only (tr7-ada state) *constrained-record-types*)
+          (only (tr7-ada exact-numbers) exact-rational->flonum exact-rational?)
+          (only (tr7-ada values) any boolean-value? exact-integer-value? flonum-value? location-get number-value? raise-constraint! type-name)
+          )
   (begin
 
 ;; scalar:  (scalar name base low high)

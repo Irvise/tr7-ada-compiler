@@ -71,10 +71,12 @@
     number-value?
     any
     iota)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
-          (tr7-ada util)
-          (tr7-ada state))
+          (only (tr7-ada util) ada-internal-error caddr string-suffix?)
+          (only (tr7-ada state) *argument-error* *builtin-bounded-max* *derived-procedures* *encoding-error* *predefined-exceptions* *primitive-procedures*)
+          )
   (begin
 
 (define (predefined-exception name)

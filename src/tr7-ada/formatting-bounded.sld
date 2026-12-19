@@ -6,17 +6,17 @@
           install-bounded-io-package!
           install-bounded-package!
           install-unbounded-io-package!)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
           (scheme write)
-          (tr7-ada util)
-          (tr7-ada state)
-          (tr7-ada exact-numbers)
-          (tr7-ada values)
-          (tr7-ada types)
-          (tr7-ada env)
-          (tr7-ada text-io)
-          (tr7-ada strings)
+          (only (tr7-ada util) ada-internal-error cadddr caddr cddddr)
+          (only (tr7-ada state) *statement-call* *strings-index-error* *strings-length-error* *strings-pattern-error*)
+          (only (tr7-ada values) bounded-as-text bounded-set-text! bounded-text bounded-value? builtin builtin? location-get make-bounded-value make-cell register-builtin-bounded-max!)
+          (only (tr7-ada types) access-value? array-value-elems array-value? enum-value-index enum-value?)
+          (only (tr7-ada env) define-object! define-proc! define-type! expand-package-alias find-package-frame frame-slot lookup-object lookup-proc lookup-type make-frame mirror-package! register-package-frame!)
+          (only (tr7-ada text-io) text-file? text-io-output-newline! text-io-output-text!)
+          (only (tr7-ada strings) character-mapping-value? character-set-value? register-string-lower-bound! register-string-upper-bound! string-find string-head string-index-non-blank string-index-set string-tail string-translate-by strings-direction-index strings-trim strings-trim-side unbounded-text)
           )
   (begin
 

@@ -9,12 +9,14 @@
     container-actual-spec
     dotted-name
     dotted-operator-suffix)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
           (srfi 69)
-          (tr7-ada util)
-          (tr7-ada state)
-          (tr7-ada values))
+          (only (tr7-ada util) cadddr caddr cddddr string-suffix?)
+          (only (tr7-ada state) *dotted-name-cache*)
+          (only (tr7-ada values) type-name)
+          )
   (begin
 (define (dotted-name expr)
   (cond

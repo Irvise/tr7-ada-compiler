@@ -5,8 +5,10 @@
           hook-set!
           hook-installed?
           hook-invoke)
-  (import (scheme base)
-          (tr7-ada util))
+  (import
+          (scheme base)
+          (only (tr7-ada util) ada-internal-error)
+          )
   (begin
 
 (define (make-hook name)

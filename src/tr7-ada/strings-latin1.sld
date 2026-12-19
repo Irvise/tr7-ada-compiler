@@ -5,17 +5,15 @@
           latin1-basic-char
           latin1-lower-char
           latin1-upper-char)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
           (scheme write)
           (srfi 69)
-          (tr7-ada util)
-          (tr7-ada state)
-          (tr7-ada values)
-          (tr7-ada types)
-          (tr7-ada env)
-          (tr7-ada strings-core)
-          (tr7-ada strings-wide)
+          (only (tr7-ada values) builtin make-cell)
+          (only (tr7-ada types) make-scalar-type)
+          (only (tr7-ada env) define-object! define-proc! define-type! lookup-type make-frame mirror-package! register-package-frame!)
+          (only (tr7-ada strings-wide) wide-wide-classification wide-wide-map-string)
           )
   (begin
 

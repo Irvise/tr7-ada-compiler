@@ -9,10 +9,12 @@
         operator-name? expect-defining-name! accept-defining-name!
         parse-selected-name initialize-parser!
         parser-position set-parser-position!)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
-          (tr7-ada util)
-          (tr7-ada lexer))
+          (only (tr7-ada util) ada-error string-join)
+          (only (tr7-ada lexer) token-column token-is-keyword? token-is-value? token-kind token-line token-value)
+          )
   (begin
 ;; ---------------------------------------------------------------------------
 ;;; Parser state

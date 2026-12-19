@@ -3,16 +3,15 @@
   (export install-directories-package! install-assertions-package!
           install-command-line-package!
           install-environment-variables-package! environment-variables-list)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
           (scheme file)
           (scheme process-context)
-          (tr7-ada util)
-          (tr7-ada state)
-          (tr7-ada exact-numbers)
-          (tr7-ada values)
-          (tr7-ada types)
-          (tr7-ada env)
+          (only (tr7-ada util) ada-internal-error caddr)
+          (only (tr7-ada values) builtin make-cell predefined-exception raise-assertion! raise-constraint!)
+          (only (tr7-ada types) make-enum-type make-enum-value)
+          (only (tr7-ada env) define-object! define-proc! define-type! make-frame mirror-package! register-package-frame!)
           )
   (begin
 

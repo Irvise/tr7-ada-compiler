@@ -20,19 +20,16 @@
           list-node-index
           list-node-location
           try-execute-sequence-container-op)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
-          (tr7-ada util)
-          (tr7-ada state)
-          (tr7-ada values)
-          (tr7-ada types)
-          (tr7-ada env)
-          (tr7-ada simple-packages)
-          (tr7-ada runtime-values)
-          (tr7-ada container-support)
-          (tr7-ada container-sequence-core)
-          (tr7-ada container-lists)
-          (tr7-ada container-vectors)
+          (only (tr7-ada util) ada-internal-error)
+          (only (tr7-ada values) make-procedure)
+          (only (tr7-ada env) define-proc! lookup-type mirror-package! register-package-frame!)
+          (only (tr7-ada container-support) container-broad-params)
+          (only (tr7-ada container-sequence-core) container-concat-values container-copy-items container-cursor-at container-list-info? container-make-slot-value container-op-append container-op-append-vector container-op-assign container-op-capacity container-op-clear container-op-contains container-op-copy container-op-delete container-op-delete-first container-op-delete-last container-op-element container-op-find container-op-find-index container-op-first container-op-first-element container-op-first-index container-op-has-element container-op-insert container-op-insert-space container-op-insert-vector container-op-is-empty container-op-iterate container-op-last container-op-last-element container-op-last-index container-op-length container-op-move container-op-next container-op-prepend container-op-previous container-op-query container-op-reference container-op-replace-element container-op-reserve container-op-reverse-elements container-op-reverse-iterate container-op-set-length container-op-sort-is-sorted container-op-sort-merge container-op-sort-sort container-op-swap container-op-to-cursor container-op-to-index container-op-to-vector container-vector-cursors list-cursor-at list-cursor-node list-node-index)
+          (only (tr7-ada container-lists) install-bounded-list-package! install-list-package! list-info-for-container list-info-for-type list-items list-node-location list-op-append list-op-assign list-op-clear list-op-contains list-op-copy list-op-delete list-op-delete-first list-op-delete-last list-op-element list-op-find list-op-first list-op-first-element list-op-has-element list-op-insert list-op-is-empty list-op-iterate list-op-last list-op-last-element list-op-length list-op-move list-op-next list-op-prepend list-op-previous list-op-query list-op-reference list-op-replace list-op-reverse list-op-sort-is-sorted list-op-sort-merge list-op-sort-sort list-op-splice list-op-swap list-op-swap-links list-package-info)
+          (only (tr7-ada container-vectors) install-bounded-vectors-package! install-vectors-package! vector-package-info)
           )
   (begin
 

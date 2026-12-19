@@ -8,16 +8,16 @@
           tag-origin-name tag-name-for-type make-registered-tag
           lookup-tag-name raise-tag-error! mark-tagged-type!
           tagged-type-parent)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
           (scheme file)
           (scheme process-context)
-          (tr7-ada util)
-          (tr7-ada state)
-          (tr7-ada exact-numbers)
-          (tr7-ada values)
-          (tr7-ada types)
-          (tr7-ada env)
+          (only (tr7-ada util) ada-internal-error caddr string-ci=? string-prefix?)
+          (only (tr7-ada state) *ada-tag-error* *current-task* *main-program-name* *record-specialized-from* *tag-registry* *tagged-type-parents* *type-default-values* *type-qualified-names* object-address-value)
+          (only (tr7-ada values) ada-exception-condition? builtin exception-object-name exception-object? location-get location-set! make-cell make-exception-object raise-program-error! type-name)
+          (only (tr7-ada types) make-record-type make-task-value record-field-location task-value-priority task-value-set-priority! task-value?)
+          (only (tr7-ada env) define-object! define-proc! define-type! lookup-type make-frame mirror-package! register-package-frame!)
           )
   (begin
 

@@ -2,13 +2,13 @@
 (define-library (tr7-ada parser-unit)
   (export parse-source
           parse-source-units)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
-          (tr7-ada util)
-          (tr7-ada lexer)
-          (tr7-ada parser-core)
-          (tr7-ada parser-expr)
-          (tr7-ada parser-declarations)
+          (only (tr7-ada util) ada-error cadddr caddr)
+          (only (tr7-ada lexer) token-is-keyword? token-kind tokenize)
+          (only (tr7-ada parser-core) accept-keyword! accept-value! advance-token! expect-ident! expect-value! initialize-parser! parse-error parse-selected-name peek-ident? peek-keyword? peek-token peek-token-n peek-value?)
+          (only (tr7-ada parser-declarations) parse-generic-formal-package parse-generic-formal-subprogram parse-generic-object-declaration parse-package-unit parse-subprogram parse-type-declaration)
           )
   (begin
 

@@ -12,16 +12,17 @@
           render-floating-image
           scale-power10
           scientific-parts)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
           (scheme write)
           (scheme file)
-          (tr7-ada util)
-          (tr7-ada state)
-          (tr7-ada values)
-          (tr7-ada types)
-          (tr7-ada env)
-          (tr7-ada text-io-model)
+          (only (tr7-ada util) ada-internal-error)
+          (only (tr7-ada state) *data-error*)
+          (only (tr7-ada values) builtin location-type make-cell type-tag)
+          (only (tr7-ada types) decimal-aft pad-output-left scalar-base scalar-delta scalar-digits scalar-high scalar-low scalar-type?)
+          (only (tr7-ada env) define-object! define-proc! lookup-type)
+          (only (tr7-ada text-io-model) ada-parse-number text-io-new-line-args)
           )
   (begin
 

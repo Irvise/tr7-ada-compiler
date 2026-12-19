@@ -5,12 +5,13 @@
     ast-contains-task-wait?
     protected-body-operations
     protected-operation-info)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
-          (tr7-ada util)
-          (tr7-ada state)
-          (tr7-ada values)
-          (tr7-ada types))
+          (only (tr7-ada state) *protected-bodies*)
+          (only (tr7-ada values) location-get)
+          (only (tr7-ada types) access-value-cell access-value? null-access? task-value?)
+          )
   (begin
 (define (protected-operation-info key name)
   (let ((entry (assq key *protected-bodies*)))

@@ -21,15 +21,15 @@
           strings-trim strings-trim-side strings-truncation-kind
           strings-value-equal? unbounded-as-text unbounded-text
           unbounded-type? unbounded-value?)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
           (scheme write)
           (srfi 69)
-          (tr7-ada util)
-          (tr7-ada state)
-          (tr7-ada values)
-          (tr7-ada types)
-          (tr7-ada env)
+          (only (tr7-ada util) ada-internal-error caddr string-ci<? string-ci=?)
+          (only (tr7-ada state) *identity-mapping-templates* *invoke-mapping-function* *string-lower-bounds* *string-upper-bounds* *strings-index-error* *strings-length-error*)
+          (only (tr7-ada values) boolean-value? bounded-text bounded-value? location-get number-value?)
+          (only (tr7-ada types) access-value? array-element-type array-index-name array-type-dims array-value-dims array-value-elems array-value-type array-value? dereference-access discrete-position enum-value-index enum-value? make-array-value-dims record-field-location record-value? scalar-base scalar-type?)
           )
   (begin
 

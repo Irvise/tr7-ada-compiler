@@ -1,16 +1,17 @@
 ;;; Ada.Strings package installer.
 (define-library (tr7-ada strings-fixed)
   (export install-strings-package!)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
           (scheme write)
           (srfi 69)
-          (tr7-ada util)
-          (tr7-ada state)
-          (tr7-ada values)
-          (tr7-ada types)
-          (tr7-ada env)
-          (tr7-ada strings-core)
+          (only (tr7-ada util) cadddr caddr cddddr)
+          (only (tr7-ada state) *statement-call* *strings-index-error* *strings-length-error* *strings-pattern-error* *translation-error*)
+          (only (tr7-ada values) builtin make-cell make-exception-object)
+          (only (tr7-ada types) array-value-elems enum-value-index enum-value? make-access-type make-array-type-dims make-array-value-dims make-enum-type make-enum-value make-field-default make-record-type make-record-value make-string-type)
+          (only (tr7-ada env) define-object! define-proc! define-type! find-package-frame lookup-type make-frame mirror-package! register-package-frame!)
+          (only (tr7-ada strings-core) character-set-binary character-set-complement character-set-from-value character-set-subset? character-set-to-string character-set-value? equal-case-insensitive identity-character-mapping less-case-insensitive make-character-set-from-ranges make-empty-character-set mapping-domain mapping-range string-character-in-set? string-delete-value string-find string-head string-index-non-blank string-insert-value string-lower-bound string-move-value string-mutate-copy! string-overwrite-value string-tail string-translate-by string-trim-sets strings-direction-index strings-index-error strings-justify-kind strings-trim strings-trim-side strings-truncation-kind)
           )
   (begin
 

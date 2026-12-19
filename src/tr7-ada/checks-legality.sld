@@ -1,12 +1,13 @@
 ;;; Declaration, type, statement and control-flow legality checks.
 (define-library (tr7-ada checks-legality)
   (export program-main static-check-unit statement-label)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
-          (tr7-ada util)
-          (tr7-ada values)
-          (tr7-ada checks-core)
-          (tr7-ada checks-scope)
+          (only (tr7-ada util) cadddr caddr cddddr display-to-string)
+          (only (tr7-ada values) any)
+          (only (tr7-ada checks-core) access-type-name? add-declared-name check-error constant-decl-access? constant-object? declared-names dotted-symbol-suffix known-object-name? remove-names unwrap-limited-def)
+          (only (tr7-ada checks-scope) static-check-use static-check-use-type)
           )
   (begin
 

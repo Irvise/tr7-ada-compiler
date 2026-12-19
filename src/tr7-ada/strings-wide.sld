@@ -6,16 +6,16 @@
           wide-wide-lower-char
           wide-wide-map-string
           wide-wide-upper-char)
-  (import (scheme base)
+  (import
+          (scheme base)
           (scheme char)
           (scheme write)
           (srfi 69)
-          (tr7-ada util)
-          (tr7-ada state)
-          (tr7-ada values)
-          (tr7-ada types)
-          (tr7-ada env)
-          (tr7-ada strings-core)
+          (only (tr7-ada state) *translation-error*)
+          (only (tr7-ada values) bounded-as-text builtin make-cell symbol-append)
+          (only (tr7-ada types) array-type-dims array-value-elems make-access-type make-array-type-dims make-field-default make-record-type make-scalar-type make-string-type)
+          (only (tr7-ada env) define-object! define-proc! define-type! find-package-frame lookup-proc lookup-type make-frame mirror-package! register-package-frame!)
+          (only (tr7-ada strings-core) character-set-from-value character-set-size character-set-subset? character-set-to-string identity-character-mapping make-character-set-from-ranges make-empty-character-set mapping-domain mapping-range)
           )
   (begin
 
