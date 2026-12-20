@@ -13,6 +13,46 @@
 
 (define *access-in-parameters* '())
 
+(define (contains-return-statement? stmts)
+  (let loop ((ss stmts))
+    (cond
+      ((null? ss) #f)
+      (else
+       (let ((stmt (car ss)))
+         (cond
+           ((and (pair? stmt) (eq? (car stmt) 'return)) #t)
+           ((and (pair? stmt) (eq? (car stmt) 'extended-return)) #t)
+           ((and (pair? stmt) (eq? (car stmt) 'labeled))
+            (or (contains-return-statement? (list (caddr stmt)))
+                (loop (cdr ss))))
+           ((and (pair? stmt) (eq? (car stmt) 'if))
+            (or (let ((branches (cadr stmt)))
+                  (any (lambda (b)
+                         (contains-return-statement? (cadr b)))
+                       branches))
+                (contains-return-statement? (caddr stmt))
+                (loop (cdr ss))))
+           ((and (pair? stmt) (eq? (car stmt) 'case))
+            (or (any (lambda (alt)
+                       (contains-return-statement? (cadr alt)))
+                     (caddr stmt))
+                (loop (cdr ss))))
+           ((and (pair? stmt) (memq (car stmt) '(for for-of while loop)))
+            (or (contains-return-statement? (if (eq? (car stmt) 'while)
+                                                (caddr stmt)
+                                                (if (>= (length stmt) 5)
+                                                    (list-ref stmt 4)
+                                                    '())))
+                (loop (cdr ss))))
+           ((and (pair? stmt) (eq? (car stmt) 'block))
+            (or (contains-return-statement? (caddr stmt))
+                (loop (cdr ss))))
+           ((and (pair? stmt) (eq? (car stmt) 'exception-handlers))
+            (or (any (lambda (h)
+                       (contains-return-statement? (cadr h)))
+                     (cadr stmt))
+                (loop (cdr ss))))
+           (else (loop (cdr ss)))))))))
 (define (static-check-contexts contexts)
   (for-each
    (lambda (clause)
@@ -312,6 +352,12 @@
                    (static-check-decl-list
                     (list-ref decl 5) base-constants)))
              (check-parameters params)
+             (when (and (caddr decl)
+                        (not (contains-return-statement?
+                              (list-ref decl 6))))
+               (check-error
+                (string-append "missing return statement in function '"
+                               (symbol->string (cadr decl)) "'")))
              (static-check-statements
               (list-ref decl 6) '()
               (append (parameter-in-constants params)
