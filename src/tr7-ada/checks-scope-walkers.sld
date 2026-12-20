@@ -430,9 +430,11 @@
                 (inner (scope-add-values scope local)))
            (when (and name *current-package*
                       (or (and (pair? def) (eq? (car def) 'private-def))
+                          (and (pair? def) (eq? (car def) 'extension-private-def))
                           (and (pair? def) (eq? (car def) 'limited-def)
                                (>= (length def) 2) (pair? (cadr def))
-                               (eq? (car (cadr def)) 'private-def))))
+                               (or (eq? (car (cadr def)) 'private-def)
+                                   (eq? (car (cadr def)) 'extension-private-def)))))
              (set! *private-type-names*
                    (cons (string->symbol
                           (string-append (symbol->string *current-package*)

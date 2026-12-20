@@ -38,11 +38,13 @@
                      (caddr stmt))
                 (loop (cdr ss))))
            ((and (pair? stmt) (memq (car stmt) '(for for-of while loop)))
-            (or (contains-return-statement? (if (eq? (car stmt) 'while)
-                                                (caddr stmt)
-                                                (if (>= (length stmt) 5)
-                                                    (list-ref stmt 4)
-                                                    '())))
+            (or (contains-return-statement?
+                 (cond
+                   ((eq? (car stmt) 'while) (caddr stmt))
+                   ((eq? (car stmt) 'for-of)
+                    (if (>= (length stmt) 4) (list-ref stmt 3) '()))
+                   (else
+                    (if (>= (length stmt) 5) (list-ref stmt 4) '()))))
                 (loop (cdr ss))))
            ((and (pair? stmt) (eq? (car stmt) 'block))
             (or (contains-return-statement? (caddr stmt))
