@@ -4,6 +4,7 @@
           *package-body-exports*
           *package-derived-parents*
           *package-exports*
+          *private-type-names*
           *package-spec-contexts*
           *package-spec-uses*
           *predefined-type-names*
@@ -319,6 +320,8 @@
     ))
 
 (define *package-exports* '())
+
+(define *private-type-names* '())
 
 (define *package-body-exports* '())
 
