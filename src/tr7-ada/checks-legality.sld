@@ -43,6 +43,8 @@
                    ((eq? (car stmt) 'while) (caddr stmt))
                    ((eq? (car stmt) 'for-of)
                     (if (>= (length stmt) 4) (list-ref stmt 3) '()))
+                   ((eq? (car stmt) 'loop)
+                    (if (>= (length stmt) 2) (list-ref stmt 1) '()))
                    (else
                     (if (>= (length stmt) 5) (list-ref stmt 4) '()))))
                 (loop (cdr ss))))
