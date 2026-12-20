@@ -575,6 +575,18 @@
                    (cadr stmt))
          (walk-scope-stmts (caddr stmt) scope))
         ((case)
+         (let ((expr (cadr stmt)))
+           (cond
+             ((and (pair? expr) (eq? (car expr) 'real))
+              (check-error "case expression is not a discrete type"))
+             ((and (pair? expr) (eq? (car expr) 'name))
+              (let ((ts (scope-lookup-value-type scope (cadr expr))))
+                (when (and (pair? ts) (eq? (car ts) 'type-ref))
+                  (let ((tname (cadr ts)))
+                    (when (and (symbol? tname)
+                               (memq tname '(float short_float long_float
+                                             long_long_float)))
+                      (check-error "case expression is not a discrete type"))))))))
          (walk-scope (cadr stmt) scope)
          (for-each (lambda (alt)
                      (walk-scope (car alt) scope)
