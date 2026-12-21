@@ -18,7 +18,7 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-313 passed, 0 failed, 0 skipped
+329 passed, 0 failed, 0 skipped
 ```
 
 Latest full curated ACATS rerun:
@@ -214,7 +214,7 @@ Covered by the differential suite:
 | `pkg-var` | assignment to a package-qualified variable |
 | `pkg-contextuse` | `with`/`use` context clauses on a package body |
 | `pkg-nesteduse` | `use` inside a `declare` block |
-| `tests/regressions/*` | bare return/false expressions, record `others`, aggregate arguments, named array aggregates, empty strings, enum subtypes, Boolean/Character ranges |
+| `tests/regressions/*` | bare return/false expressions, record `others`, aggregate arguments, named array aggregates, empty strings, enum subtypes, Boolean/Character ranges, returns inside `for ... of`, private-type initialization from a visible function |
 | `tests/cases/*` | based literals, case ranges, exponent precedence, and the feature cases listed below |
 | `exceptions`, `exception_reraise`, `catch_constraint`, `catch_index` | user exceptions, messages, handlers, re-raise, nested blocks, catchable constraint/index errors |
 | `for_of`, `record_defaults`, `character_enum`, `character_enum_compare`, `qualified_expression`, `membership`, `derived_enum_conversion` | Ada 2012 array iteration, record defaults, character enums, qualified expressions, membership tests, derived enum conversions |
@@ -277,7 +277,7 @@ Covered by the differential suite:
 | Predefined library | `Ada.Calendar`/`Ada.Calendar.Formatting` (time zones, `Day_Name`, `Image`/`Value`, date/time components, `Split`), `Ada.Calendar.Time_Zones` (fixed UTC local offset), `Ada.Calendar.Arithmetic` (days and seconds, zero leap-second accounting), `Ada.Command_Line`, `Ada.Environment_Variables`, `Ada.Tags`, `Ada.Characters.Latin_1`, `Ada.Characters.Handling`, `Ada.Strings.Fixed/Maps/Bounded/Unbounded`, `Ada.Strings.Wide_Maps/Wide_Fixed/Wide_Bounded/Wide_Unbounded` (partial), wide-wide maps and fixed, `Ada.Text_IO.Editing` pictures and `Decimal_Output`, plus host-backed `Ada.Text_IO` files, standard streams, page/line/column formatting, Integer_IO/Float_IO/Fixed_IO/Decimal_IO/Enumeration_IO, `Ada.Text_IO.Unbounded_IO`/`Bounded_IO`, `Ada.Text_IO.Complex_IO`, `Ada.Numerics.Float_Random`/`Discrete_Random`, `Elementary_Functions`/`Long_Elementary_Functions`/`Long_Long_Elementary_Functions`/`Generic_Elementary_Functions`, floating scalar/model attributes, representation attribute clauses and `pragma Pack`, and `Complex_Types`/`Complex_Elementary_Functions` with generic forms |
 | `fixed_semantics` | fixed-point `Delta`/`Small`, decimal default bounds, conversion quantization, truncation/range checks |
 | `fixed_arithmetic` | typed fixed-point arithmetic, nested expressions, converted operands, float conversion and fixed comparisons |
-| `errors/*` | constant components, character/float subtype violations, string length changes, uncaught `raise`, loop-variable and `in`-parameter assignment, undeclared names/types/use packages, duplicate declarations/subprogram profiles/parameters/record components/enum literals/case choices/exception choices, overlapping case ranges, target-name misuse, negative integer exponents, undeclared or out-of-scope value/type names/package value and type members, access to private package members, obvious literal category mismatches in declarations/assignments, assignment to constants and generic `in` formal objects, generic formal-package actual/instance mismatches, and generic formal-subprogram profile mismatches, misplaced `others`, unresolved `goto`, `exit` outside a loop/unknown label, and illegal `return` forms must fail |
+| `errors/*` | constant components, character/float subtype violations, string length changes, uncaught `raise`, loop-variable and `in`-parameter assignment, undeclared names/types/use packages, duplicate declarations/subprogram profiles/parameters/record components/enum literals/case choices/exception choices, overlapping case ranges, target-name misuse, negative integer exponents, undeclared or out-of-scope value/type names/package value and type members, access to private package members, obvious literal category mismatches in declarations/assignments, assignment to constants and generic `in` formal objects, generic formal-package actual/instance mismatches, and generic formal-subprogram profile mismatches, misplaced `others`, unresolved `goto`, `exit` outside a loop/unknown label, illegal `return` forms, missing returns in functions, `case` on user float/fixed types, subtype aliases of private types initialized with literals, integer/real literal mismatches, and `use type` naming objects/packages/unknown simple names must fail |
 
 ## Not yet verified
 

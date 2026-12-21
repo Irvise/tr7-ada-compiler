@@ -4,27 +4,34 @@ Baseline reviewed: `main` at `b5db921` (plus working tree at start of review).
 Scope: correctness and clarity of the recent legality/refactor work, R7RS Scheme
 portability, hot-path data structures, harness isolation, and documentation.
 
-Status values: `OPEN`, `IN PROGRESS`, `FIXED`, `VERIFIED`, `WON'T FIX` (with
-rationale). Every finding includes observed evidence, impact, and the intended
-fix so future work can resume from this file.
+Status values: `OPEN`, `IN PROGRESS`, `FIXED`, `VERIFIED`, `PARTIAL` (some
+sub-case fixed, remaining work described), `WON'T FIX` (with rationale). Every
+finding includes observed evidence, impact, and the intended fix so future work
+can resume from this file.
 
 ## Summary
 
 | ID | Area | Severity | Status |
 | -- | ---- | -------- | ------ |
-| R-001 | Missing-return check mishandles `for-of` body | High | OPEN |
-| R-002 | Private-type initialization check has false reject/accept | High | OPEN |
-| R-003 | Case discreteness misses user float/fixed types | High | OPEN |
-| R-004 | Static category check conflates integer and real | High | OPEN |
-| R-005 | `use type` checking has table and name-kind errors | High | OPEN |
-| R-006 | `(tr7-ada numerics)` fails to import under Guile | Critical | OPEN |
-| R-007 | Guile smoke harness races, leaks files, and skips suites | Medium | OPEN |
-| R-008 | Map operations are quadratic; hashed lookup is linear | Medium | OPEN |
-| R-009 | Tree operations copy storage and traversals quadratically | Medium | OPEN |
-| R-010 | Queue enqueue/wake paths append quadratically | Medium | OPEN |
-| R-011 | Container state is not reset between interpreter runs | Medium | OPEN |
-| R-012 | Checker global state is not reset and grows linearly | Medium | OPEN |
-| R-013 | Status, compiler, and known-issue docs are stale | Medium | OPEN |
+| R-001 | Missing-return check mishandles `for-of` body | High | FIXED |
+| R-002 | Private-type initialization check has false reject/accept | High | FIXED |
+| R-003 | Case discreteness misses user float/fixed types | High | FIXED |
+| R-004 | Static category check conflates integer and real | High | FIXED |
+| R-005 | `use type` checking has table and name-kind errors | High | FIXED |
+| R-006 | `(tr7-ada numerics)` fails to import under Guile | Critical | FIXED |
+| R-007 | Guile smoke harness races, leaks files, and skips suites | Medium | FIXED |
+| R-008 | Map operations are quadratic; hashed lookup is linear | Medium | PARTIAL |
+| R-009 | Tree operations copy storage and traversals quadratically | Medium | PARTIAL |
+| R-010 | Queue enqueue/wake paths append quadratically | Medium | PARTIAL |
+| R-011 | Container state is not reset between interpreter runs | Medium | FIXED |
+| R-012 | Checker global state is not reset and grows linearly | Medium | FIXED |
+| R-013 | Status, compiler, and known-issue docs are stale | Medium | FIXED |
+| R-014 | Checker state mutated across module boundaries (Guile miscompiles it) | High | FIXED |
+| R-015 | Missing parentheses around `not` call in index scoring | High | FIXED |
+| R-016 | Parser `let` bindings rely on left-to-right evaluation | High | FIXED |
+| R-017 | Zero-argument continuation call `((*task-return*) 'done)` | High | FIXED |
+| R-018 | Overloaded array indexing mishandled enum/index/result types | High | FIXED |
+| R-019 | Index type lost when only a qualified bound names it | Medium | FIXED |
 
 ## Findings
 
@@ -233,7 +240,159 @@ fix so future work can resume from this file.
   descriptions, error-test coverage, and remaining-limitations notes. Record
   final verification commands/results in this file.
 
+### R-014 — Checker state is mutated across module boundaries
+
+- **Location:** `src/tr7-ada/checks-scope.sld:220-286` mutating globals owned by
+  `checks-scope-core.sld` and `checks-scope-walkers.sld` with `set!`.
+- **Evidence:** R7RS forbids mutating imported bindings, and Guile's optimizer
+  constant-folds references in the owning module. Reproduced with
+  `(set! *known-package-names* '(p))` from a client module: a direct `memq`
+  from the client sees `(p)`, but `static-check-use 'p` inside
+  `checks-scope-core` still fails with `use of undeclared package 'p'`.
+  This made 37 Guile smoke tests fail (local packages, local types, generic
+  formal packages) while TR7 passed the same sources.
+- **Impact:** Behavior depends on the host's optimizer; Guile runs diverge
+  from TR7 for legal programs.
+- **Fix:** Keep mutation in the owning module: add setter/getter procedures in
+  `checks-scope-core`/`checks-scope-walkers` and call them from
+  `checks-scope`; never rebind an imported variable. (Same principle applies to
+  `state.sld` globals mutated from other modules, which currently happen to
+  work under Guile but remain non-portable; tracked separately as a larger
+  cleanup.)
+
+### R-015 — Missing parentheses around a `not` call
+
+- **Location:** `src/tr7-ada/evaluator-overloads.sld:182`.
+- **Evidence:** `(if (not index-expr-type-compatible? expr index-type env) ...)`
+  calls `not` with four arguments instead of calling the predicate. Under
+  Guile this raises `Wrong number of arguments to #<procedure not (_)>` for
+  any overloaded function result used in an indexed context (reproduced with
+  two `F` overloads returning 1-D and 2-D arrays and `X : Integer := F (2);`).
+  Under TR7 it silently made the compatibility test always false.
+- **Impact:** Wrong overload scoring and a hard Guile failure.
+- **Fix:** `(not (index-expr-type-compatible? expr index-type env))`.
+
+### R-016 — Parser `let` bindings rely on left-to-right evaluation
+
+- **Location:** `src/tr7-ada/parser-declaration-types.sld` (record
+  representation components and several declaration parsers),
+  `parser-statements.sld`, `parser-declaration-core.sld`,
+  `parser-declaration-generics.sld`, `parser-declaration-tasking.sld`.
+- **Evidence:** R7RS leaves the order of `let` initializer evaluation
+  unspecified. Several bindings consume tokens and must run in order, e.g.
+  `(let ((names ...) (_at (expect-keyword! 'at)) (offset (parse-expression)) ...))`.
+  Guile evaluates them in a different order than TR7, so it parsed `at` as an
+  expression: `error: 8:13: expected an expression` for record representation
+  clauses. Reproduced with a two-component record and GNAT-valid source.
+- **Impact:** Legal programs fail under Guile; behavior depends on host
+  evaluation order.
+- **Fix:** Use `let*` wherever bindings consume parser input (done for all
+  parser `let` forms with two or more side-effecting initializers).
+
+### R-017 — Zero-argument continuation call
+
+- **Location:** `src/tr7-ada/evaluator-tasking.sld:188` and `:408`
+  (`((*task-return*) 'done)`).
+- **Evidence:** In Scheme `((*task-return*) 'done)` first calls
+  `*task-return*` with **zero** arguments and then calls its result with
+  `'done`. `*task-return*` is a continuation, so this invokes it with zero
+  values. Guile raises `Zero values returned to single-valued continuation`
+  for a minimal task with a body; TR7 tolerated it. Instrumenting the
+  continuation confirmed `CONT ARGS=()`.
+- **Impact:** Any task activation could fail under Guile.
+- **Fix:** Call the continuation directly: `(*task-return* 'done)`. Also made
+  `register-task-owner!` return an explicit `#t`/`#f` instead of the result of
+  a trailing `when`, avoiding zero-value leakage into `for-each`.
+
+### R-018 — Overloaded array indexing mishandled enum/index/result types
+
+- **Location:** `src/tr7-ada/evaluator-overloads.sld`
+  (`index-value-compatible-with-type?`, `result-index-score`) and
+  `src/tr7-ada/checks-scope-core.sld` (`type-def-category`).
+- **Evidence (ACATS C87B23A, after R-015 made index compatibility
+  effective):**
+  - A `case` on a user enumeration type was rejected because the category
+    check compared the enum literal `'C'` with the type category; enums are
+    now their own category and are accepted as discrete (C41320A/C42006A).
+  - A private type's full view in its own package body was not used, so a
+    case/assignment on `P.T`/`P.LT` saw only the private view (C54A04A).
+  - Derived types written as `new Integer range 0 .. 1` carry a `range-type`
+    wrapper and a bare type name inside it; `type-def-category` did not
+    unwrap either, so the full view was lost.
+  - `index-value-compatible-with-type?` required identical enum base names,
+    but overloaded literals (`C`, `TRUE`) are resolved by context; equal
+    positions in the declared index type are acceptable. Boolean index types
+    also need to accept enum literals named `true`/`false`.
+  - `result-index-score` treated all floating types as equally compatible,
+    so an array of `NUM4` could be chosen over an array of `FLOAT` for a
+    `FLOAT` target. Exact type matches now receive a large score bonus.
+- **Impact:** Valid ACATS tests failed or selected the wrong overload.
+- **Fix:** Enum category handling, full private views for the defining
+  package body, `range-type` unwrapping, contextual enum compatibility, and
+  exact-result-type preference in index scoring.
+
+### R-019 — Index type lost when only a qualified bound names it
+
+- **Location:** `src/tr7-ada/evaluator-types.sld`
+  (`resolve-index-definition`, `index-range`).
+- **Evidence:** For `A : array (NOTE'(A) .. D) of ...`, the AST stores `#f` in
+  the index type slot; the type name only appears inside the qualified low
+  bound. The resolver defaulted to `Integer`, so dimension metadata said
+  `integer` while the bounds were `NOTE` enum values. Overload scoring then
+  compared `C` against `integer` and failed (ACATS C87B23A).
+- **Impact:** Wrong index metadata for qualified ranges; latent runtime bound
+  mismatches.
+- **Fix:** Recover the declared type name from `T'(...)` when the slot is
+  empty, and re-home enum bounds onto the declared index type by position.
+
+## Remediation log
+
+Fixes were made as small commits on `main`:
+
+| Finding | Commit(s) | Resolution |
+| ------- | --------- | ---------- |
+| R-001 | `8e75412` | `for-of` body read from AST index 4; regression test `tests/regressions/for_of_return.adb`. |
+| R-002 | `ca176f7` | Private type initialization now flows through resolved type categories (removed the ad-hoc private check). Legal `C : P.T := P.Make;` is accepted; `subtype S is P.T; D : S := 1;` is rejected. |
+| R-003 | `ca176f7` | Case discreteness uses resolved type categories, so derived float, floating-point `digits`, and fixed-point selectors are rejected. Error tests `case_user_float.adb`, `case_user_fixed.adb`. |
+| R-004 | `ca176f7` | Categories split into integer/real (plus discrete/boolean/character/private); declarations, subtypes, derived types and qualified package types are tracked in scope. Error tests `real_to_integer.adb`, `integer_to_float.adb`. |
+| R-005 | `ca176f7` | `Ada.Text_IO.Field` and `System.Storage_Elements.Integer_Address` accepted; bogus `Ada.Containers.Storage_Element` rejected; simple names checked as type/subtype marks and objects/packages rejected. Error tests `use_type_object.adb`, `use_type_package.adb`, `use_type_unknown_simple.adb`. |
+| R-006 | `8242017` | `(scheme base)` imported by the numerics facade; fresh Guile import of every library succeeds. |
+| R-007 | `c2b5dc0` | Harness uses per-run `mktemp -d` with trap cleanup, per-test working directories, captured diagnostics, covers cases/regressions/examples/errors/packages, and no longer requires the TR7 host. |
+| R-008 | `66c4511` | PARTIAL: map lookup/floor/ceiling and key search now use binary search (O(log n)) for both ordered and hashed maps. Insert/delete still copy the storage vector (O(n)); a fill-pointer/chunked storage redesign is tracked below. |
+| R-009 | `66c4511` | PARTIAL: preorder/descendant traversals are iterative and linear. Appending a tree node still copies the node vector and child lists still append. |
+| R-010 | `66c4511` | PARTIAL: pending wakes are kept in resume order and woken tasks are prepended (O(k), no backlog copy). Enqueue and index removal still append/rebuild lists. |
+| R-011 | `4220ec2` | Container registries, tamper lists and pending wakes reset at the start of `interpret-units`. |
+| R-012 | `ca176f7` | Private-type names are a per-run hash table reset by the scope pass. |
+| R-013 | this document + docs update | Reworked status/compiler/known-issues text and counts. |
+| R-014 | `cab4507` | Checker state is mutated only through setters/getters owned by `checks-scope-core`/`checks-scope-walkers`. |
+| R-015 | `f8edb87` | Parenthesized the index compatibility predicate. |
+| R-016 | `3990766` | Parser `let` forms that consume input converted to `let*`. |
+| R-017 | `2fe0117` | `(*task-return* 'done)`; `register-task-owner!` returns an explicit boolean. |
+| R-018 | `2e6db8d`, `1f696cd` | Enum category handling, private full views for the defining package, `range-type` unwrapping, contextual enum compatibility, and exact-result-type preference in index scoring. Verified with ACATS C41320A, C42006A, C54A04A, C87B23A. |
+| R-019 | `2e6db8d` | Index type recovered from a qualified bound and enum bounds re-homed on the declared index type. Verified with ACATS C87B23A. |
+
+### Remaining work (R-008, R-009, R-010)
+
+The remaining cost is the array/list storage model shared by all container
+families:
+
+- Every map/set insert or delete allocates and copies the full storage vector.
+- Tree appends copy the node vector and child lists.
+- Queue enqueue and indexed removal rebuild lists.
+
+A safe fix needs a storage representation with a live length and spare
+capacity (fill pointer or chunked vector) plus updates to every consumer of
+`container-items` (maps, sets, keys, trees, `runtime-values`, the containers
+facade). That touches all container families and should be done as its own
+change with the full differential and ACATS suites; it was intentionally not
+mixed into the correctness fixes above.
+
 ## Verification log
 
 - Baseline branch: `main` at `b5db921`.
-- Pending remediation; see status updates below as each finding is completed.
+- After remediation: differential suite `330 passed, 0 failed, 0 skipped`.
+- Guile smoke suite: `330 passed, 0 failed, 0 hung` (was 214/31 before the
+  portability fixes).
+- Full curated ACATS: `1113 passed, 0 failed, 0 skipped`.
+- Final source commits: `2e6db8d` (index resolution/scoring), `1f696cd`
+  (static categories), `f678489` (subtype-chain test).

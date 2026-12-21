@@ -10,12 +10,16 @@ authoritative feature matrix is `docs/compiler.md`.
   constant assignment, undeclared bare-name assignment targets, undeclared
   `use` packages, undeclared bare type references, `others` placement,
   labels/goto resolution, loop `exit` validity, procedure/function `return`
-  forms, `in` parameter/formal-object immutability, duplicate/overlapping
-  case choices or duplicate exception choices, undeclared/out-of-scope bare
-  value names and type references, simple package-qualified value/type member
-  references with local lexical and package-use scopes, and obvious
-  literal-category declaration/assignment type mismatches), but not full
-  overload/ambiguity/type resolution or flow analysis.
+  forms and missing returns in functions, `in` parameter/formal-object
+  immutability, duplicate/overlapping case choices or duplicate exception
+  choices, case-selector discreteness for predefined and user float/fixed
+  types, private-type initialization, undeclared/out-of-scope bare value
+  names and type references, simple package-qualified value/type member
+  references with local lexical and package-use scopes, `use type` naming of
+  known predefined/user types versus objects/packages, and obvious
+  literal-category declaration/assignment type mismatches with integer and
+  real kept distinct), but not full overload/ambiguity/type resolution or
+  flow analysis.
   Predefined library identifiers remain globally visible, inherited primitive
   visibility is approximated by importing derived parent package exports, and
   generic actuals retain relaxed name checking.
@@ -129,7 +133,9 @@ authoritative feature matrix is `docs/compiler.md`.
   visibility/legality rules are still approximated.
 - Visibility rules for `use` are approximated (overloads are selected by
   argument count and by checking actual argument types; full ambiguity and
-  legality checks and `use type` semantics remain partial).
+  legality checks and complete `use type` semantics remain partial). Predefined
+  package type tables are maintained by hand and cover the implemented
+  packages only; generic instances keep permissive checking.
 - Array and string aggregates support integer and enumeration indexes,
   choices, ranges, box/default components, inferred bounds for unconstrained
   types and null slices/ranges; some advanced dynamic-bound cases remain.

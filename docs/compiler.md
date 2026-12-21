@@ -136,12 +136,19 @@ documented below and in `docs/known-issues.md`.
   parts hidden from clients while package bodies/child units retain private
   visibility, package renames and inherited primitive visibility from derived
   parent packages, static category checking of obvious literal/named
-  initializers and assignments against predefined scalar/string types, duplicate or overlapping case choices, duplicate
-  exception choices, misplaced/multiple `others` choices in case alternatives and
-  exception handlers, `use`/`use type` clauses naming
-  undeclared packages, and bare type references that name no declared/
-  predefined type. Runs for both `--check` and execution. Named loop labels
-  are also honoured at runtime so `exit Label` unwinds to the labeled loop.
+  initializers and assignments against predefined and locally declared
+  integer, real, boolean, character and string types (integer and real are
+  distinct categories), case-selector discreteness (including user-derived
+  floating and fixed types), initialization of private types through visible
+  functions/objects of the private type, duplicate or overlapping case
+  choices, duplicate exception choices, misplaced/multiple `others` choices
+  in case alternatives and exception handlers, `use`/`use type` clauses naming
+  undeclared packages or selecting non-type names (objects/packages), and bare
+  type references that name no declared/predefined type. Functions must also
+  contain a return statement in their body, including inside nested loops,
+  branches and blocks. Runs for both `--check` and execution. Named loop
+  labels are also honoured at runtime so `exit Label` unwinds to the labeled
+  loop.
 - Expression functions (`function F return T is (Expr);`) and extended
   returns (including `aliased`/`constant` result objects) with or without a
   `do` part.
