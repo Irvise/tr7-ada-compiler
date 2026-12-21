@@ -1,6 +1,7 @@
 ;;; Ada.Containers facade: sequence/map/set/key/tree/queue/holder coordination and dispatch.
 (define-library (tr7-ada containers)
   (export container-check-assignment-tamper! container-concat-values
+          reset-container-state!
           container-for-of-begin! container-for-of-end!
           container-iterator-begin! container-iterator-end!
           container-iterator? container-preserve-assignment!
@@ -29,14 +30,21 @@
           (only (tr7-ada runtime-values) copy-value set-runtime-values-hooks!)
           (only (tr7-ada container-support) container-element-location container-info-from-vector container-info-kind container-items container-iterator-begin! container-iterator-end! container-iterator? container-key-offset container-length container-reference-location container-reference-value? container-vector-iterator-cursor-type set-container-hooks!)
           (only (tr7-ada container-sequences) container-concat-values container-cursor-at install-bounded-list-package! install-bounded-vectors-package! install-list-package! install-vector-sorting-package! install-vectors-package! list-cursor-at list-cursor-node list-info-for-container list-info-for-type list-items list-node-index list-node-location try-execute-sequence-container-op)
-          (only (tr7-ada container-maps) install-bounded-hashed-maps-package! install-bounded-maps-package! install-hashed-maps-package! install-ordered-maps-package! map-info-for-container map-info-for-type map-map-key-location map-node-element-location try-execute-map-container-op)
+          (only (tr7-ada container-maps) install-bounded-hashed-maps-package! install-bounded-maps-package! install-hashed-maps-package! install-ordered-maps-package! map-info-for-container map-info-for-type map-map-key-location map-node-element-location reset-map-state! try-execute-map-container-op)
           (only (tr7-ada container-sets) container-set-binary-op install-bounded-hashed-sets-package! install-bounded-sets-package! install-hashed-sets-package! install-ordered-sets-package! try-execute-set-container-op)
           (only (tr7-ada container-keys) install-generic-keys-package! try-execute-keys-container-op)
-          (only (tr7-ada container-trees) container-preserve-assignment! install-tree-package! tree-alive-node-at tree-container-value-equal? tree-cursor-at tree-descendant-ids tree-info-for-container tree-info-for-type tree-initialize-container! tree-mark-ref-tampered! tree-node-from-cursor tree-node-value-location try-execute-tree-container-op)
-          (only (tr7-ada container-queues) container-take-pending-wakes! install-queue-interface-package! install-queue-package! queue-interface-element-type try-execute-queue-container-op)
-          (only (tr7-ada container-holders) container-check-assignment-tamper! install-holder-package! try-execute-holder-container-op)
+          (only (tr7-ada container-trees) container-preserve-assignment! install-tree-package! reset-tree-state! tree-alive-node-at tree-container-value-equal? tree-cursor-at tree-descendant-ids tree-info-for-container tree-info-for-type tree-initialize-container! tree-mark-ref-tampered! tree-node-from-cursor tree-node-value-location try-execute-tree-container-op)
+          (only (tr7-ada container-queues) container-take-pending-wakes! install-queue-interface-package! install-queue-package! queue-interface-element-type reset-queue-state! try-execute-queue-container-op)
+          (only (tr7-ada container-holders) container-check-assignment-tamper! install-holder-package! reset-holder-state! try-execute-holder-container-op)
           )
   (begin
+
+(define (reset-container-state!)
+  (reset-holder-state!)
+  (reset-map-state!)
+  (reset-tree-state!)
+  (reset-queue-state!)
+  #t)
 
 (define (container-vector-index-location vec key)
   (cond

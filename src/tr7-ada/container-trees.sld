@@ -3,6 +3,7 @@
 (define-library (tr7-ada container-trees)
   (export tree-info-for-type
           tree-info-for-container
+          reset-tree-state!
           tree-mark-ref-tampered!
           tree-node-from-cursor
           tree-node-value-location
@@ -32,6 +33,10 @@
 
 (define *tree-package-registry* '())
 (define *tree-ref-tampered* '())
+
+(define (reset-tree-state!)
+  (set! *tree-package-registry* '())
+  (set! *tree-ref-tampered* '()))
 
 (define (register-tree-package! name info)
   (set! *tree-package-registry*

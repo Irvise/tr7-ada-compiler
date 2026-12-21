@@ -8,6 +8,7 @@
           map-insert-node! map-items map-key-equal? map-length
           map-lower-bound map-make-node map-map-key-location
           map-mark-ref-tampered! map-no-element map-node-element
+          reset-map-state!
           map-node-element-location map-node-for-cursor map-node-key
           map-node-key-location map-node-set-element! map-op-first
           map-op-last map-package-info map-resolve-node map-set-items!
@@ -28,6 +29,10 @@
 (define *map-package-registry* '())
 
 (define *map-reference-tampered* '())
+
+(define (reset-map-state!)
+  (set! *map-package-registry* '())
+  (set! *map-reference-tampered* '()))
 
 (define (map-ref-tampered? storage)
   (and (memq storage *map-reference-tampered*) #t))

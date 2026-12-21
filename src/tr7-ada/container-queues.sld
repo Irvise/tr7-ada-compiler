@@ -3,6 +3,7 @@
   (export install-queue-interface-package!
           install-queue-package!
           queue-interface-element-type
+          reset-queue-state!
           container-take-pending-wakes!
           try-execute-queue-container-op)
   (import
@@ -22,6 +23,10 @@
 
 (define *queue-interface-registry* '())
 (define *container-pending-wakes* '())
+
+(define (reset-queue-state!)
+  (set! *queue-interface-registry* '())
+  (set! *container-pending-wakes* '()))
 
 (define (install-queue-interface-package! name frame env element-type)
   (let ((entry (assq name *queue-interface-registry*)))

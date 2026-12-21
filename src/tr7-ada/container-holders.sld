@@ -2,6 +2,7 @@
 (define-library (tr7-ada container-holders)
   (export install-holder-package!
           container-check-assignment-tamper!
+          reset-holder-state!
           try-execute-holder-container-op)
   (import
           (scheme base)
@@ -19,6 +20,9 @@
 ;;; Ada.Containers.Indefinite_Holders
 
 (define *holder-tampered* '())
+
+(define (reset-holder-state!)
+  (set! *holder-tampered* '()))
 
 (define (holder-info-type info) (vector-ref info 1))
 (define (holder-info-element-type info) (vector-ref info 2))
