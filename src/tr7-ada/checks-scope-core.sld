@@ -5,6 +5,7 @@
           *package-derived-parents*
           *package-exports*
           *private-type-names*
+          *qualified-type-categories*
           *package-spec-contexts*
           *package-spec-uses*
           *predefined-type-names*
@@ -33,6 +34,7 @@
           parameter-value-types
           scope-add-exports
           scope-add-package
+          scope-add-type-categories
           scope-add-value-types
           scope-add-values
           scope-apply-contexts
@@ -40,7 +42,11 @@
           scope-has-type?
           scope-import-package
           scope-lookup-body-package
+          collect-decl-type-categories
           scope-lookup-package
+          scope-lookup-type-category
+          type-def-category
+          type-spec-category
           scope-lookup-value-type
           scope-lookup-visible-package
           scope-package-body-exports-transitive
@@ -53,7 +59,8 @@
           (scheme base)
           (scheme char)
           (only (tr7-ada util) cadddr caddr package-first-name package-parent-name string-prefix?)
-          (only (tr7-ada checks-core) check-error dotted-symbol? dotted-symbol-suffix unwrap-limited-def)
+          (only (tr7-ada checks-core) check-error dotted-symbol? dotted-symbol-suffix known-object-name? known-type-name? unwrap-limited-def)
+          (srfi 69)
           )
   (begin
 
@@ -117,27 +124,48 @@
     (and entry (memq type (cdr entry)))))
 
 (define (static-check-use-type selected)
-  (let ((parent (and (symbol? selected) (package-parent-name selected))))
-    (when parent
-      (static-check-use parent)
-      (let ((suffix (dotted-symbol-suffix selected)))
-        (when suffix
-          (let ((exports (scope-lookup-package '() parent)))
-            (cond
-              (exports
-               (when (not (memq suffix (cdr exports)))
-                 (check-error
-                  (string-append "use type selects undeclared type '"
-                                 (symbol->string selected) "'"))))
-              ((predefined-package-type? parent suffix) #t)
-              ((and (predefined-package? parent)
-                    (assoc parent *predefined-package-types*))
-               (check-error
-                (string-append "use type selects undeclared type '"
-                               (symbol->string selected) "'")))
-              ;; Generic instances and packages without static scope exports
-              ;; keep the historical permissive behavior.
-              (else #t))))))))
+  (cond
+    ((not (symbol? selected)) #t)
+    ((not (dotted-symbol? selected))
+     ;; A simple use-type clause must name a type or subtype mark, never an
+     ;; object, package, or undeclared name.
+     (cond
+       ((or (memq selected *predefined-type-names*)
+            (known-type-name? selected)) #t)
+       ((memq selected *known-package-names*)
+        (check-error
+         (string-append "use type selects package, not type '"
+                        (symbol->string selected) "'")))
+       ((known-object-name? selected)
+        (check-error
+         (string-append "use type selects object, not type '"
+                        (symbol->string selected) "'")))
+       (else
+        (check-error
+         (string-append "use type selects undeclared type '"
+                        (symbol->string selected) "'")))))
+    (else
+     (let ((parent (package-parent-name selected)))
+       (when parent
+         (static-check-use parent)
+         (let ((suffix (dotted-symbol-suffix selected)))
+           (when suffix
+             (let ((exports (scope-lookup-package '() parent)))
+               (cond
+                 (exports
+                  (when (not (memq suffix (cdr exports)))
+                    (check-error
+                     (string-append "use type selects undeclared type '"
+                                    (symbol->string selected) "'"))))
+                 ((predefined-package-type? parent suffix) #t)
+                 ((and (predefined-package? parent)
+                       (assoc parent *predefined-package-types*))
+                  (check-error
+                   (string-append "use type selects undeclared type '"
+                                  (symbol->string selected) "'")))
+                 ;; Generic instances and packages without static scope exports
+                 ;; keep the historical permissive behavior.
+                 (else #t))))))))))
 
 (define *predefined-type-names*
   '(integer natural positive short_integer long_integer long_long_integer
@@ -275,7 +303,7 @@
     (ada.calendar.time_zones time_offset)
     (ada.characters.conversions wide_wide_character wide_wide_character_mapping wide_wide_character_mapping_function wide_wide_character_range wide_wide_character_ranges wide_wide_character_sequence wide_wide_character_set wide_wide_string)
     (ada.command_line exit_status)
-    (ada.containers count_type hash_type storage_element stream_element)
+    (ada.containers count_type hash_type stream_element)
     (ada.directories name_case_kind)
     (ada.directories.hierarchical_file_names name_case_kind)
     (ada.exceptions exception_id exception_occurrence)
@@ -302,7 +330,7 @@
     (ada.synchronous_task_control suspension_object)
     (ada.tags tag)
     (ada.task_identification task_id)
-    (ada.text_io count file_mode file_type positive_count)
+    (ada.text_io count field file_mode file_type positive_count)
     (ada.text_io.editing picture)
     (ada.wide_characters.handling wide_character wide_character_mapping wide_character_mapping_function wide_character_range wide_character_ranges wide_character_sequence wide_character_set wide_string)
     (ada.wide_wide_characters.handling wide_wide_character wide_wide_character_mapping wide_wide_character_mapping_function wide_wide_character_range wide_wide_character_ranges wide_wide_character_sequence wide_wide_character_set wide_wide_string)
@@ -310,7 +338,7 @@
     (fixed character_mapping character_mapping_function character_range character_ranges character_sequence character_set direction membership trim_end)
     (float_random generator state uniformly_distributed)
     (maps character_mapping character_mapping_function character_range character_ranges character_sequence character_set direction membership trim_end)
-    (system.storage_elements storage_offset storage_count storage_element storage_array)
+    (system.storage_elements integer_address storage_offset storage_count storage_element storage_array)
     (text_io count file_mode file_type positive_count)
     (unbounded unbounded_string)
     (wide_fixed wide_character wide_character_mapping wide_character_mapping_function wide_character_range wide_character_ranges wide_character_sequence wide_character_set wide_string)
@@ -321,7 +349,8 @@
 
 (define *package-exports* '())
 
-(define *private-type-names* '())
+(define *private-type-names* (make-hash-table eq? hash))
+(define *qualified-type-categories* (make-hash-table eq? hash))
 
 (define *package-body-exports* '())
 
@@ -338,10 +367,10 @@
 (define *protected-exports* '())
 
 (define (make-scope values types)
-  (list (list values types '() '())))
+  (list (list values types '() '() '())))
 
 (define (scope-push-value-frame scope names bindings)
-  (cons (list names '() '() bindings) scope))
+  (cons (list names '() '() bindings '()) scope))
 
 (define (scope-add-values scope names)
   (if (null? names)
@@ -350,7 +379,8 @@
         (cons (list (append names (car frame))
                     (cadr frame)
                     (caddr frame)
-                    (cadddr frame))
+                    (cadddr frame)
+                    (list-ref frame 4))
               (cdr scope)))))
 
 (define (scope-add-types scope names)
@@ -360,7 +390,8 @@
         (cons (list (car frame)
                     (append names (cadr frame))
                     (caddr frame)
-                    (cadddr frame))
+                    (cadddr frame)
+                    (list-ref frame 4))
               (cdr scope)))))
 
 (define (scope-add-package scope name exports . full-arg)
@@ -374,7 +405,8 @@
                   (cons (list name exports full)
                         (filter-package name packages))
                   (cons (list name exports full) packages))))
-        (cons (list (car frame) (cadr frame) packages (cadddr frame))
+        (cons (list (car frame) (cadr frame) packages (cadddr frame)
+                    (list-ref frame 4))
               (cdr scope)))))
 
 (define (filter-package name packages)
@@ -408,13 +440,30 @@
       scope
       (let ((frame (car scope)))
         (cons (list (car frame) (cadr frame) (caddr frame)
-                    (append bindings (cadddr frame)))
+                    (append bindings (cadddr frame))
+                    (list-ref frame 4))
               (cdr scope)))))
 
 (define (scope-lookup-value-type scope name)
   (let loop ((frames scope))
     (and (pair? frames)
          (or (let ((entry (assq name (cadddr (car frames)))))
+               (and entry (cdr entry)))
+             (loop (cdr frames))))))
+
+
+(define (scope-add-type-categories scope bindings)
+  (if (null? bindings)
+      scope
+      (let ((frame (car scope)))
+        (cons (list (car frame) (cadr frame) (caddr frame) (cadddr frame)
+                    (append bindings (list-ref frame 4)))
+              (cdr scope)))))
+
+(define (scope-lookup-type-category scope name)
+  (let loop ((frames scope))
+    (and (pair? frames)
+         (or (let ((entry (assq name (list-ref (car frames) 4))))
                (and entry (cdr entry)))
              (loop (cdr frames))))))
 
@@ -452,27 +501,119 @@
 (define (predefined-type-category name)
   (cond
     ((memq name '(integer natural positive short_integer long_integer
-                  long_long_integer float short_float long_float
-                  long_long_float duration))
-     'numeric)
+                  long_long_integer))
+     'integer)
+    ((memq name '(float short_float long_float long_long_float duration))
+     'real)
     ((eq? name 'boolean) 'boolean)
     ((memq name '(character wide_character wide_wide_character)) 'character)
     ((memq name '(string wide_string wide_wide_string)) 'string)
     (else #f)))
 
-(define (type-spec-category spec)
-  (if (and (pair? spec)
-           (eq? (car spec) 'type-ref)
-           (symbol? (cadr spec))
-           (not (dotted-symbol? (cadr spec))))
-      (predefined-type-category (cadr spec))
-      #f))
+(define (type-name-of-type-spec spec)
+  (and (pair? spec) (eq? (car spec) 'type-ref)
+       (symbol? (cadr spec)) (cadr spec)))
+
+(define (qualified-type-category name)
+  (and (symbol? name)
+       (hash-table-ref/default *qualified-type-categories* name #f)))
+
+(define (type-spec-category spec scope)
+  (let ((name (type-name-of-type-spec spec)))
+    (and name
+         (or (and (not (dotted-symbol? name))
+                  (scope-lookup-type-category scope name))
+             (qualified-type-category name)
+             (predefined-type-category name)))))
+
+(define (type-def-category def scope)
+  (if (not (pair? def))
+      #f
+      (case (car def)
+        ((limited-def)
+         (and (>= (length def) 2) (type-def-category (cadr def) scope)))
+        ((range-def mod-def) 'integer)
+        ((float-def fixed-def) 'real)
+        ((derived-def)
+         (let* ((base (and (>= (length def) 2) (cadr def)))
+                (base-cat (cond
+                            ((and (pair? base) (eq? (car base) 'type-ref))
+                             (type-spec-category base scope))
+                            (else #f)))
+                (digits (and (>= (length def) 3) (list-ref def 2)))
+                (delta (and (>= (length def) 4) (list-ref def 3))))
+           (cond
+             (base-cat base-cat)
+             ((or (and (pair? digits) (not (eq? digits #f)))
+                  (and (pair? delta) (not (eq? delta #f)))) 'real)
+             (else #f))))
+        ((enum-def generic-enum-def) 'discrete)
+        ((private-def extension-private-def) 'private)
+        ((subtype-decl) #f)
+        (else #f))))
+
+(define (collect-decl-type-categories decls scope pkg acc)
+  (cond
+    ((null? decls) acc)
+    ((and (pair? (car decls))
+          (eq? (caar decls) 'private-part))
+     (collect-decl-type-categories
+      (cadr (car decls)) scope pkg
+      (collect-decl-type-categories (cdr decls) scope pkg acc)))
+    ((and (pair? (car decls))
+          (eq? (caar decls) 'package-spec))
+     (let* ((pkg-decl (car decls))
+            (name (and (>= (length pkg-decl) 2) (cadr pkg-decl)))
+            (sub-decls (and (>= (length pkg-decl) 3) (list-ref pkg-decl 2)))
+            (new-pkg (if (and (symbol? name))
+                         (if pkg
+                             (string->symbol
+                              (string-append (symbol->string pkg)
+                                             "."
+                                             (symbol->string name)))
+                             name)
+                         pkg)))
+       (let ((acc (collect-decl-type-categories
+                   (if (list? sub-decls) sub-decls '())
+                   scope new-pkg acc)))
+         (collect-decl-type-categories (cdr decls) scope pkg acc))))
+    (else
+     (let* ((decl (car decls))
+            (name (and (pair? decl) (>= (length decl) 2) (cadr decl)))
+            (binding
+             (cond
+               ((and (pair? decl)
+                     (memq (car decl) '(type-decl subtype-decl)))
+                (let* ((def (if (eq? (car decl) 'subtype-decl)
+                                (and (>= (length decl) 3) (list-ref decl 2))
+                                (and (>= (length decl) 3) (caddr decl))))
+                       (cat (if (eq? (car decl) 'subtype-decl)
+                                (type-spec-category def scope)
+                                (type-def-category def scope))))
+                  (when (and (symbol? name) pkg)
+                    (let ((qualified (string->symbol
+                                      (string-append
+                                       (symbol->string pkg)
+                                       "."
+                                       (symbol->string name)))))
+                      (unless (hash-table-ref/default *qualified-type-categories*
+                                                     qualified #f)
+                        (hash-table-set! *qualified-type-categories* qualified
+                                         cat))))
+                  (and (symbol? name) (cons name cat))))
+               (else #f))))
+       (collect-decl-type-categories
+        (cdr decls) scope pkg
+        (if binding (cons binding acc) acc))))))
+
+
 
 (define (expression-category expr scope)
   (if (not (pair? expr))
       #f
       (case (car expr)
-        ((int real) 'numeric)
+        ((int) 'integer)
+        ((real) 'real)
         ((char) 'character)
         ((string) 'string)
         ((name)
@@ -481,11 +622,11 @@
              ((memq name '(true false)) 'boolean)
              (else
               (let ((type-spec (scope-lookup-value-type scope name)))
-                (and type-spec (type-spec-category type-spec)))))))
+                (and type-spec (type-spec-category type-spec scope)))))))
         (else #f))))
 
 (define (check-expression-category type-spec expr scope label)
-  (let ((declared (type-spec-category type-spec))
+  (let ((declared (type-spec-category type-spec scope))
         (actual (expression-category expr scope)))
     (when (and declared actual (not (eq? declared actual)))
       (check-error

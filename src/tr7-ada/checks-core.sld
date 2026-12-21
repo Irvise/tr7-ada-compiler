@@ -3,8 +3,8 @@
   (export access-type-name? add-declared-name check-error
           collect-unit-object-names constant-decl-access? constant-object?
           declared-names dotted-symbol-suffix dotted-symbol?
-          known-object-name? parameter-list-names remove-names
-          set-access-type-names! set-known-object-names! unwrap-limited-def)
+          collect-unit-type-names known-object-name? known-type-name? parameter-list-names remove-names
+          set-access-type-names! set-known-object-names! set-known-type-names! unwrap-limited-def)
   (import
           (scheme base)
           (scheme char)
@@ -101,6 +101,29 @@
      (collect-object-names (car tree)
                            (collect-object-names (cdr tree) acc)))))
 
+(define (collect-type-names tree acc)
+  (cond
+    ((not (pair? tree)) acc)
+    ((symbol? (car tree))
+     (let* ((tag (car tree))
+            (acc
+             (case tag
+               ((type-decl subtype-decl incomplete-type-decl)
+                (if (and (>= (length tree) 2) (symbol? (cadr tree)))
+                    (cons (cadr tree) acc)
+                    acc))
+               (else acc))))
+       (collect-type-names (cdr tree) acc)))
+    (else
+     (collect-type-names (car tree)
+                         (collect-type-names (cdr tree) acc)))))
+
+(define (collect-unit-type-names units)
+  (let loop ((ts units) (acc '()))
+    (if (null? ts)
+        acc
+        (loop (cdr ts) (collect-type-names (car ts) acc)))))
+
 (define (collect-unit-object-names units)
   (let loop ((ts units) (acc '(true false)))
     (if (null? ts)
@@ -134,6 +157,7 @@
 
 (define *access-type-names* '())
 (define *known-object-names* '())
+(define *known-type-names* '())
 
 (define (set-access-type-names! names)
   (set! *access-type-names* names))
@@ -144,7 +168,13 @@
 (define (set-known-object-names! names)
   (set! *known-object-names* names))
 
+(define (set-known-type-names! names)
+  (set! *known-type-names* names))
+
 (define (known-object-name? name)
   (and (memq name *known-object-names*) #t))
+
+(define (known-type-name? name)
+  (and (memq name *known-type-names*) #t))
 
 ))

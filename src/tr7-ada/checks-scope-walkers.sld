@@ -16,7 +16,8 @@
           (scheme char)
           (only (tr7-ada util) cadddr caddr cddddr package-first-name package-parent-name replace-dotted-first-component)
           (only (tr7-ada checks-core) check-error dotted-symbol-suffix dotted-symbol? parameter-list-names)
-          (only (tr7-ada checks-scope-core) *package-exports* *package-spec-contexts* *private-type-names* *protected-exports* check-expression-category collect-decl-list-names collect-decl-list-public-names collect-decl-list-value-types derived-parent-package discriminant-names dotted-package-prefix list-drop list-head parameter-value-types scope-add-exports scope-add-package scope-add-value-types scope-add-values scope-apply-contexts scope-apply-decl-uses scope-has-type? scope-import-package scope-lookup-body-package scope-lookup-package scope-lookup-value-type scope-lookup-visible-package scope-package-body-exports-transitive scope-package-exports-transitive scope-push-value-frame scope-visible-name?)
+          (only (tr7-ada checks-scope-core) *package-exports* *package-spec-contexts* *private-type-names* *qualified-type-categories* *protected-exports* check-expression-category collect-decl-list-names collect-decl-list-public-names collect-decl-list-value-types collect-decl-type-categories derived-parent-package discriminant-names dotted-package-prefix list-drop list-head parameter-value-types scope-add-exports scope-add-package scope-add-type-categories scope-add-value-types scope-add-values scope-apply-contexts scope-apply-decl-uses scope-has-type? scope-import-package scope-lookup-body-package scope-lookup-package scope-lookup-type-category scope-lookup-value-type scope-lookup-visible-package scope-package-body-exports-transitive scope-package-exports-transitive scope-push-value-frame scope-visible-name? type-def-category type-spec-category)
+          (srfi 69)
           )
   (begin
 
@@ -329,6 +330,8 @@
            (scope (scope-add-exports scope names))
            (scope (scope-add-value-types
                    scope (collect-decl-list-value-types decls)))
+           (scope (scope-add-type-categories
+                   scope (collect-decl-type-categories decls scope *current-package* '())))
            (scope (scope-add-decl-packages scope decls))
            (scope (scope-apply-decl-uses scope decls))
            (scope (scope-add-derived-parent-packages scope decls)))
@@ -428,6 +431,15 @@
                           #f))
                 (local (collect-record-component-names def '()))
                 (inner (scope-add-values scope local)))
+           (when (and name *current-package*)
+             (let ((qualified (string->symbol
+                               (string-append (symbol->string *current-package*)
+                                              "."
+                                              (symbol->string name)))))
+               (unless (hash-table-ref/default *qualified-type-categories*
+                                               qualified #f)
+                 (hash-table-set! *qualified-type-categories* qualified
+                                  (type-def-category def scope)))))
            (when (and name *current-package*
                       (or (and (pair? def) (eq? (car def) 'private-def))
                           (and (pair? def) (eq? (car def) 'extension-private-def))
@@ -435,12 +447,12 @@
                                (>= (length def) 2) (pair? (cadr def))
                                (or (eq? (car (cadr def)) 'private-def)
                                    (eq? (car (cadr def)) 'extension-private-def)))))
-             (set! *private-type-names*
-                   (cons (string->symbol
-                          (string-append (symbol->string *current-package*)
-                                         "."
-                                         (symbol->string name)))
-                         *private-type-names*)))
+             (hash-table-set! *private-type-names*
+                              (string->symbol
+                               (string-append (symbol->string *current-package*)
+                                              "."
+                                              (symbol->string name)))
+                              #t))
            (walk-scope (cdr decl) inner)))
         ((object-decl)
          (let ((type-spec (if (>= (length decl) 4) (list-ref decl 3) #f))
@@ -453,22 +465,9 @@
                                       (symbol? (car (cadr decl))))
                                  (symbol->string (car (cadr decl)))
                                  "?")
-                             "'"))
-             (when (and (pair? type-spec) (eq? (car type-spec) 'type-ref)
-                        (symbol? (cadr type-spec))
-                        (memq (cadr type-spec) *private-type-names*))
-               (let ((allowed?
-                      (and (pair? init) (eq? (car init) 'name)
-                           (let ((its (scope-lookup-value-type
-                                       scope (cadr init))))
-                             (and (pair? its) (eq? (car its) 'type-ref)
-                                  (eq? (cadr its) (cadr type-spec)))))))
-                 (unless allowed?
-                   (check-error
-                    (string-append "invalid initialization of private type '"
-                                   (symbol->string (cadr type-spec))
-                                   "'"))))))
+                             "'")))
            (walk-scope (cddr decl) scope)))
+
         ((generic-object-decl exception-decl)
          (walk-scope (cddr decl) scope))
         ((use-clause use-type-clause use-all-type-clause) #t)
@@ -495,11 +494,22 @@
                 (decls (if (>= (length decl) 3) (list-ref decl 2) '()))
                 (stmts (if (>= (length decl) 4) (list-ref decl 3) '()))
                 (contexts (if (>= (length decl) 5) (list-ref decl 4) '()))
+                (saved-pkg *current-package*)
+                (new-pkg (if (and (symbol? name))
+                             (if *current-package*
+                                 (string->symbol
+                                  (string-append (symbol->string *current-package*)
+                                                 "."
+                                                 (symbol->string name)))
+                                 name)
+                             *current-package*))
                 (inner (scope-package-body-contexts scope name contexts))
                 (spec (and (symbol? name)
                            (scope-package-body-exports-transitive inner name)))
                 (inner (if spec (scope-add-exports inner spec) inner)))
+           (set! *current-package* new-pkg)
            (let ((body-scope (walk-scope-decls decls inner)))
+             (set! *current-package* saved-pkg)
              (walk-scope-stmts stmts body-scope))))
         ((private-part)
          (walk-scope-decls (cadr decl) scope))
@@ -627,10 +637,10 @@
              ((and (pair? expr) (eq? (car expr) 'name))
               (let ((ts (scope-lookup-value-type scope (cadr expr))))
                 (when (and (pair? ts) (eq? (car ts) 'type-ref))
-                  (let ((tname (cadr ts)))
-                    (when (and (symbol? tname)
-                               (memq tname '(float short_float long_float
-                                             long_long_float)))
+                  (let ((cat (type-spec-category ts scope)))
+                    (when (and cat
+                               (not (memq cat '(integer discrete boolean
+                                                  character))))
                       (check-error "case expression is not a discrete type"))))))))
          (walk-scope (cadr stmt) scope)
          (for-each (lambda (alt)
