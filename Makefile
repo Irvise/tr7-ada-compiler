@@ -26,7 +26,7 @@ check-host: host
 test: host
 	tools/run-tests.sh
 
-guile-smoke: host
+guile-smoke:
 	tools/run-guile-smoke.sh
 
 acats: host
