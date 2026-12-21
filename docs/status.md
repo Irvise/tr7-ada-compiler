@@ -8,6 +8,9 @@ on TR7. The counts below are from a clean verification of the current tree.
 ```sh
 make host
 make test
+make acats
+make acats-guile   # ACATS through Guile
+make guile-smoke   # differential corpus through Guile
 ```
 
 `make test` runs every program under GNAT and under `tr7-ada` in isolated
@@ -18,10 +21,10 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-329 passed, 0 failed, 0 skipped
+332 passed, 0 failed, 0 skipped
 ```
 
-Latest full curated ACATS rerun:
+Latest full curated ACATS rerun (TR7 and Guile):
 
 ```
 1113 passed, 0 failed, 0 skipped

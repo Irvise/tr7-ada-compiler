@@ -32,6 +32,10 @@ can resume from this file.
 | R-017 | Zero-argument continuation call `((*task-return*) 'done)` | High | FIXED |
 | R-018 | Overloaded array indexing mishandled enum/index/result types | High | FIXED |
 | R-019 | Index type lost when only a qualified bound names it | Medium | FIXED |
+| R-020 | Guile segfaults building a concatenated array value | High | FIXED |
+| R-021 | Expanded names of generic units recurse into the unit itself | High | FIXED |
+| R-022 | Scope walker assumes proper lists (aspect dotted pairs) | Medium | FIXED |
+| R-023 | Surrogate code points crash mapping domain/range | Medium | FIXED |
 
 ## Findings
 
@@ -345,6 +349,61 @@ can resume from this file.
 - **Fix:** Recover the declared type name from `T'(...)` when the slot is
   empty, and re-home enum bounds onto the declared index type by position.
 
+### R-020 — Guile segfaults building a concatenated array value
+
+- **Location:** `src/tr7-ada/evaluator-operators.sld` (`concat-arrays`).
+- **Evidence:** ACATS C34005A segfaulted under Guile. Reduced to
+  `B := (X & 1.0) /= (1.0, 2.0, 3.0, 1.0);` where `X` is a three-element
+  `Float` array. The crash occurred in the loop copying the scalar operand
+  into the result vector, even with `(vector-set! target 3 0)`, although
+  `target` was a four-element vector. gdb showed the Guile VM reading from an
+  invalid object address; valgrind reported an invalid read in the VM. This
+  appears to be a Guile VM/compiler issue with that `vector-set!` loop shape,
+  not a TR7-visible bug.
+- **Impact:** Full ACATS could not run under Guile.
+- **Fix:** Replace the manual copy loops with `vector-copy!` and
+  `vector-fill!`, which are portable R7RS and avoid the miscompiled path.
+  Regression test `tests/regressions/concat_array_scalar.adb`.
+
+### R-021 — Expanded names of generic units recurse into the unit itself
+
+- **Location:** `src/tr7-ada/evaluator-expression-names.sld`
+  (`own-expanded-name`), `src/tr7-ada/evaluator-calls.sld`
+  (`subprogram-instance-from-formals`), `src/tr7-ada/state.sld`.
+- **Evidence:** ACATS C41307D was killed by OOM under Guile. A capped trace
+  showed an unbounded `CALL m` recursion. Inside a generic unit `M`, `M.S` /
+  `M.T` was looked up as `m.s` / `m.t`; when that failed, the evaluator
+  evaluated the prefix `M`, which is a nullary function, and called it again.
+  The formal object binding was only present under the simple name `S`.
+- **Impact:** Legal expanded names in generic units could recurse forever
+  (host-dependent; TR7 happened to terminate).
+- **Fix:** Bind `M.<formal>` aliases for generic type/object actuals at
+  instantiation, record subprogram instance origins, and resolve `M.X` as a
+  declaration of unit `M` only when `M` is on the call stack. (A wider
+  heuristic for package elaboration broke ACATS C37102B and was removed.)
+
+### R-022 — Scope walker assumes proper lists
+
+- **Location:** `src/tr7-ada/checks-scope-walkers.sld` (`walk-scope-mode`).
+- **Evidence:** ACATS CxA3005/CxA3007 failed under Guile with
+  `Not a list: (pack . #t)` from `for-each`. Aspect associations are dotted
+  pairs like `(pack . #t)`; the generic AST walker iterated them as lists.
+  TR7's `for-each` tolerates improper lists, Guile's does not.
+- **Impact:** Legal aspect specifications could fail static traversal.
+- **Fix:** Walk pairs and their tails explicitly instead of assuming a proper
+  list.
+
+### R-023 — Surrogate code points crash mapping domain/range
+
+- **Location:** `src/tr7-ada/strings-core.sld` (`mapping-selected-chars`).
+- **Evidence:** ACATS CxA4025 failed under Guile with
+  `integer->char: Argument 1 out of range: 55296` while scanning a
+  `Wide_Character` mapping. Guile rejects surrogate code points; TR7 accepts
+  them. The scan called `integer->char` for every mapping position.
+- **Impact:** `To_Domain`/`To_Range` on wide mappings could abort.
+- **Fix:** Only convert positions that the host can represent, and skip
+  unrepresentable positions.
+
 ## Remediation log
 
 Fixes were made as small commits on `main`:
@@ -370,6 +429,10 @@ Fixes were made as small commits on `main`:
 | R-017 | `2fe0117` | `(*task-return* 'done)`; `register-task-owner!` returns an explicit boolean. |
 | R-018 | `2e6db8d`, `1f696cd` | Enum category handling, private full views for the defining package, `range-type` unwrapping, contextual enum compatibility, and exact-result-type preference in index scoring. Verified with ACATS C41320A, C42006A, C54A04A, C87B23A. |
 | R-019 | `2e6db8d` | Index type recovered from a qualified bound and enum bounds re-homed on the declared index type. Verified with ACATS C87B23A. |
+| R-020 | `32e0107` | Replaced the miscompiled copy loop with `vector-copy!`/`vector-fill!`; regression test `concat_array_scalar.adb`. |
+| R-021 | `9e4cb1d` | Generic formal expanded-name aliases + subprogram origin tracking; regression test `generic_expanded_formal.adb`. Verified with ACATS C41307D on TR7 and Guile. |
+| R-022 | `3b97fb0` | Pair-wise AST traversal instead of `for-each` on possibly dotted lists. Verified with ACATS CxA3005/CxA3007 under Guile. |
+| R-023 | `17daf88` | Guard unrepresentable code points in mapping domain/range scans. Verified with ACATS CxA4025 under Guile. |
 
 ### Remaining work (R-008, R-009, R-010)
 
@@ -390,9 +453,11 @@ mixed into the correctness fixes above.
 ## Verification log
 
 - Baseline branch: `main` at `b5db921`.
-- After remediation: differential suite `330 passed, 0 failed, 0 skipped`.
-- Guile smoke suite: `330 passed, 0 failed, 0 hung` (was 214/31 before the
+- After remediation: differential suite `332 passed, 0 failed, 0 skipped`.
+- Guile smoke suite: `332 passed, 0 failed, 0 hung` (was 214/31 before the
   portability fixes).
-- Full curated ACATS: `1113 passed, 0 failed, 0 skipped`.
+- Full curated ACATS on TR7: `1113 passed, 0 failed, 0 skipped`.
+- Full curated ACATS through Guile (`tools/run-acats.sh --guile`, added in
+  `4f10ce7`): `1113 passed, 0 failed, 0 skipped`.
 - Final source commits: `2e6db8d` (index resolution/scoring), `1f696cd`
   (static categories), `f678489` (subtype-chain test).
