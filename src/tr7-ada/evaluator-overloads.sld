@@ -179,7 +179,7 @@
                         (enum-base-name index-type)))))
         (index-value-compatible-with-type? value index-type))))
 (define (index-type-match-score expr index-type env)
-  (if (not index-expr-type-compatible? expr index-type env)
+  (if (not (index-expr-type-compatible? expr index-type env))
       #f
       (let ((value (maybe-eval-for-overload expr env)))
         (cond
