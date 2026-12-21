@@ -21,6 +21,8 @@ an oracle/checker in the test suite, never by the compiler itself.
 make host                       # build build/tr7i from the TR7 submodule
 make test                       # differential suite against GNAT
 make acats                      # run the currently passing ACATS subset
+make acats-guile                # run the ACATS subset through Guile
+make guile-smoke                # run the differential corpus through Guile
 tools/tr7-ada examples/hello.adb
 tools/tr7-ada --check file.adb  # parse + static legality checks
 tools/tr7-ada --ast file.adb    # dump the parsed AST

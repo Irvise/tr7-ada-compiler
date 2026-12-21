@@ -3,11 +3,22 @@
 #
 # ACATS is vendored under third_party/acats. Point ACATS_DIR at another
 # checkout if desired, then pass one or more test prefixes (for example
-# c3a0010).
+# c3a0010). Use --guile to run the tests through Guile instead of the TR7 host.
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 ACATS_DIR=${ACATS_DIR:-$ROOT/third_party/acats}
+GUILE=${GUILE:-guile}
+RUNNER=tr7
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --guile) RUNNER=guile; shift ;;
+    --tr7) RUNNER=tr7; shift ;;
+    --) shift; break ;;
+    -*) echo "run-acats: unknown option '$1'" >&2; exit 2 ;;
+    *) break ;;
+  esac
+done
 [ -d "$ACATS_DIR" ] || { echo "ACATS not found; set ACATS_DIR" >&2; exit 2; }
 if [ $# -eq 0 ]; then
   [ -f "$ROOT/tests/acats/passing.txt" ] || {
@@ -16,8 +27,15 @@ if [ $# -eq 0 ]; then
 fi
 
 . "$ROOT/tools/common.sh"
-require_tr7_host
-init_job_runner "$(basename "$0")" tr7-ada-acats
+if [ "$RUNNER" = tr7 ]; then
+  require_tr7_host
+else
+  if ! command -v "$GUILE" >/dev/null 2>&1; then
+    echo "run-acats: $GUILE not found" >&2
+    exit 2
+  fi
+fi
+init_job_runner "$(basename "$0")" "tr7-ada-acats-$RUNNER"
 
 mkdir -p "$TMP/res" "$TMP/jobs"
 
@@ -27,6 +45,14 @@ for support in report.ads report.adb impdef.ada impdef.adb; do
     exit 2
   fi
 done
+
+run_compiler() {
+  if [ "$RUNNER" = guile ]; then
+    "$GUILE" --r7rs -L "$ROOT/src" -s "$ROOT/src/ada-run.scm" "$@"
+  else
+    "$ROOT/tools/tr7-ada" "$@"
+  fi
+}
 
 run_acats_test() {
   idx=$1
@@ -83,7 +109,7 @@ run_acats_test() {
   files="$files $out/report.ads $out/report.adb"
 
   # shellcheck disable=SC2086
-  if (cd "$out" && "$ROOT/tools/tr7-ada" $files >"$base.out" 2>&1); then
+  if (cd "$out" && run_compiler $files >"$base.out" 2>&1); then
     if grep -q '^FAILED' "$base.out"; then
       {
         echo "$test: FAIL (test reported FAILED)"
