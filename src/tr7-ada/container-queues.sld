@@ -101,16 +101,18 @@
           (raise (list 'container-queue-block kind))))))
 
 (define (queue-wake! info queue kind)
+  ;; Pending wakes are kept in the order they will be resumed. Prepending
+  ;; this wake's tasks copies only the newly woken tasks, never the backlog.
   (let ((tasks (queue-waiters queue kind)))
     (when (pair? tasks)
       (queue-set-waiters! queue kind '())
       (set! *container-pending-wakes*
-            (append *container-pending-wakes* (reverse tasks))))))
+            (append tasks *container-pending-wakes*)))))
 
 (define (container-take-pending-wakes!)
   (let ((tasks *container-pending-wakes*))
     (set! *container-pending-wakes* '())
-    (reverse tasks)))
+    tasks))
 
 (define (queue-before? info a b)
   (container-sort-less? (queue-info-before info) a b))
