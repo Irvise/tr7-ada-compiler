@@ -1,6 +1,7 @@
 ;;; AST traversal walkers for declarations, statements, expressions and generic formals.
 (define-library (tr7-ada checks-scope-walkers)
-  (export *generic-body-formals*
+  (export generic-body-formals-entry
+          set-generic-body-formals!
           collect-package-spec-contexts
           find-package-exports-by-name
           scope-add-ancestor-packages
@@ -16,7 +17,7 @@
           (scheme char)
           (only (tr7-ada util) cadddr caddr cddddr package-first-name package-parent-name replace-dotted-first-component)
           (only (tr7-ada checks-core) check-error dotted-symbol-suffix dotted-symbol? parameter-list-names)
-          (only (tr7-ada checks-scope-core) *package-exports* *package-spec-contexts* *private-type-names* *qualified-type-categories* *protected-exports* check-expression-category collect-decl-list-names collect-decl-list-public-names collect-decl-list-value-types collect-decl-type-categories derived-parent-package discriminant-names dotted-package-prefix list-drop list-head parameter-value-types scope-add-exports scope-add-package scope-add-type-categories scope-add-value-types scope-add-values scope-apply-contexts scope-apply-decl-uses scope-has-type? scope-import-package scope-lookup-body-package scope-lookup-package scope-lookup-type-category scope-lookup-value-type scope-lookup-visible-package scope-package-body-exports-transitive scope-package-exports-transitive scope-push-value-frame scope-visible-name? type-def-category type-spec-category)
+          (only (tr7-ada checks-scope-core) *package-exports* *package-spec-contexts* *private-type-names* *qualified-type-categories* *protected-exports* check-expression-category collect-decl-list-names collect-decl-list-public-names collect-decl-list-value-types collect-decl-type-categories derived-parent-package discriminant-names dotted-package-prefix list-drop list-head parameter-value-types scope-add-exports scope-add-package scope-add-type-categories scope-add-value-types scope-add-values scope-apply-contexts scope-apply-decl-uses scope-has-type? scope-import-package scope-lookup-body-package scope-lookup-package scope-lookup-type-category scope-lookup-value-type scope-lookup-visible-package scope-package-body-exports-transitive scope-package-exports-transitive scope-push-value-frame scope-visible-name? type-def-category type-spec-category package-spec-contexts-entry)
           (srfi 69)
           )
   (begin
@@ -242,7 +243,7 @@
 (define (scope-package-body-contexts scope name contexts)
   (let* ((spec-contexts
           (let ((entry (and (symbol? name)
-                            (assq name *package-spec-contexts*))))
+                            (package-spec-contexts-entry name))))
             (and entry (cdr entry))))
          (scope (scope-apply-contexts scope spec-contexts))
          (scope (scope-apply-contexts scope contexts)))
@@ -292,6 +293,10 @@
               (loop (cdr ds) acc))))))
 
 (define *generic-body-formals* '())
+
+(define (set-generic-body-formals! v) (set! *generic-body-formals* v))
+
+(define (generic-body-formals-entry name) (assq name *generic-body-formals*))
 
 (define (task-decl-entry-names decl)
   (let ((entries (and (>= (length decl) 3) (caddr decl))))

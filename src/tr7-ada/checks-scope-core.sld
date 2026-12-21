@@ -51,6 +51,21 @@
           scope-lookup-visible-package
           scope-package-body-exports-transitive
           scope-package-exports-transitive
+          set-known-package-names!
+          set-package-body-exports!
+          set-package-derived-parents!
+          set-package-exports!
+          set-package-spec-contexts!
+          set-package-spec-uses!
+          set-private-type-names!
+          set-protected-exports!
+          set-qualified-type-categories!
+          set-unit-contexts!
+          set-unit-decl-exports!
+          unit-contexts-entry
+          unit-decl-exports-entry
+          package-spec-contexts-entry
+          package-spec-uses-entry
           scope-push-value-frame
           scope-visible-name?
           static-check-use
@@ -365,6 +380,23 @@
 (define *unit-decl-exports* '())
 
 (define *protected-exports* '())
+
+(define (set-known-package-names! v) (set! *known-package-names* v))
+(define (set-package-exports! v) (set! *package-exports* v))
+(define (set-package-body-exports! v) (set! *package-body-exports* v))
+(define (set-package-spec-uses! v) (set! *package-spec-uses* v))
+(define (set-package-spec-contexts! v) (set! *package-spec-contexts* v))
+(define (set-package-derived-parents! v) (set! *package-derived-parents* v))
+(define (set-unit-contexts! v) (set! *unit-contexts* v))
+(define (set-unit-decl-exports! v) (set! *unit-decl-exports* v))
+(define (set-private-type-names! v) (set! *private-type-names* v))
+(define (set-qualified-type-categories! v) (set! *qualified-type-categories* v))
+(define (set-protected-exports! v) (set! *protected-exports* v))
+
+(define (unit-contexts-entry name) (assq name *unit-contexts*))
+(define (unit-decl-exports-entry name) (assq name *unit-decl-exports*))
+(define (package-spec-uses-entry name) (assq name *package-spec-uses*))
+(define (package-spec-contexts-entry name) (assq name *package-spec-contexts*))
 
 (define (make-scope values types)
   (list (list values types '() '() '())))

@@ -9,8 +9,8 @@
           (srfi 69)
           (only (tr7-ada util) cadddr caddr)
           (only (tr7-ada checks-core) collect-unit-object-names collect-unit-type-names set-access-type-names! set-known-object-names! set-known-type-names!)
-          (only (tr7-ada checks-scope-core) *known-package-names* *package-body-exports* *package-derived-parents* *package-exports* *package-spec-contexts* *package-spec-uses* *predefined-type-names* *predefined-value-names* *protected-exports* *qualified-type-categories* *unit-contexts* *unit-decl-exports* collect-decl-list-names collect-decl-type-categories collect-package-body-exports collect-package-derived-parents collect-package-exports collect-package-spec-uses collect-protected-exports collect-unit-access-type-names collect-unit-package-names decl-direct-value-names make-scope scope-add-exports scope-add-package scope-add-type-categories scope-add-values scope-apply-contexts scope-apply-decl-uses scope-import-package scope-lookup-package scope-package-body-exports-transitive static-check-use static-check-use-type)
-          (only (tr7-ada checks-scope-walkers) *generic-body-formals* collect-package-spec-contexts find-package-exports-by-name scope-add-ancestor-packages scope-add-decl-packages scope-add-generic-formal-packages scope-package-body-contexts walk-scope-decl walk-scope-decls walk-scope-mode walk-scope-stmts)
+          (only (tr7-ada checks-scope-core) *predefined-type-names* *predefined-value-names* collect-decl-list-names collect-decl-type-categories collect-package-body-exports collect-package-derived-parents collect-package-exports collect-package-spec-uses collect-protected-exports collect-unit-access-type-names collect-unit-package-names decl-direct-value-names make-scope scope-add-exports scope-add-package scope-add-type-categories scope-add-values scope-apply-contexts scope-apply-decl-uses scope-import-package scope-lookup-package scope-package-body-exports-transitive set-known-package-names! set-package-body-exports! set-package-derived-parents! set-package-exports! set-package-spec-contexts! set-package-spec-uses! set-private-type-names! set-protected-exports! set-qualified-type-categories! set-unit-contexts! set-unit-decl-exports! static-check-use static-check-use-type unit-contexts-entry unit-decl-exports-entry package-spec-uses-entry)
+          (only (tr7-ada checks-scope-walkers) generic-body-formals-entry set-generic-body-formals! collect-package-spec-contexts find-package-exports-by-name scope-add-ancestor-packages scope-add-decl-packages scope-add-generic-formal-packages scope-package-body-contexts walk-scope-decl walk-scope-decls walk-scope-mode walk-scope-stmts)
           )
   (begin
 
@@ -79,19 +79,21 @@
     acc))
 
 (define (collect-unit-metadata units)
-  (for-each
-   (lambda (unit)
-     (if (not (eq? (car unit) 'separate-unit))
-         (let ((name (top-unit-name unit)))
-           (if name
-               (begin
-                 (set! *unit-contexts*
-                       (cons (cons name (scope-unit-contexts unit))
-                             *unit-contexts*))
-                 (set! *unit-decl-exports*
-                       (cons (cons name (top-unit-decl-exports unit))
-                             *unit-decl-exports*)))))))
-   units))
+  (let loop ((us units) (contexts '()) (decl-exports '()))
+    (if (null? us)
+        (begin
+          (set-unit-contexts! contexts)
+          (set-unit-decl-exports! decl-exports))
+        (let ((unit (car us)))
+          (if (eq? (car unit) 'separate-unit)
+              (loop (cdr us) contexts decl-exports)
+              (let ((name (top-unit-name unit)))
+                (if name
+                    (loop (cdr us)
+                          (cons (cons name (scope-unit-contexts unit)) contexts)
+                          (cons (cons name (top-unit-decl-exports unit))
+                                decl-exports))
+                    (loop (cdr us) contexts decl-exports))))))))
 
 (define (walk-scope-unit unit root)
   (let* ((contexts (scope-unit-contexts unit))
@@ -104,7 +106,7 @@
               (generic-entry
                (and (pair? decl)
                     (symbol? (cadr decl))
-                    (assq (cadr decl) *generic-body-formals*)))
+                    (generic-body-formals-entry (cadr decl))))
               (scope (if generic-entry
                          (scope-add-exports
                           scope
@@ -162,7 +164,7 @@
               (contexts (if (>= (length unit) 5)
                             (list-ref unit 4) '()))
               (generic-entry (and (symbol? name)
-                                  (assq name *generic-body-formals*)))
+                                  (generic-body-formals-entry name)))
               (scope (if generic-entry
                          (scope-add-exports
                           scope
@@ -185,7 +187,7 @@
                          (scope-add-exports scope spec)
                          scope))
               (spec-uses (and (symbol? name)
-                              (assq name *package-spec-uses*)))
+                              (package-spec-uses-entry name)))
               (scope (if spec-uses
                          (let loop ((us (cdr spec-uses)))
                            (if (null? us)
@@ -200,11 +202,11 @@
       ((separate-unit)
        (let* ((parent (cadr unit))
               (ctx-entry (and (symbol? parent)
-                              (assq parent *unit-contexts*)))
+                              (unit-contexts-entry parent)))
               (parent-contexts (and ctx-entry (cdr ctx-entry)))
               (scope (scope-apply-contexts root parent-contexts))
               (decl-entry (and (symbol? parent)
-                               (assq parent *unit-decl-exports*)))
+                               (unit-decl-exports-entry parent)))
               (scope (if decl-entry
                          (scope-add-exports scope (cdr decl-entry))
                          scope))
@@ -220,61 +222,61 @@
 (define (run-scope-pass! units)
   (set-known-object-names! (collect-unit-object-names units))
   (set-known-type-names! (collect-unit-type-names units))
-  (set! *known-package-names* (collect-unit-package-names units))
+  (set-known-package-names! (collect-unit-package-names units))
   (set-access-type-names! (collect-unit-access-type-names units))
-  (set! *package-exports*
-        (let loop ((ts units) (acc '()))
-          (if (null? ts)
-              acc
-              (loop (cdr ts)
-                    (collect-package-exports (car ts) acc)))))
-  ;; Add exports for top-level package instantiations/renames using their
-  ;; target generic/package exports.
-  (for-each
-   (lambda (unit)
-     (case (car unit)
-       ((package-instantiation package-rename)
-        (let* ((name (cadr unit))
-               (target (caddr unit))
-               (exports (find-package-exports-by-name target)))
-          (when (and (symbol? name) exports
-                     (not (assq name *package-exports*)))
-            (set! *package-exports*
-                  (cons (cons name exports) *package-exports*)))))
-       (else #t)))
-   units)
-  (set! *package-body-exports*
+  (let ((exports
+         (let loop ((ts units) (acc '()))
+           (if (null? ts)
+               acc
+               (loop (cdr ts)
+                     (collect-package-exports (car ts) acc))))))
+    ;; Add exports for top-level package instantiations/renames using their
+    ;; target generic/package exports.
+    (for-each
+     (lambda (unit)
+       (case (car unit)
+         ((package-instantiation package-rename)
+          (let* ((name (cadr unit))
+                 (target (caddr unit))
+                 (target-exports (find-package-exports-by-name target)))
+            (when (and (symbol? name) target-exports
+                       (not (assq name exports)))
+              (set! exports (cons (cons name target-exports) exports)))))
+         (else #t)))
+     units)
+    (set-package-exports! exports))
+  (set-package-body-exports!
         (let loop ((ts units) (acc '()))
           (if (null? ts)
               acc
               (loop (cdr ts)
                     (collect-package-body-exports (car ts) acc)))))
-  (set! *package-spec-uses*
+  (set-package-spec-uses!
         (let loop ((ts units) (acc '()))
           (if (null? ts)
               acc
               (loop (cdr ts)
                     (collect-package-spec-uses (car ts) acc)))))
-  (set! *package-spec-contexts*
+  (set-package-spec-contexts!
         (let loop ((ts units) (acc '()))
           (if (null? ts)
               acc
               (loop (cdr ts)
                     (collect-package-spec-contexts (car ts) acc)))))
-  (set! *package-derived-parents*
+  (set-package-derived-parents!
         (let loop ((ts units) (acc '()))
           (if (null? ts)
               acc
               (loop (cdr ts)
                     (collect-package-derived-parents (car ts) acc)))))
-  (set! *unit-contexts* '())
-  (set! *unit-decl-exports* '())
-  (set! *private-type-names* (make-hash-table eq? hash))
-  (set! *qualified-type-categories* (make-hash-table eq? hash))
-  (set! *generic-body-formals*
+  (set-unit-contexts! '())
+  (set-unit-decl-exports! '())
+  (set-private-type-names! (make-hash-table eq? hash))
+  (set-qualified-type-categories! (make-hash-table eq? hash))
+  (set-generic-body-formals!
         (collect-generic-subprogram-formals units))
   (collect-unit-metadata units)
-  (set! *protected-exports*
+  (set-protected-exports!
         (let loop ((ts units) (acc '()))
           (if (null? ts)
               acc
