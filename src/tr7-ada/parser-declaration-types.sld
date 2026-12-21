@@ -38,7 +38,7 @@
                        (begin (advance-token!) (nloop (cons (expect-ident!) ns)))
                        (reverse ns)))))
       (expect-value! ":")
-      (let ((type (parse-type-spec))
+      (let* ((type (parse-type-spec))
             (default (if (accept-value! ":=") (parse-expression) #f)))
         (let ((items (map (lambda (n) (list n type default)) names)))
           (cond
@@ -62,7 +62,7 @@
 
 (define (parse-type-declaration)
   (expect-keyword! 'type)
-  (let ((name (expect-ident!))
+  (let* ((name (expect-ident!))
         (discriminants
          (cond
            ((and (peek-value? "(")
@@ -92,7 +92,7 @@
              ((accept-keyword! 'abstract)
               (cond
                 ((accept-keyword! 'new)
-                 (let ((base (parse-type-spec))
+                 (let* ((base (parse-type-spec))
                        (extras (parse-progenitors)))
                    (expect-keyword! 'with)
                    (cond
@@ -151,13 +151,13 @@
               (let ((kind (if (accept-keyword! 'procedure)
                               'procedure
                               (begin (expect-keyword! 'function) 'function))))
-                (let ((params (if (peek-value? "(") (parse-parameter-list) '()))
+                (let* ((params (if (peek-value? "(") (parse-parameter-list) '()))
                       (ret (if (and (eq? kind 'function)
                                     (accept-keyword! 'return))
                                (parse-type-spec) #f)))
                   (list 'access-subprogram-def params ret))))
              ((accept-keyword! 'new)
-              (let ((base (parse-type-spec))
+              (let* ((base (parse-type-spec))
                     (extras (parse-progenitors))
                     (digits #f) (delta #f) (low #f) (high #f))
                 (cond ((accept-keyword! 'digits)
@@ -307,7 +307,7 @@
                            (reverse ns)))))
           (expect-value! ":")
           (accept-keyword! 'aliased)
-          (let ((type (parse-type-spec))
+          (let* ((type (parse-type-spec))
                 (default (if (accept-value! ":=") (parse-expression) #f)))
             (expect-value! ";")
             (loop (append acc
@@ -397,7 +397,7 @@
                     (if (and (peek-keyword? 'end)
                              (token-is-keyword? (peek-token-n 1) 'record))
                         (reverse components)
-                        (let ((names
+                        (let* ((names
                                (let loop-names ((names (list (parse-selected-name))))
                                  (if (accept-value! ",")
                                      (loop-names (cons (parse-selected-name)

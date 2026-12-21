@@ -108,7 +108,7 @@
             (expect-value! ";")
             (list 'protected-body-decl name (reverse items)))))))
     ((accept-keyword! 'type)
-     (let ((name (expect-ident!))
+     (let* ((name (expect-ident!))
            (discriminants
             (if (peek-value? "(")
                 (parse-discriminant-list)
@@ -129,7 +129,7 @@
                (list 'protected-type-decl name discriminants
                      ops components priority))))))
     (else
-     (let ((name (expect-ident!))
+     (let* ((name (expect-ident!))
            (discriminants
             (if (peek-value? "(")
                 (parse-discriminant-list)

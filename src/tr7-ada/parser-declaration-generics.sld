@@ -26,7 +26,7 @@
                            (reverse ns)))))
           (expect-value! ":")
           (accept-keyword! 'aliased)
-          (let ((mode (cond
+          (let* ((mode (cond
                         ((accept-keyword! 'in)
                          (if (accept-keyword! 'out) 'in-out 'in))
                         ((accept-keyword! 'out) 'out)

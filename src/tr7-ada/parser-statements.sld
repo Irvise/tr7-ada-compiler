@@ -74,7 +74,7 @@
     (let* ((alt
             (cond
               ((peek-keyword? 'accept)
-               (let ((accept (parse-accept-statement))
+               (let* ((accept (parse-accept-statement))
                      (tail (parse-statements '(or else end))))
                  (if (null? tail)
                      accept
@@ -198,7 +198,7 @@
      (parse-block-body '()))
     ((peek-keyword? 'raise)
      (advance-token!)
-     (let ((exception (if (peek-ident?) (parse-name) #f))
+     (let* ((exception (if (peek-ident?) (parse-name) #f))
            (message (if (accept-keyword! 'with) (parse-expression) #f)))
        (expect-value! ";")
        (list 'raise-stmt exception message)))
@@ -263,7 +263,7 @@
   (expect-keyword! 'for)
   (let ((var (expect-ident!)))
     (if (accept-keyword! 'of)
-        (let ((reverse? (accept-keyword! 'reverse))
+        (let* ((reverse? (accept-keyword! 'reverse))
               (sequence (parse-expression)))
           (expect-keyword! 'loop)
           (let ((body (parse-statements '(end))))
@@ -274,7 +274,7 @@
             (list 'for-of var reverse? sequence body)))
         (begin
           (expect-keyword! 'in)
-          (let ((reverse? (accept-keyword! 'reverse))
+          (let* ((reverse? (accept-keyword! 'reverse))
                 (range (parse-range-expression)))
             (expect-keyword! 'loop)
           (let ((body (parse-statements '(end))))

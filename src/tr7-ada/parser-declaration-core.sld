@@ -116,7 +116,7 @@
                      (begin (advance-token!) (loop (cons (expect-ident!) ns)))
                      (reverse ns)))))
     (expect-value! ":")
-    (let ((leading-aliased (accept-keyword! 'aliased))
+    (let* ((leading-aliased (accept-keyword! 'aliased))
           (is-constant (accept-keyword! 'constant)))
       (accept-keyword! 'aliased)
       (cond
