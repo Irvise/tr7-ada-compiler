@@ -125,8 +125,13 @@
        (for-each (lambda (x) (walk-scope-mode x scope #f)) head)
        (walk-scope-mode rest scope #t)))
     (else
-     (for-each (lambda (x) (walk-scope-mode x scope generic-actual?))
-               tree))))
+     ;; ASTs may contain dotted pairs (for example aspect associations
+     ;; like (pack . #t)); walk pairs and their tails instead of assuming a
+     ;; proper list, which for-each requires.
+     (let loop ((rest tree))
+       (when (pair? rest)
+         (walk-scope-mode (car rest) scope generic-actual?)
+         (loop (cdr rest)))))))
 
 (define (walk-param-decls params scope)
   (for-each
