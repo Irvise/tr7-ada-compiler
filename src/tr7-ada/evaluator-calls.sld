@@ -18,7 +18,7 @@
           (scheme inexact)
           (srfi 69)
           (only (tr7-ada util) ada-internal-error cadddr caddr cddddr display-to-string)
-          (only (tr7-ada state) *assignment-target-location* *call-stack* *generic-formal-type-names* *invoke-mapping-function* *package-frames* *return-type* *tagged-type-parents* *trace?*)
+          (only (tr7-ada state) *assignment-target-location* *call-stack* *generic-formal-type-names* *invoke-mapping-function* *package-frames* *return-type* *tagged-type-parents* *trace?* record-subprogram-origin!)
           (only (tr7-ada values) builtin-function builtin? current-accessibility-level location-accessibility location-get location-identity location-set! location-type make-cell make-location make-overload-set make-procedure mark-primitive! overload-set-procs overload-set? procedure-body procedure-decls procedure-env procedure-forward? procedure-name procedure-params procedure-primitive? procedure-return procedure-value? raise-constraint! raise-program-error! register-derived-procedure! set-accessibility-level! type-name)
           (only (tr7-ada types) access-type-designated access-type-null-excluding? access-type? access-value-cell access-value? array-type-dims array-type? array-value-dims array-value? dim-unbounded? enum-type? make-access-type null-access null-access? record-type? record-value-set-constrained! record-value? scalar-type? task-value-done? task-value?)
           (only (tr7-ada env) define-object! define-proc! define-type! expand-package-alias find-package-frame frame-slot hidden-name? import-package! lookup-object lookup-proc lookup-proc-local lookup-type make-frame mirror-package! procedure-hidden? procedure-profile-matches? procedure-same-profile? register-package-frame! symbol-last-suffix)
@@ -229,6 +229,12 @@
               "' is not an instance of '"
               (symbol->string formal-target) "'")))
           (list pkg-name pkg-frame)))))
+(define (generic-expanded-name unit-name name)
+  (and (symbol? unit-name) (symbol? name)
+       (string->symbol
+        (string-append (symbol->string unit-name) "."
+                       (symbol->string name)))))
+
 (define (subprogram-instance-from-formals target formals actual-specs env name)
   (let* ((expanded (expand-generic-formals formals))
          (n (length expanded))
@@ -274,7 +280,10 @@
                 (check (+ i 1))
                 (ada-internal-error "generic actual count mismatch")))))
     (let* ((clone-env (extend-env (procedure-env target)))
+           (unit-name (procedure-name target))
            (subst '()))
+      (when (symbol? unit-name)
+        (record-subprogram-origin! name unit-name))
       (let loop ((i 0))
         (when (< i n)
           (let* ((formal (list-ref expanded i))
@@ -287,6 +296,9 @@
                        (resolve-type-spec
                         (generic-type-actual-spec spec) env)))
                  (define-type! fname actual-type clone-env)
+                 (let ((expanded (generic-expanded-name unit-name fname)))
+                   (when expanded
+                     (define-type! expanded actual-type clone-env)))
                  (set! subst (cons (cons fname actual-type) subst))))
               ((eq? tag 'object)
                (let* ((oname (cadr formal))
@@ -301,8 +313,11 @@
                            default
                            (generic-actual-expression spec))))
                  (if (memq mode '(out in-out))
-                     (define-object! oname (eval-lvalue actual-expr env)
-                                     clone-env)
+                     (let ((location (eval-lvalue actual-expr env)))
+                       (define-object! oname location clone-env)
+                       (let ((expanded (generic-expanded-name unit-name oname)))
+                         (when expanded
+                           (define-object! expanded location clone-env))))
                      (let ((value
                             (copy-value
                              (require-type
@@ -313,9 +328,11 @@
                        (when (record-value? value)
                          (record-value-set-constrained! value #t))
                        (register-string-bound-for-type! type value)
-                       (define-object! oname
-                                       (make-cell type #f value)
-                                       clone-env)))))
+                       (let ((cell (make-cell type #f value)))
+                         (define-object! oname cell clone-env)
+                         (let ((expanded (generic-expanded-name unit-name oname)))
+                           (when expanded
+                             (define-object! expanded cell clone-env))))))))
               ((eq? tag 'package)
                (let* ((formal-name (cadr formal))
                       (spec (vector-ref slots i))
@@ -408,17 +425,26 @@
                            (loop (cdr names) (cons (car names) acc)))
                           (else (loop (cdr names) acc)))))
          (subst (map cons formals actuals))
+         (unit-name (procedure-name target))
          (clone-env (extend-env (procedure-env target))))
+    (when (symbol? unit-name)
+      (record-subprogram-origin! name unit-name))
     (if (not (= (length formals) (length actuals)))
         (ada-internal-error "generic actual count mismatch"))
     (for-each (lambda (pair)
-                (define-type! (car pair) (cdr pair) clone-env))
+                (define-type! (car pair) (cdr pair) clone-env)
+                (let ((expanded (generic-expanded-name unit-name (car pair))))
+                  (when expanded
+                    (define-type! expanded (cdr pair) clone-env))))
               subst)
     (when (pair? object-actuals)
       (for-each
        (lambda (entry)
-         (define-object! (car entry)
-                         (make-cell #f #t (cdr entry)) clone-env))
+         (let ((cell (make-cell #f #t (cdr entry))))
+           (define-object! (car entry) cell clone-env)
+           (let ((expanded (generic-expanded-name unit-name (car entry))))
+             (when expanded
+               (define-object! expanded cell clone-env)))))
        (car object-actuals)))
     (define-object! '*generic-instance*
                     (make-cell #f #f #t) clone-env)

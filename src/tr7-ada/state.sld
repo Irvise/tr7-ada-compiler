@@ -73,6 +73,9 @@
     *separate-units*
     *generic-package-templates*
     *package-instance-origins*
+    subprogram-instance-origin
+    record-subprogram-origin!
+    reset-subprogram-origins!
     *generic-subprogram-formals*
     *task-waits*
     *task-pending-calls*
@@ -179,6 +182,7 @@
     (define *separate-units* '())
     (define *generic-package-templates* '())
     (define *package-instance-origins* '())
+    (define *subprogram-instance-origins* '())
     (define *generic-subprogram-formals* '())
     (define *task-waits* '())
     (define *task-pending-calls* '())
@@ -217,6 +221,19 @@
                   (set! *object-address-counter* address)
                   (hash-table-set! *object-addresses* location address)
                   address)))))
+
+    (define (subprogram-instance-origin name)
+      (let ((entry (and (symbol? name)
+                        (assq name *subprogram-instance-origins*))))
+        (and entry (cdr entry))))
+
+    (define (record-subprogram-origin! name origin)
+      (when (and (symbol? name) (symbol? origin))
+        (set! *subprogram-instance-origins*
+              (cons (cons name origin) *subprogram-instance-origins*))))
+
+    (define (reset-subprogram-origins!)
+      (set! *subprogram-instance-origins* '()))
 
     (define (reset-object-identity!)
       (set! *object-address-counter* 0)

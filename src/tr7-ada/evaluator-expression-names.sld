@@ -18,8 +18,8 @@
           (scheme file)
           (scheme inexact)
           (srfi 69)
-          (only (tr7-ada util) ada-internal-error cadddr caddr display-to-string)
-          (only (tr7-ada state) *current-stmt* *implicit-dereference-discriminants* *tagged-type-parents*)
+          (only (tr7-ada util) ada-internal-error cadddr caddr display-to-string package-parent-name)
+          (only (tr7-ada state) *call-stack* *current-stmt* *implicit-dereference-discriminants* *tagged-type-parents* subprogram-instance-origin)
           (only (tr7-ada values) ada-exception-condition? any builtin? location-get location-type make-location make-overload-set make-procedure overload-set-procs overload-set? procedure-forward? procedure-params procedure-return procedure-value? raise-constraint! type-name)
           (only (tr7-ada types) access-type-designated access-type? access-value-cell access-value-type access-value? class-wide-base class-wide-type? container-cursor-type? container-cursor-value-type container-cursor-value? container-vector-type? container-vector-value-type container-vector-value? dereference-access make-access-type make-access-value null-access? protected-value? record-field-location record-type? record-value-fields record-value-type record-value? task-type? task-value?)
           (only (tr7-ada env) lookup-object lookup-proc lookup-type symbol-last-suffix)
@@ -452,6 +452,32 @@
       (let ((loc (record-implicit-dereference-location base)))
         (location-get loc))
       base))
+(define (own-expanded-name full env)
+  ;; Inside a subprogram M, M.X denotes the declaration X of M when X is
+  ;; visible, not a recursive call of a nullary M.
+  (let* ((suffix (symbol-last-suffix full))
+         (prefix (and suffix (package-parent-name full)))
+         (on-stack?
+          (lambda (name)
+            (let loop ((stack *call-stack*))
+              (cond ((null? stack) #f)
+                    ((eq? name
+                          (or (subprogram-instance-origin (car stack))
+                              (car stack)))
+                     #t)
+                    (else (loop (cdr stack))))))))
+    (and suffix
+         (symbol? prefix)
+         (on-stack? prefix)
+         (let ((location (lookup-object suffix env)))
+           (cond
+             (location (cons #t (location-get location)))
+             ((lookup-proc suffix env)
+              (cons #t (nullary-function-call (lookup-proc suffix env) env)))
+             ((lookup-type suffix env)
+              (cons #t (lookup-type suffix env)))
+             (else #f))))))
+
 (define (eval-select expr env)
   (let ((full (dotted-name expr)))
     (if full
@@ -462,6 +488,9 @@
              (nullary-function-call (lookup-proc full env) env))
             ((lookup-type full env) (lookup-type full env))
             (else
+             (let ((own (own-expanded-name full env)))
+               (if own
+                   (cdr own)
              (let* ((raw-base (guard (e ((ada-exception-condition? e)
                                         (raise e))
                                        (#t 'failed))
@@ -518,7 +547,7 @@
                             (ada-internal-error
                              (string-append "cannot select component "
                                             (symbol->string
-                                             (caddr expr)))))))))))))
+                                             (caddr expr)))))))))))))))
         (let* ((prefix-expr (cadr expr))
                (raw-base (eval-expr prefix-expr env))
                (base (if (record-value? raw-base)
