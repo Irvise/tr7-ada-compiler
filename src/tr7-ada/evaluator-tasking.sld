@@ -82,12 +82,14 @@
       (else (let ((parent (derived-type-parent name)))
               (and parent (loop parent)))))))
 (define (register-task-owner! task frame)
-  (when (and (task-value? task) frame)
-    (let ((entry (assq task *task-owner-frames*)))
-      (if entry
-          (set-cdr! entry frame)
-          (set! *task-owner-frames*
-                (cons (cons task frame) *task-owner-frames*))))))
+  (if (and (task-value? task) frame)
+      (let ((entry (assq task *task-owner-frames*)))
+        (if entry
+            (set-cdr! entry frame)
+            (set! *task-owner-frames*
+                  (cons (cons task frame) *task-owner-frames*)))
+        #t)
+      #f))
 (define (task-owned-by-frame? task frame)
   (let ((entry (and (task-value? task) (assq task *task-owner-frames*))))
     (and entry (eq? (cdr entry) frame))))
@@ -185,7 +187,7 @@
                     (let ((signal (execute-body body task-env)))
                       (when (eq? signal 'normal)
                         (complete-task! task))
-                      ((*task-return*) 'done)))))))
+                      (*task-return* 'done)))))))
           (set-active-priority! saved-active)
           (set! *current-task* saved-task)
           (set! *current-task-entry* saved-entry)
@@ -405,7 +407,7 @@
                               (ada-internal-error
                                "invalid control signal in task body"))
                           (complete-task! task)
-                          ((*task-return*) 'done)))))))))
+                          (*task-return* 'done)))))))))
         (if (and (task-value-waiting? task)
                  (task-wait-info task))
             (if saved-task
