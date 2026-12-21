@@ -29,7 +29,7 @@
           (only (tr7-ada exact-numbers) exact-rational?)
           (only (tr7-ada numeric-support) numeric-real?)
           (only (tr7-ada values) any boolean-value? builtin-name builtin? exact-integer-value? flonum-value? location-type overload-set-procs overload-set? procedure-body procedure-forward? procedure-params procedure-primitive? procedure-return procedure-value? type-name)
-          (only (tr7-ada types) array-element-type array-type-dims array-type-rank array-type? array-value? class-wide-type? enum-base-name enum-literals enum-type? enum-value-type enum-value? record-type? record-value-type record-value? scalar-base scalar-type? string-type? task-type?)
+          (only (tr7-ada types) array-element-type array-type-dims array-type-rank array-type? array-value? class-wide-type? enum-base-name enum-high enum-literals enum-low enum-type? enum-value-index enum-value-type enum-value? record-type? record-value-type record-value? scalar-base scalar-type? string-type? task-type?)
           (only (tr7-ada env) frame-lookup-entry lookup-object lookup-proc lookup-type procedure-hidden? symbol-last-suffix)
           (only (tr7-ada simple-packages) tagged-type-parent)
           (only (tr7-ada runtime-values) type-accepts?)
@@ -154,14 +154,26 @@
     ((not (pair? type)) #t)
     ((enum-type? type)
      (and (enum-value? value)
-          (eq? (enum-base-name (enum-value-type value))
-               (enum-base-name type))))
+          (or (eq? (enum-base-name (enum-value-type value))
+                   (enum-base-name type))
+              ;; An overloaded enumeration literal is resolved by the
+              ;; surrounding context, so the same position in the declared
+              ;; index type is acceptable.
+              (let ((i (enum-value-index value)))
+                (and (>= i (enum-low type))
+                     (<= i (enum-high type)))))))
     ((scalar-type? type)
      (case (scalar-base type)
        ((integer) (exact-integer-value? value))
        ((float) (or (flonum-value? value) (exact-rational? value)))
        ((character) (char? value))
-       ((boolean) (boolean-value? value))
+       ((boolean)
+        (or (boolean-value? value)
+            (and (enum-value? value)
+                 (let* ((lits (enum-literals (enum-value-type value)))
+                        (i (enum-value-index value))
+                        (lit (and (< i (length lits)) (list-ref lits i))))
+                   (and (symbol? lit) (memq lit '(true false)))))))
        (else #t)))
     (else #t)))
 (define (index-expr-type-compatible? expr index-type env)
@@ -247,7 +259,12 @@
                           (array-element-type ret)))
                      (expected-ok?
                       (overload-result-type-compatible?
-                       effective-expected component-type)))
+                       effective-expected component-type))
+                     (exact-match?
+                      (and (pair? effective-expected)
+                           (pair? component-type)
+                           (eq? (type-name effective-expected)
+                                (type-name component-type)))))
                 (and expected-ok?
                      (if (pair? range-args)
                          (+ 200 (result-range-score
@@ -255,7 +272,7 @@
                          (let loop ((as args) (ds dims) (score 0))
                            (if (or (null? as) (null? ds))
                                (if (and (null? as) (null? ds))
-                                   (+ 100 score)
+                                   (+ (if exact-match? 500 0) 100 score)
                                    #f)
                                (let* ((expr (cadr (car as)))
                                       (dim (car ds))

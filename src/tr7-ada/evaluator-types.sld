@@ -93,7 +93,17 @@
            (list 'integer (cadr value) (caddr value) #t)
            (ada-internal-error "invalid array index attribute range"))))
     ((eq? (car index) 'index-range)
-     (let* ((name (or (cadr index) 'integer))
+     (let* ((declared
+             (or (cadr index)
+                 ;; NOTE'(A) .. D carries the index type inside the
+                 ;; qualified bound, not in the index slot.
+                 (let ((low (caddr index)))
+                   (and (pair? low)
+                        (eq? (car low) 'qualified)
+                        (pair? (cadr low))
+                        (eq? (car (cadr low)) 'name)
+                        (cadr (cadr low))))))
+            (name (or declared 'integer))
             (it (lookup-type name env))
             (low (eval-expr (caddr index) env))
             (high (eval-expr (cadddr index) env)))
@@ -113,7 +123,12 @@
                       (hi (enum-value-index high)))
                   (if (or (< li (enum-low it)) (> hi (enum-high it)))
                       (raise-constraint!
-                       "array index range is outside its subtype")))
+                       "array index range is outside its subtype"))
+                  ;; Re-home the bounds on the declared index type; the
+                  ;; literal may have been resolved through another
+                  ;; overloaded enumeration type.
+                  (set! low (make-enum-value it li))
+                  (set! high (make-enum-value it hi)))
                 (ada-internal-error "invalid enumeration index bounds")))))
        (list name low high #t)))
     (else
