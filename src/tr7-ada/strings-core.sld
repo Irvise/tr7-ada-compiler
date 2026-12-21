@@ -433,13 +433,15 @@
          (chars '()))
     (let loop ((i 0))
       (when (< i n)
-        (let ((target (vector-ref elems i)))
-          (when (and (char? target)
-                     (not (char=? target (integer->char i))))
+        (let* ((target (vector-ref elems i))
+               ;; Some hosts cannot represent every code point (for
+               ;; example surrogate positions); skip those rather than
+               ;; failing while building a domain/range string.
+               (source (and (char? target)
+                            (guard (e (#t #f)) (integer->char i)))))
+          (when (and source (not (char=? target source)))
             (set! chars
-                  (cons (if (eq? pick 'domain)
-                            (integer->char i)
-                            target)
+                  (cons (if (eq? pick 'domain) source target)
                         chars))))
         (loop (+ i 1))))
     (let ((result (list->string (reverse chars))))
