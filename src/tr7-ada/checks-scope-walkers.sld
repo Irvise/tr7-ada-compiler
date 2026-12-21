@@ -470,7 +470,8 @@
                                       (symbol? (car (cadr decl))))
                                  (symbol->string (car (cadr decl)))
                                  "?")
-                             "'")))
+                             "'")
+              *current-package*))
            (walk-scope (cddr decl) scope)))
 
         ((generic-object-decl exception-decl)
@@ -514,8 +515,9 @@
                 (inner (if spec (scope-add-exports inner spec) inner)))
            (set! *current-package* new-pkg)
            (let ((body-scope (walk-scope-decls decls inner)))
-             (set! *current-package* saved-pkg)
-             (walk-scope-stmts stmts body-scope))))
+             (let ((result (walk-scope-stmts stmts body-scope)))
+               (set! *current-package* saved-pkg)
+               result))))
         ((private-part)
          (walk-scope-decls (cadr decl) scope))
         ((generic-declaration)
@@ -619,7 +621,8 @@
                   type-spec value scope
                   (string-append "assignment to '"
                                  (symbol->string (cadr target))
-                                 "'")))))
+                                 "'")
+                  *current-package*))))
            (walk-scope target scope)
            (walk-scope value scope)))
         ((labeled)
@@ -642,10 +645,10 @@
              ((and (pair? expr) (eq? (car expr) 'name))
               (let ((ts (scope-lookup-value-type scope (cadr expr))))
                 (when (and (pair? ts) (eq? (car ts) 'type-ref))
-                  (let ((cat (type-spec-category ts scope)))
+                  (let ((cat (type-spec-category ts scope *current-package*)))
                     (when (and cat
                                (not (memq cat '(integer discrete boolean
-                                                  character))))
+                                                  character enum))))
                       (check-error "case expression is not a discrete type"))))))))
          (walk-scope (cadr stmt) scope)
          (for-each (lambda (alt)

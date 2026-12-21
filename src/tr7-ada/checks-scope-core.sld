@@ -366,6 +366,7 @@
 
 (define *private-type-names* (make-hash-table eq? hash))
 (define *qualified-type-categories* (make-hash-table eq? hash))
+(define *qualified-full-type-categories* (make-hash-table eq? hash))
 
 (define *package-body-exports* '())
 
@@ -390,7 +391,9 @@
 (define (set-unit-contexts! v) (set! *unit-contexts* v))
 (define (set-unit-decl-exports! v) (set! *unit-decl-exports* v))
 (define (set-private-type-names! v) (set! *private-type-names* v))
-(define (set-qualified-type-categories! v) (set! *qualified-type-categories* v))
+(define (set-qualified-type-categories! v)
+  (set! *qualified-type-categories* v)
+  (set! *qualified-full-type-categories* (make-hash-table eq? hash)))
 (define (set-protected-exports! v) (set! *protected-exports* v))
 
 (define (unit-contexts-entry name) (assq name *unit-contexts*))
@@ -546,31 +549,57 @@
   (and (pair? spec) (eq? (car spec) 'type-ref)
        (symbol? (cadr spec)) (cadr spec)))
 
-(define (qualified-type-category name)
-  (and (symbol? name)
-       (hash-table-ref/default *qualified-type-categories* name #f)))
+(define (package-contains? outer inner)
+  ;; True when INNER is OUTER or a child unit of OUTER.
+  (and (symbol? outer) (symbol? inner)
+       (or (eq? outer inner)
+           (string-prefix? (string-append (symbol->string outer) ".")
+                           (symbol->string inner)))))
 
-(define (type-spec-category spec scope)
-  (let ((name (type-name-of-type-spec spec)))
+(define (qualified-type-category name pkg)
+  (and (symbol? name)
+       (let* ((prefix (and (dotted-symbol? name)
+                           (dotted-package-prefix name)))
+              (full? (and prefix pkg (package-contains? prefix pkg))))
+         (or (and full?
+                  (hash-table-ref/default *qualified-full-type-categories*
+                                          name #f))
+             (hash-table-ref/default *qualified-type-categories* name #f)))))
+
+(define (type-spec-category spec scope . pkg-arg)
+  (let ((name (type-name-of-type-spec spec))
+        (pkg (if (pair? pkg-arg) (car pkg-arg) #f)))
     (and name
          (or (and (not (dotted-symbol? name))
                   (scope-lookup-type-category scope name))
-             (qualified-type-category name)
+             (qualified-type-category name pkg)
              (predefined-type-category name)))))
 
-(define (type-def-category def scope)
+(define (type-def-category def scope . pkg-arg)
   (if (not (pair? def))
       #f
       (case (car def)
         ((limited-def)
-         (and (>= (length def) 2) (type-def-category (cadr def) scope)))
+         (and (>= (length def) 2)
+              (apply type-def-category (cadr def) scope pkg-arg)))
         ((range-def mod-def) 'integer)
         ((float-def fixed-def) 'real)
         ((derived-def)
          (let* ((base (and (>= (length def) 2) (cadr def)))
+                (base (let loop ((spec base))
+                        (if (and (pair? spec)
+                                 (memq (car spec)
+                                       '(range-type constrained-array)))
+                            (loop (cadr spec))
+                            spec)))
                 (base-cat (cond
-                            ((and (pair? base) (eq? (car base) 'type-ref))
-                             (type-spec-category base scope))
+                            ((symbol? base)
+                             (or (scope-lookup-type-category scope base)
+                                 (predefined-type-category base)))
+                            ((and (pair? base)
+                                  (memq (car base)
+                                        '(type-ref class-wide-ref base-type-ref)))
+                             (apply type-spec-category base scope pkg-arg))
                             (else #f)))
                 (digits (and (>= (length def) 3) (list-ref def 2)))
                 (delta (and (>= (length def) 4) (list-ref def 3))))
@@ -579,7 +608,7 @@
              ((or (and (pair? digits) (not (eq? digits #f)))
                   (and (pair? delta) (not (eq? delta #f)))) 'real)
              (else #f))))
-        ((enum-def generic-enum-def) 'discrete)
+        ((enum-def generic-enum-def) 'enum)
         ((private-def extension-private-def) 'private)
         ((subtype-decl) #f)
         (else #f))))
@@ -620,27 +649,32 @@
                                 (and (>= (length decl) 3) (list-ref decl 2))
                                 (and (>= (length decl) 3) (caddr decl))))
                        (cat (if (eq? (car decl) 'subtype-decl)
-                                (type-spec-category def scope)
-                                (type-def-category def scope))))
+                                (type-spec-category def scope pkg)
+                                (type-def-category def scope pkg))))
                   (when (and (symbol? name) pkg)
                     (let ((qualified (string->symbol
                                       (string-append
                                        (symbol->string pkg)
                                        "."
                                        (symbol->string name)))))
+                      (hash-table-set! *qualified-full-type-categories*
+                                       qualified cat)
                       (unless (hash-table-ref/default *qualified-type-categories*
                                                      qualified #f)
                         (hash-table-set! *qualified-type-categories* qualified
                                          cat))))
                   (and (symbol? name) (cons name cat))))
-               (else #f))))
+               (else #f)))
+            (scope (if binding
+                       (scope-add-type-categories scope (list binding))
+                       scope)))
        (collect-decl-type-categories
         (cdr decls) scope pkg
         (if binding (cons binding acc) acc))))))
 
 
 
-(define (expression-category expr scope)
+(define (expression-category expr scope . pkg-arg)
   (if (not (pair? expr))
       #f
       (case (car expr)
@@ -654,13 +688,17 @@
              ((memq name '(true false)) 'boolean)
              (else
               (let ((type-spec (scope-lookup-value-type scope name)))
-                (and type-spec (type-spec-category type-spec scope)))))))
+                (and type-spec
+                     (apply type-spec-category type-spec scope pkg-arg)))))))
         (else #f))))
 
-(define (check-expression-category type-spec expr scope label)
-  (let ((declared (type-spec-category type-spec scope))
-        (actual (expression-category expr scope)))
-    (when (and declared actual (not (eq? declared actual)))
+(define (check-expression-category type-spec expr scope label . pkg-arg)
+  (let ((declared (apply type-spec-category type-spec scope pkg-arg))
+        (actual (apply expression-category expr scope pkg-arg)))
+    (when (and declared actual
+               (not (eq? declared actual))
+               (not (eq? declared 'enum))
+               (not (eq? actual 'enum)))
       (check-error
        (string-append "incompatible expression type for "
                       label)))))
