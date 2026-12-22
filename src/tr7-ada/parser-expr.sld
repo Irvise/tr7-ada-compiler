@@ -16,7 +16,7 @@
           (scheme char)
           (only (tr7-ada util) caddr)
           (only (tr7-ada lexer) token-is-keyword? token-kind token-value token=?)
-          (only (tr7-ada parser-core) accept-keyword! accept-op! accept-value! advance-token! expect-any-name! expect-ident! expect-keyword! expect-selected-component-name! expect-value! operator-name? parse-error parse-selected-name peek-ident? peek-keyword? peek-op? peek-token peek-token-n peek-value?)
+          (only (tr7-ada parser-core) accept-choice-separator! accept-keyword! accept-op! accept-value! advance-token! expect-any-name! expect-ident! expect-keyword! expect-selected-component-name! expect-value! operator-name? parse-error parse-selected-name peek-choice-separator? peek-ident? peek-keyword? peek-op? peek-token peek-token-n peek-value?)
           )
   (begin
 (define (parse-name)
@@ -101,8 +101,8 @@
 (define (parse-membership-choices)
   (let loop ((acc '()))
     (let ((choice (parse-membership-choice)))
-      (if (peek-op? "|")
-          (begin (advance-token!) (loop (cons choice acc)))
+      (if (accept-choice-separator!)
+          (loop (cons choice acc))
           (reverse (cons choice acc))))))
 
 (define (parse-relation-expression)
@@ -348,9 +348,9 @@
                 (list 'extension-aggregate
                       first
                       (parse-aggregate-rest (list first-assoc)))))))
-          ((peek-op? "|")
+          ((peek-choice-separator?)
            (let loop ((choices (list first)))
-             (if (accept-op! "|")
+             (if (accept-choice-separator!)
                  (loop (cons (parse-range-expression) choices))
                  (begin
                    (expect-value! "=>")
@@ -390,9 +390,9 @@
         (list 'others (parse-expression)))
       (let ((e (parse-range-expression)))
         (cond
-          ((peek-op? "|")
+          ((peek-choice-separator?)
            (let loop ((choices (list e)))
-             (if (accept-op! "|")
+             (if (accept-choice-separator!)
                  (loop (cons (parse-range-expression) choices))
                  (begin
                    (expect-value! "=>")
@@ -483,20 +483,27 @@
   (expect-value! "(")
   (let loop ((acc '()))
     (let* ((first (parse-range-expression))
-           (constraint
-            (if (peek-value? "=>")
-                (begin
-                  (advance-token!)
-                  (list 'named-constraint
-                        (or (expr-name-of first)
-                            (parse-error "expected discriminant name"))
-                        (parse-expression)))
-                first)))
+           (choices (let ch ((xs (list first)))
+                      (if (peek-choice-separator?)
+                          (begin (advance-token!)
+                                 (ch (cons (parse-range-expression) xs)))
+                          (reverse xs)))))
+      (if (peek-value? "=>")
+          (begin
+            (advance-token!)
+            (let ((value (parse-expression)))
+              (for-each
+               (lambda (choice)
+                 (let ((name (or (expr-name-of choice)
+                                 (parse-error "expected discriminant name"))))
+                   (set! acc (cons (list 'named-constraint name value) acc))))
+               choices)))
+          (set! acc (cons first acc)))
       (if (peek-value? ",")
-          (begin (advance-token!) (loop (cons constraint acc)))
+          (begin (advance-token!) (loop acc))
           (begin
             (expect-value! ")")
-            (reverse (cons constraint acc)))))))
+            (reverse acc))))))
 
 (define (expression-selected-name expr)
   (cond
@@ -556,8 +563,8 @@
               (entry (if (and (pair? choice) (eq? (car choice) 'range))
                          (list 'range-choice (cadr choice) (caddr choice))
                          (list 'choice choice))))
-         (if (peek-op? "|")
-             (begin (advance-token!) (loop (cons entry acc)))
+         (if (accept-choice-separator!)
+             (loop (cons entry acc))
              (reverse (cons entry acc))))))))
 
 ))

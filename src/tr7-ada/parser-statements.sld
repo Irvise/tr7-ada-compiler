@@ -9,7 +9,7 @@
           (scheme base)
           (scheme char)
           (only (tr7-ada lexer) token-is-value? token-kind token-value)
-          (only (tr7-ada parser-core) accept-defining-name! accept-ident! accept-keyword! accept-op! accept-value! advance-token! expect-ident! expect-keyword! expect-op! expect-value! parse-error parse-selected-name peek-ident? peek-keyword? peek-token peek-token-n peek-value?)
+          (only (tr7-ada parser-core) accept-choice-separator! accept-defining-name! accept-ident! accept-keyword! accept-op! accept-value! advance-token! expect-ident! expect-keyword! expect-op! expect-value! parse-error parse-selected-name peek-ident? peek-keyword? peek-token peek-token-n peek-value?)
           (only (tr7-ada parser-expr) parse-case-choices parse-expression parse-name parse-range-expression parse-type-spec)
           (only (tr7-ada hooks) hook-invoke hook-set! make-hook)
           )
@@ -40,7 +40,7 @@
             (if (accept-keyword! 'others)
                 (reverse (cons 'others acc))
                 (let ((name (parse-selected-name)))
-                  (if (accept-op! "|")
+                  (if (accept-choice-separator!)
                       (loop (cons name acc))
                       (reverse (cons name acc)))))))))
 

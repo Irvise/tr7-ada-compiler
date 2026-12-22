@@ -278,7 +278,7 @@
              (cond
                ((memv c '(#\( #\) #\, #\: #\; #\. #\[ #\] #\@))
                 (make-token 'delim (string c) start-line start-col))
-               ((memv c '(#\+ #\- #\* #\/ #\= #\< #\> #\& #\|))
+               ((memv c '(#\+ #\- #\* #\/ #\= #\< #\> #\& #\| #\!))
                 (make-token 'op (string c) start-line start-col))
                (else
                 (ada-error (string-append "unexpected character "

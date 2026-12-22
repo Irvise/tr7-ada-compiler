@@ -188,18 +188,20 @@
               (let loop ((rest alts))
                 (cond ((null? rest) '())
                       ((let choice-loop ((cs (caar rest)))
-                         (cond ((null? cs) #t)
+                         (cond ((null? cs) #f)
                                ((eq? (caar cs) 'others-choice) #t)
                                ((eq? (caar cs) 'range-choice)
-                                (and (number-value? disc-value)
-                                     (>= disc-value
-                                         (eval-expr (car (cdar cs)) env))
-                                     (<= disc-value
-                                         (eval-expr (car (cddr (car cs))) env))))
+                                (or (and (number-value? disc-value)
+                                         (>= disc-value
+                                             (eval-expr (car (cdar cs)) env))
+                                         (<= disc-value
+                                             (eval-expr (car (cddr (car cs))) env)))
+                                    (choice-loop (cdr cs))))
                                (else
-                                (value-equal?
-                                 (eval-expr (car (cdar cs)) env)
-                                 disc-value))))
+                                (or (value-equal?
+                                     (eval-expr (car (cdar cs)) env)
+                                     disc-value)
+                                    (choice-loop (cdr cs))))))
                        (cdar rest))
                       (else (loop (cdr rest)))))))
         chosen)))

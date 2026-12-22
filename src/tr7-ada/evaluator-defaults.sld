@@ -652,6 +652,15 @@
     (cond ((null? rest) #f)
           ((and (eq? (caar rest) 'named) (eq? (car (cdar rest)) name))
            (car (cdr (cdar rest))))
+          ((and (eq? (caar rest) 'choices)
+                (let choice ((cs (cadr (car rest))))
+                  (cond ((null? cs) #f)
+                        ((and (pair? (car cs))
+                              (eq? (caar cs) 'name)
+                              (eq? (cadr (car cs)) name))
+                         #t)
+                        (else (choice (cdr cs))))))
+           (caddr (car rest)))
           (else (loop (cdr rest))))))
 (define (positional-assoc-expression assocs n)
   (let loop ((rest assocs) (i 0))
@@ -1195,8 +1204,13 @@
                                      (else (loop (cdr fs) (+ i 1))))))))
                (if (not index)
                    (ada-internal-error
-                    (string-append "unknown record component "
-                                   (symbol->string name))))
+                    (string-append
+                     "unknown record component "
+                     (symbol->string name)
+                     " in "
+                     (let ((port (open-output-string)))
+                       (write (map car fields) port)
+                       (get-output-string port)))))
                (let* ((field (list-ref fields index))
                       (cell (list-ref cells index))
                       (value
@@ -1223,8 +1237,13 @@
                       (cond
                         ((null? fs)
                          (ada-internal-error
-                          (string-append "unknown record component "
-                                         (symbol->string name))))
+                          (string-append
+                           "unknown record component "
+                           (symbol->string name)
+                           " in "
+                           (let ((port (open-output-string)))
+                             (write (map car fields) port)
+                             (get-output-string port)))))
                         ((eq? (caar fs) name)
                          (let* ((field (list-ref fields i))
                                 (cell (list-ref cells i))

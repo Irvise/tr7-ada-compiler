@@ -7,6 +7,7 @@
         expect-op! accept-op! expect-ident! accept-ident!
         expect-any-name! expect-selected-component-name!
         operator-name? expect-defining-name! accept-defining-name!
+        peek-choice-separator? accept-choice-separator!
         parse-selected-name initialize-parser!
         parser-position set-parser-position!)
   (import
@@ -125,6 +126,16 @@
                  (operator-name? (token-value tok))))
         (expect-defining-name!)
         #f)))
+
+(define (peek-choice-separator?)
+  (let ((tok (peek-token)))
+    (and (eq? (token-kind tok) 'op)
+         (member (token-value tok) '("|" "!")))))
+
+(define (accept-choice-separator!)
+  (if (peek-choice-separator?)
+      (begin (advance-token!) #t)
+      #f))
 
 (define (parse-selected-name)
   (let ((name (expect-ident!)))
