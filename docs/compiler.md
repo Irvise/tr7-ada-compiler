@@ -894,11 +894,13 @@ Legacy Ada 83 forms supported in addition to the Ada 2022 subset above:
   (`when E1 | E2 => ...`).
 - Separate task bodies (`task body T is separate;`) and separate bodies as
   implicit declarations of their subprograms.
+- The predefined generic packages `Direct_IO` and `Sequential_IO`, including
+  element read/write, indexed direct files and the standard file-management
+  operations.
 
-The legacy ACATS `a*` suite is the compatibility check for these forms.
-Remaining known gaps include `Direct_IO`/`Sequential_IO`, renaming a
-subprogram inside its own body, some overloaded enumeration-literal generic
-actuals, and some expanded record lvalues in generic actual parameters.
+The legacy ACATS `a*` suite is the compatibility check for these forms
+(`make acats-ada83`). 70 of its 71 tests pass. The remaining known gap is overloaded task-entry
+generic actuals.
 
 ## Not implemented
 

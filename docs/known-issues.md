@@ -65,17 +65,14 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## Ada 83
 
-- The legacy ACATS `a*` suite is the Ada 83 compatibility check. 66 of its
-  71 tests pass; the remaining failures are `Direct_IO`/`Sequential_IO`
-  (ae2113a/b), renaming a subprogram inside its own body or a task entry
-  (a85013b), overloaded task-entry generic actuals (a87b59a), and some
-  expanded record lvalues in generic in-out actuals (ac3106a).
-- `Direct_IO` and `Sequential_IO` are not provided as predefined generic
-  packages. Text_IO, numeric IO children and the other implemented packages
-  are listed in `docs/compiler.md`.
+- The legacy ACATS `a*` suite is the Ada 83 compatibility check. 70 of its
+  71 tests pass; the remaining failure is overloaded task-entry generic
+  actuals (a87b59a).
+- `Direct_IO` and `Sequential_IO` are implemented with in-memory per-run file
+  storage. Element types must be definite; writing past a direct file's size
+  fills the gap with the element default rather than undefined values.
 - Enumeration-literal generic actuals are resolved through the formal
-  profile, but task entries as generic actuals and record-component type
-  marks are only partially supported.
+  profile; task entries as generic actuals remain unsupported.
 
 ## Language / runtime
 
