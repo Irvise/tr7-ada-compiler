@@ -451,6 +451,12 @@
       (define-object! 'tick
                       (make-cell (lookup-type 'duration env) #f 0.001)
                       (list frame))
+      (define-object! 'memory_size
+                      (make-cell integer-type #f 2147483648)
+                      (list frame))
+      (let ((name-type (make-scalar-type 'system.name 'integer 0 1)))
+        (define-type! 'name name-type (list frame))
+        (define-object! 'system_name (make-cell name-type #f 0) (list frame)))
       (let ((priority-type
              (make-scalar-type 'system.priority 'integer 0 30))
             (interrupt-priority-type

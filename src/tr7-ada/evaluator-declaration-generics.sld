@@ -872,10 +872,10 @@
                 (result-type
                  (resolve-discrete-random-actual actual-specs env)))
            (install-discrete-random-package! name result-type frame env)))
-        ((memq (symbol-last-suffix resolved)
+        ((memq (or (symbol-last-suffix resolved) resolved)
                '(enumeration_io integer_io modular_io float_io fixed_io decimal_io))
          (let* ((frame (make-frame))
-                (suffix (symbol-last-suffix resolved))
+                (suffix (or (symbol-last-suffix resolved) resolved))
                 (actual (car actual-specs))
                 (type (resolve-type-spec actual env)))
            (install-numeric-io-package! suffix type frame env)

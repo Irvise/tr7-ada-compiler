@@ -498,7 +498,7 @@
               *current-package*))
            (walk-scope (cddr decl) scope)))
 
-        ((generic-object-decl exception-decl)
+        ((generic-object-decl exception-decl exception-rename)
          (walk-scope (cddr decl) scope))
         ((use-clause use-type-clause use-all-type-clause) #t)
         ((package-spec)

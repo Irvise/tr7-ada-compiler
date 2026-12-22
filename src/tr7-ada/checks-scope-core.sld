@@ -69,6 +69,7 @@
           unit-decl-exports-entry
           package-spec-contexts-entry
           package-spec-uses-entry
+          package-spec-contexts-entry
           scope-push-value-frame
           scope-visible-name?
           static-check-use)
@@ -76,6 +77,7 @@
           (scheme base)
           (scheme char)
           (only (tr7-ada util) append-reverse cadddr caddr cddddr package-first-name package-parent-name string-prefix?)
+          (only (tr7-ada character-names) *latin1-names*)
           (only (tr7-ada checks-core) check-error dotted-symbol? dotted-symbol-suffix known-object-name? unwrap-limited-def)
           (srfi 69)
           )
@@ -130,7 +132,8 @@
       (memq name *known-package-names*)
       (memq (package-first-name name) *known-package-names*)
       (string-prefix? "ada." (symbol->string name))
-      (string-prefix? "system." (symbol->string name))))
+      (string-prefix? "system." (symbol->string name))
+      (string-prefix? "standard." (symbol->string name))))
 
 (define (known-package-name? name)
   (or (memq name *known-package-names*)
@@ -277,7 +280,7 @@
   '(integer natural positive short_integer long_integer long_long_integer
     float short_float long_float long_long_float duration boolean character
     wide_character wide_wide_character string wide_string wide_wide_string
-    address file_type file_mode count count_type hash_type positive_count field number_base time time_span seconds_count vector cursor
+    address file_type file_mode type_set count count_type hash_type positive_count field number_base time time_span seconds_count vector cursor
     suspension_object priority interrupt_priority name_case_kind list empty_list map empty_map set empty_set reference_type constant_reference_type tag exception_occurrence unbounded_string bounded_string character_set
     character_sequence character_mapping direction trim_end generator state
     uniformly_distributed complex imaginary result_subtype picture
@@ -349,7 +352,7 @@
     current_directory is_simple_name is_root_directory_name is_parent_directory_name
     is_current_directory_name is_full_name is_relative_name simple_name containing_directory
     initial_directory relative_name compose full_name delete_file name_case_equivalence
-    name_case_kind unknown case_sensitive case_insensitive case_preserving set_true set_false current_state suspend_until_true
+    name_case_kind unknown case_sensitive case_insensitive case_preserving set_true set_false current_state suspend_until_true mode type_set lower_case upper_case
     append prepend first last first_element last_element first_index last_index empty_vector no_element no_index
     capacity reserve_capacity is_empty element replace_element insert delete delete_first delete_last
     reverse_elements contains find reverse_find find_index reverse_find_index has_element to_cursor to_index next previous
@@ -379,7 +382,7 @@
     is_subset iso_646 j latin_1 layout_error left length less_case_insensitive
     limited_controlled line line_length long_float long_integer lower_case_map maps max_image_width
     max_length max_picture_length membership mode_error month move name_error natural
-    new_line new_page not null_address null_bounded_string null_bounded_wide_string null_set null_unbounded_string
+    new_line new_page name form not null_address null_bounded_string null_bounded_wide_string null_set null_unbounded_string
     numerics open or out_file outside overwrite page page_length
     pi pic_string picture picture_error positive positive_count prepend program_error
     put put_line random replace_element replace_slice replicate reraise_occurrence reset
@@ -391,7 +394,7 @@
     seconds_of day_of_week local_image local_time_offset utc_time_offset
     unknown_zone_error leap_second difference days leap_seconds
     monday tuesday wednesday thursday friday saturday sunday
-    to_basic to_bounded_string to_bounded_wide_string to_character
+    type_set to_basic to_bounded_string to_bounded_wide_string to_character
     to_domain to_iso_646 to_lower to_mapping to_picture to_range to_ranges to_sequence
     to_set to_string to_unbounded_string to_upper to_wide_character to_wide_string to_wide_wide_character to_wide_wide_string
     translate translation_error trim trim_end true unbounded unbounded_slice unbounded_string
@@ -436,7 +439,7 @@
     (ada.synchronous_task_control suspension_object)
     (ada.tags tag)
     (ada.task_identification task_id)
-    (ada.text_io count field file_mode file_type positive_count)
+    (ada.text_io count field file_mode file_type positive_count type_set)
     (ada.text_io.editing picture)
     (ada.wide_characters.handling wide_character wide_character_mapping wide_character_mapping_function wide_character_range wide_character_ranges wide_character_sequence wide_character_set wide_string)
     (ada.wide_wide_characters.handling wide_wide_character wide_wide_character_mapping wide_wide_character_mapping_function wide_wide_character_range wide_wide_character_ranges wide_wide_character_sequence wide_wide_character_set wide_wide_string)
@@ -454,6 +457,15 @@
     ))
 
 (define *package-exports* '())
+
+(define (latin1-package-exports)
+  (cons (map car *latin1-names*) '()))
+
+;; Packages supplied by the runtime whose exports are not represented by a
+;; parsed unit.  They feed the same (values . types) lookup as source packages.
+(define *predefined-package-values*
+  (list (cons 'ascii (latin1-package-exports))
+        (cons 'standard.ascii (latin1-package-exports))))
 
 (define *private-type-names* (make-hash-table eq? hash))
 (define *qualified-type-categories* (make-hash-table eq? hash))
@@ -543,6 +555,8 @@
 (define (unit-contexts-entry name) (assq name *unit-contexts*))
 (define (unit-decl-exports-entry name) (assq name *unit-decl-exports*))
 (define (package-spec-uses-entry name) (assq name *package-spec-uses*))
+(define (package-spec-contexts-entry name)
+  (assq name *package-spec-contexts*))
 (define (package-spec-contexts-entry name) (assq name *package-spec-contexts*))
 
 (define (make-scope values types)
@@ -1057,7 +1071,9 @@
   (let loop ((frames scope))
     (cond
       ((null? frames)
-       (let ((entry (and (symbol? name) (assq name *package-exports*))))
+       (let ((entry (and (symbol? name)
+                         (or (assq name *package-exports*)
+                             (assq name *predefined-package-values*)))))
          (and entry (cdr entry))))
       (else
        (let ((entry (and (symbol? name)
@@ -1074,7 +1090,9 @@
   (let loop ((frames scope))
     (cond
       ((null? frames)
-       (let ((entry (and (symbol? name) (assq name *package-exports*))))
+       (let ((entry (and (symbol? name)
+                         (or (assq name *package-exports*)
+                             (assq name *predefined-package-values*)))))
          (and entry (cdr entry))))
       (else
        (let ((frame (car frames)))
@@ -1131,7 +1149,7 @@
   (if (not (pair? decl))
       '()
       (case (car decl)
-        ((object-decl generic-object-decl exception-decl)
+        ((object-decl generic-object-decl exception-decl exception-rename)
          (if (list? (cadr decl)) (cadr decl) '()))
         ((subprogram subprogram-forward subprogram-rename
           subprogram-instantiation entry-decl task-decl task-type-decl

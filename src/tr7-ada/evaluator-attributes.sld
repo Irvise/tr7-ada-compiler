@@ -247,8 +247,15 @@
   (let* ((base-expr (cadr expr))
          (attr (caddr expr))
          (arg-exprs (cadddr expr))
-         (base0 (eval-attribute-base base-expr env
-                                     (memq attr '(access unchecked_access))))
+         (base0 (if (eq? attr 'address)
+                    ;; Address is defined for objects, types, packages,
+                    ;; subprograms, tasks and labels; an unknown entity still
+                    ;; has an implementation-defined address.
+                    (guard (e (#t 'address-unknown))
+                      (eval-attribute-base
+                       base-expr env (memq attr '(access unchecked_access))))
+                    (eval-attribute-base
+                     base-expr env (memq attr '(access unchecked_access)))))
          (base (if (and (access-value? base0)
                         (memq attr '(length first last range)))
                    (dereference-access base0)
@@ -728,14 +735,16 @@
                       (make-access-type (fresh-anonymous-type-name) #f)
                       (make-cell #f #t value))))))))
       ((address)
-       (let* ((object-name (attribute-object-name base-expr))
-              (rep (and object-name
-                        (type-representation-get object-name 'address))))
-         (if rep
-             rep
-             (let ((location (guard (e (#t #f))
-                              (location-of-object base-expr env))))
-               (if location (object-address-value location) 0)))))
+       (if (eq? base 'address-unknown)
+           0
+           (let* ((object-name (attribute-object-name base-expr))
+                  (rep (and object-name
+                            (type-representation-get object-name 'address))))
+             (if rep
+                 rep
+                 (let ((location (guard (e (#t #f))
+                                  (location-of-object base-expr env))))
+                   (if location (object-address-value location) 0))))))
       ((position)
        (let ((entry (record-component-layout-entry base-expr env)))
          (if entry (cadr entry) 0)))

@@ -8,7 +8,7 @@
           (srfi 69)
           (only (tr7-ada util) cadddr caddr)
           (only (tr7-ada checks-core) collect-unit-object-names collect-unit-type-names set-access-type-names! set-known-object-names! set-known-type-names!)
-          (only (tr7-ada checks-scope-core) *predefined-type-names* *predefined-value-names* call-with-private-view collect-decl-list-names collect-decl-type-categories collect-package-body-exports collect-package-derived-parents collect-package-exports collect-package-spec-uses collect-protected-exports collect-unit-access-type-names collect-unit-package-names decl-direct-value-names make-scope scope-add-exports scope-add-package scope-add-package-alias scope-add-type-categories scope-add-values scope-apply-contexts scope-apply-decl-uses scope-import-package scope-lookup-package scope-package-body-exports-transitive set-known-package-names! set-package-body-exports! set-package-derived-parents! set-package-exports! set-package-spec-contexts! set-package-spec-uses! set-private-type-names! set-protected-exports! set-qualified-type-categories! set-unit-contexts! set-unit-decl-exports! static-check-use unit-contexts-entry unit-decl-exports-entry package-spec-uses-entry)
+          (only (tr7-ada checks-scope-core) *predefined-type-names* *predefined-value-names* call-with-private-view collect-decl-list-names collect-decl-type-categories collect-package-body-exports collect-package-derived-parents collect-package-exports collect-package-spec-uses collect-protected-exports collect-unit-access-type-names collect-unit-package-names decl-direct-value-names make-scope scope-add-exports scope-add-package scope-add-package-alias scope-add-type-categories scope-add-values scope-apply-contexts scope-apply-decl-uses scope-import-package scope-lookup-package scope-package-body-exports-transitive set-known-package-names! set-package-body-exports! set-package-derived-parents! set-package-exports! set-package-spec-contexts! set-package-spec-uses! set-private-type-names! set-protected-exports! set-qualified-type-categories! set-unit-contexts! set-unit-decl-exports! static-check-use unit-contexts-entry unit-decl-exports-entry package-spec-uses-entry package-spec-contexts-entry)
           (only (tr7-ada checks-scope-walkers) call-with-current-package generic-body-formals-entry set-generic-body-formals! collect-package-spec-contexts find-package-exports-by-name scope-add-ancestor-packages scope-add-decl-packages scope-add-generic-formal-packages scope-package-body-contexts walk-scope-decl walk-scope-decls walk-scope-mode walk-scope-stmts)
           )
   (begin
@@ -209,7 +209,12 @@
        (let* ((parent (cadr unit))
               (ctx-entry (and (symbol? parent)
                               (unit-contexts-entry parent)))
-              (parent-contexts (and ctx-entry (cdr ctx-entry)))
+              (spec-entry (and (symbol? parent)
+                               (package-spec-contexts-entry parent)))
+              ;; A package body's contexts shadow the spec entry in
+              ;; *unit-contexts*; a separate unit needs both.
+              (parent-contexts (append (if spec-entry (cdr spec-entry) '())
+                                       (if ctx-entry (cdr ctx-entry) '())))
               (scope (scope-apply-contexts root parent-contexts))
               (decl-entry (and (symbol? parent)
                                (unit-decl-exports-entry parent)))

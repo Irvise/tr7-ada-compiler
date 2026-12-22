@@ -21,7 +21,9 @@
          (file-type (list 'file-type 'ada.text_io.file_type))
          (count-type (make-scalar-type 'count 'integer 0 max-integer))
          (mode-type (make-enum-type 'file_mode
-                                    '(in_file out_file append_file))))
+                                    '(in_file out_file append_file)))
+         (type-set-type (make-enum-type 'type_set
+                                        '(lower_case upper_case))))
     (define-type! 'file_type file-type (list frame))
     (define-type! 'count count-type (list frame))
     (define-type! 'positive_count
@@ -36,6 +38,13 @@
                     (list frame))
     (define-object! 'append_file
                     (make-cell mode-type #f (make-enum-value mode-type 2))
+                    (list frame))
+    (define-type! 'type_set type-set-type (list frame))
+    (define-object! 'lower_case
+                    (make-cell type-set-type #f (make-enum-value type-set-type 0))
+                    (list frame))
+    (define-object! 'upper_case
+                    (make-cell type-set-type #f (make-enum-value type-set-type 1))
                     (list frame))
     (let ((stdin (make-text-file))
           (stdout (make-text-file))
@@ -189,6 +198,25 @@
                                   (else (cons (car fs) (loop (cdr fs))))))))
                   (text-file-set-open! file #f)
                   #f)))
+     (list frame))
+    (define-proc!
+     'mode
+     (builtin "ada.text_io.mode"
+              (lambda (args)
+                (make-enum-value mode-type
+                                 (text-file-mode (car args)))))
+     (list frame))
+    (define-proc!
+     'name
+     (builtin "ada.text_io.name"
+              (lambda (args)
+                (let ((file (car args)))
+                  (or (text-file-name file) ""))))
+     (list frame))
+    (define-proc!
+     'form
+     (builtin "ada.text_io.form"
+              (lambda (args) ""))
      (list frame))
     (define-proc!
      'is_open

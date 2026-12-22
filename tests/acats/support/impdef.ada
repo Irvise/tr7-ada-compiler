@@ -1,6 +1,7 @@
 with System;
 
 package ImpDef is
+   Char_Bits : constant := 8;
    Validating_Annex_C : constant Boolean := True;
    Validating_Annex_D : constant Boolean := True;
    Validating_Annex_E : constant Boolean := True;
