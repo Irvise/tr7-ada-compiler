@@ -12,7 +12,7 @@
           (scheme char)
           (only (tr7-ada util) append-reverse)
           (only (tr7-ada lexer) token-is-keyword? token-kind token-value)
-          (only (tr7-ada parser-core) accept-defining-name! accept-keyword! accept-value! advance-token! expect-defining-name! expect-ident! expect-keyword! expect-value! parse-error parse-selected-name parser-position peek-ident? peek-keyword? peek-kind? peek-token-n peek-value? set-parser-position!)
+          (only (tr7-ada parser-core) accept-defining-name! accept-keyword! accept-value! advance-token! expect-defining-name! expect-ident! expect-keyword! expect-value! operator-name? parse-error parse-selected-name parser-position peek-ident? peek-keyword? peek-kind? peek-token-n peek-value? set-parser-position!)
           (only (tr7-ada parser-expr) parse-expression parse-name parse-parenthesized parse-type-spec)
           (only (tr7-ada parser-statements) parse-exception-handlers parse-statements set-parser-statements-hooks!)
           (only (tr7-ada parser-declaration-generics) parse-generic-actual-part parse-generic-formal-package parse-generic-formal-subprogram parse-generic-object-declaration parse-parameter-list)
@@ -46,6 +46,20 @@
               (string=? (token-value tok) ":")) #t)
         (else (loop (+ i 1) depth))))))
 
+(define (parse-rename-target)
+  ;; Ada allows an operator symbol (for example "+") as a rename target in
+  ;; addition to a selected name.
+  (let* ((tok (peek-token-n 0))
+         (kind (token-kind tok))
+         (value (token-value tok)))
+    (if (and (memq kind '(string keyword)) (operator-name? value))
+        (begin
+          (advance-token!)
+          (string->symbol
+           (string-downcase
+            (if (symbol? value) (symbol->string value) value))))
+        (parse-selected-name))))
+
 (define (parse-subprogram)
   (let ((is-function (peek-keyword? 'function)))
     (if is-function (expect-keyword! 'function) (expect-keyword! 'procedure))
@@ -73,7 +87,7 @@
         ((accept-value! ";")
          (list 'subprogram-forward name is-function params ret))
         ((accept-keyword! 'renames)
-         (let ((target (parse-selected-name)))
+         (let ((target (parse-rename-target)))
            (expect-value! ";")
            (list 'subprogram-rename name is-function params ret target)))
         ((and (peek-keyword? 'is)
@@ -122,8 +136,13 @@
       (accept-keyword! 'aliased)
       (cond
         ((accept-keyword! 'exception)
-         (expect-value! ";")
-         (list 'exception-decl names))
+         (if (accept-keyword! 'renames)
+             (let ((target (parse-selected-name)))
+               (expect-value! ";")
+               (list 'exception-rename names (list 'name target)))
+             (begin
+               (expect-value! ";")
+               (list 'exception-decl names))))
         ((and is-constant (peek-value? ":="))
          (advance-token!)
          (let ((init (parse-expression)))
@@ -239,7 +258,7 @@
               (advance-token!)
               (let ((name (expect-defining-name!)))
                 (if (accept-keyword! 'renames)
-                    (let ((target (parse-selected-name)))
+                    (let ((target (parse-rename-target)))
                       (expect-value! ";")
                       (loop (cons (list 'generic-declaration
                                         (reverse formals)

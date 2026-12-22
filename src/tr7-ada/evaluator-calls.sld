@@ -20,7 +20,7 @@
           (only (tr7-ada util) ada-internal-error cadddr caddr cddddr display-to-string)
           (only (tr7-ada state) *assignment-target-location* *call-stack* *generic-formal-type-names* *invoke-mapping-function* *package-frames* *return-type* *tagged-type-parents* *trace?* record-subprogram-origin!)
           (only (tr7-ada values) builtin-function builtin? current-accessibility-level location-accessibility location-get location-identity location-set! location-type make-cell make-location make-overload-set make-procedure mark-primitive! overload-set-procs overload-set? procedure-body procedure-decls procedure-env procedure-forward? procedure-name procedure-params procedure-primitive? procedure-return procedure-value? raise-constraint! raise-program-error! register-derived-procedure! set-accessibility-level! type-name)
-          (only (tr7-ada types) access-type-designated access-type-null-excluding? access-type? access-value-cell access-value? array-type-dims array-type? array-value-dims array-value? dim-unbounded? enum-type? make-access-type null-access null-access? record-type? record-value-set-constrained! record-value? scalar-type? task-value-done? task-value?)
+          (only (tr7-ada types) access-type-designated access-type-null-excluding? access-type? access-value-cell access-value? array-type-dims array-type? array-value-dims array-value? dim-unbounded? enum-type? enum-value-type enum-value? make-access-type null-access null-access? record-type? record-value-set-constrained! record-value? scalar-type? task-value-done? task-value?)
           (only (tr7-ada env) define-object! define-proc! define-type! expand-package-alias find-package-frame frame-slot hidden-name? import-package! lookup-object lookup-proc lookup-proc-local lookup-type make-frame mirror-package! procedure-hidden? procedure-profile-matches? procedure-same-profile? register-package-frame! symbol-last-suffix)
           (only (tr7-ada runtime-values) coerce-record-assignment controlled-contains? copy-value interfaces-of require-type type-accepts? value-equal?)
           (only (tr7-ada controlled) controlled-tree-operation! finalize-controlled-in-frame!)
@@ -165,6 +165,16 @@
     (or prefixed
         (and name (lookup-proc name env))
         (and suffix (lookup-proc suffix env))
+        ;; An enumeration literal is a valid actual for a parameterless
+        ;; formal function returning that enumeration type.
+        (let* ((actual-name (or name suffix))
+               (location (and actual-name (lookup-object actual-name env)))
+               (value (and location (location-get location))))
+          (and (enum-value? value)
+               (make-procedure
+                actual-name '() (enum-value-type value) '()
+                (list (list 'return (list 'name actual-name)))
+                env)))
         (ada-internal-error
          (string-append "generic subprogram actual not found: "
                         (if name (symbol->string name) "<invalid>"))))))

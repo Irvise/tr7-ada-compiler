@@ -295,9 +295,11 @@
          ((package-body) (set! bodies (cons unit bodies)))
          ((subprogram-unit) (set! subprograms (cons unit subprograms)))
          ((program)
-          (if main
-              (ada-internal-error "multiple main subprograms")
-              (set! main unit)))
+          ;; A source file may hold several library subprograms.  Earlier
+          ;; ones are elaborated as library units; the last is the main.
+          (when main
+            (set! subprograms (cons main subprograms)))
+          (set! main unit))
          (else (ada-internal-error "unknown compilation unit"))))
      units)
     (when (not main)

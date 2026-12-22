@@ -28,7 +28,6 @@
       ((null? rest)
        (if main #t (ada-internal-error "no main subprogram")))
       ((eq? (car (car rest)) 'program)
-       (if main (ada-internal-error "multiple main subprograms"))
        (check-program (car rest))
        (loop (cdr rest) (car rest)))
       (else (loop (cdr rest) main)))))

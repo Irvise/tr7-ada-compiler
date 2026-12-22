@@ -235,6 +235,10 @@
                         (make-cell #f #f (make-exception-object name))
                         env))
       (cadr decl)))
+((exception-rename)
+     (let ((target (eval-lvalue (caddr decl) env)))
+       (for-each (lambda (name) (define-object! name target env))
+                 (cadr decl))))
 ((subprogram-rename)
      (let* ((name (cadr decl))
             (params (resolve-params (cadddr decl) env))
@@ -247,7 +251,12 @@
                    target-name env (list params ret))))
             (target (or (compatible-rename-target
                          (lookup-proc target-name env) params ret)
-                        (let ((op (dotted-operator-suffix target-name)))
+                        (let ((op (or (and (symbol? target-name)
+                                           (memq target-name
+                                                 '(= /= < <= > >= + - * / ** &
+                                                   and or xor not abs mod rem))
+                                           target-name)
+                                      (dotted-operator-suffix target-name))))
                           (and op (list 'operator op)))
                         (let ((suffix (symbol-last-suffix target-name)))
                           (and suffix

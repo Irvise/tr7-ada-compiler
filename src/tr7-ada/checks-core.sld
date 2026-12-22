@@ -37,7 +37,7 @@
 
 (define (declared-names decl)
   (case (car decl)
-    ((object-decl exception-decl generic-object-decl)
+    ((object-decl exception-decl exception-rename generic-object-decl)
      (cadr decl))
     ((type-decl subtype-decl package-spec package-rename
       package-instantiation task-decl task-type-decl
