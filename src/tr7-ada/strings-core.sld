@@ -260,7 +260,7 @@
     #t))
 
 (define (identity-mapping-template size)
-  (let ((entry (assq size *identity-mapping-templates*)))
+  (let ((entry (assv size *identity-mapping-templates*)))
     (if entry
         (cdr entry)
         (let ((template (make-vector size #\nul)))

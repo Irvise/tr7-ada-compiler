@@ -1157,6 +1157,17 @@
   (if (and (exact-integer-value? a) (exact-integer-value? b))
       (if (= b 0) (raise-constraint! "rem by zero") (remainder a b))
       (ada-internal-error "rem requires integers")))
+(define (advance-concat-bound low total)
+  (let ((offset (- total 1)))
+    (cond
+      ((enum-value? low)
+       (advance-dimension-bound (enum-value-type low) low offset))
+      ((boolean-value? low)
+       (advance-dimension-bound
+        (make-scalar-type 'boolean 'boolean #f #t) low offset))
+      ((number? low) (+ low offset))
+      (else total))))
+
 (define (concat-arrays a b . preferred-low-arg)
   (let* ((preferred-low (and (pair? preferred-low-arg)
                              (car preferred-low-arg)))
@@ -1187,7 +1198,7 @@
                 (else index-low)))
          (high (if (and (= total 0) a-array b-array)
                    (array-value-high b)
-                   (if (and (number? low)) (+ low (- total 1)) total)))
+                   (advance-concat-bound low total)))
          (result-type
           (make-array-type-base
            (if type (type-name type) (fresh-anonymous-type-name))

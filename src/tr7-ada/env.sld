@@ -271,6 +271,10 @@
           (else (loop (cdr s) (cons (car s) acc))))))
 
 (define (define-in-frame! frame namespace name value)
+  (unless (and (exact-integer? namespace)
+               (<= 0 namespace)
+               (< namespace 3))
+    (ada-internal-error "define-in-frame!: namespace out of range"))
   (let* ((slot (frame-slot frame namespace))
          (entry (assq name slot))
          (index (vector-ref frame (+ 4 namespace)))

@@ -13,7 +13,8 @@
           (scheme char)
           (scheme file)
           (scheme process-context)
-          (only (tr7-ada util) ada-internal-error caddr string-ci=? string-prefix?)
+          (only (tr7-ada util) ada-internal-error caddr string-prefix?)
+          (only (tr7-ada representations) type-representation-get)
           (only (tr7-ada state) *ada-tag-error* *current-task* *main-program-name* *record-specialized-from* *tag-registry* *tagged-type-parents* *type-default-values* *type-qualified-names* object-address-value)
           (only (tr7-ada values) ada-exception-condition? builtin exception-object-name exception-object? location-get location-set! make-cell make-exception-object raise-program-error! type-name)
           (only (tr7-ada types) make-record-type make-task-value record-field-location task-value-priority task-value-set-priority! task-value?)
@@ -229,7 +230,7 @@
               (lambda (args)
                 (if (or (null? args) (not (tag-value? (car args))))
                     (ada-internal-error "External_Tag needs a tag")
-                    (tag-value-name (car args)))))
+                    (tag-external-name (car args)))))
      (list frame))
     (define-proc!
      'expanded_name
@@ -237,7 +238,7 @@
               (lambda (args)
                 (if (or (null? args) (not (tag-value? (car args))))
                     (ada-internal-error "Expanded_Name needs a tag")
-                    (tag-value-name (car args)))))
+                    (tag-expanded-name (car args)))))
      (list frame))
     (define-proc!
      'internal_tag
@@ -257,8 +258,8 @@
                 (and (= (length args) 2)
                      (tag-value? (car args))
                      (tag-value? (cadr args))
-                     (string-ci=? (tag-value-name (car args))
-                                  (tag-value-name (cadr args))))))
+                     (string=? (tag-external-name (car args))
+                               (tag-external-name (cadr args))))))
      (list frame))
     (define-proc!
      '/=
@@ -267,8 +268,8 @@
                 (not (and (= (length args) 2)
                           (tag-value? (car args))
                           (tag-value? (cadr args))
-                          (string-ci=? (tag-value-name (car args))
-                                       (tag-value-name (cadr args)))))))
+                          (string=? (tag-external-name (car args))
+                                    (tag-external-name (cadr args)))))))
      (list frame))
     (register-package-frame! 'ada.tags frame)
     (mirror-package! 'ada.tags frame env)))
@@ -280,6 +281,19 @@
   (and (vector? v) (eq? (vector-ref v 0) 'ada-tag)))
 
 (define (tag-value-name v) (vector-ref v 2))
+(define (tag-value-type v) (vector-ref v 1))
+
+(define (tag-external-name v)
+  (let* ((type (tag-value-type v))
+         (rep (and type
+                   (type-representation-get (type-name type) 'external_tag))))
+    (or rep (tag-value-name v))))
+
+(define (tag-expanded-name v)
+  (let ((type (tag-value-type v)))
+    (if type
+        (tag-name-for-type type)
+        (tag-value-name v))))
 
 (define (tag-type? t) (and (pair? t) (eq? (car t) 'tag-type)))
 
@@ -326,8 +340,13 @@
               qualified)))
     (string-upcase qualified)))
 
+(define (tag-external-name-for-type type)
+  (or (and type
+           (type-representation-get (type-name type) 'external_tag))
+      (tag-name-for-type type)))
+
 (define (make-registered-tag type)
-  (let* ((name (tag-name-for-type type))
+  (let* ((name (tag-external-name-for-type type))
          (existing (assoc name *tag-registry*)))
     (if existing
         (cdr existing)
@@ -338,7 +357,7 @@
 (define (lookup-tag-name name)
   (let loop ((entries *tag-registry*))
     (cond ((null? entries) #f)
-          ((string-ci=? name (car (car entries))) (cdr (car entries)))
+          ((string=? name (car (car entries))) (cdr (car entries)))
           (else (loop (cdr entries))))))
 
 (define (raise-tag-error! message)
