@@ -22,6 +22,8 @@ make host                       # build build/tr7i from the TR7 submodule
 make test                       # differential suite against GNAT
 make acats                      # run the currently passing ACATS subset
 make acats-guile                # run the ACATS subset through Guile
+make acats-ada83               # legacy Ada 83 ACATS subset
+make acats-ada83-guile         # legacy Ada 83 ACATS subset through Guile
 make guile-smoke                # run the differential corpus through Guile
 tools/tr7-ada examples/hello.adb
 tools/tr7-ada --check file.adb  # parse + static legality checks

@@ -24,6 +24,8 @@ execute the test; GNAT may be used separately to confirm expected behaviour.
 ```sh
 make acats                       # run tests/acats/passing.txt
 make acats-guile                 # run tests/acats/passing.txt through Guile
+make acats-ada83                 # legacy Ada 83 subset (tests/acats/ada83.txt)
+make acats-ada83-guile           # same subset through Guile
 tools/run-acats.sh c32001a       # run one test prefix
 tools/run-acats.sh --guile c32001a  # run one test prefix through Guile
 ACATS_DIR=/path/to/acats tools/run-acats.sh c3a0010

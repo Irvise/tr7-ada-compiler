@@ -7,7 +7,7 @@ TR7_DIR := third_party/tr7
 BUILD   := build
 TR7I    := $(BUILD)/tr7i
 
-.PHONY: all host check-host test acats acats-guile guile-smoke clean distclean
+.PHONY: all host check-host test acats acats-guile acats-ada83 acats-ada83-guile guile-smoke clean distclean
 
 all: host
 
@@ -40,6 +40,15 @@ acats: host
 
 acats-guile:
 	tools/run-acats.sh --guile
+
+# Legacy Ada 83 ACATS subset (tests/acats/ada83.txt).
+ADA83_TESTS := $(shell cat tests/acats/ada83.txt 2>/dev/null)
+
+acats-ada83: host
+	tools/run-acats.sh $(ADA83_TESTS)
+
+acats-ada83-guile:
+	tools/run-acats.sh --guile $(ADA83_TESTS)
 
 clean:
 	rm -rf $(BUILD)
