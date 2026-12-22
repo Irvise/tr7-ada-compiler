@@ -318,10 +318,9 @@ Completed a second low-risk extraction/cleanup pass:
   ACATS tests passed on both TR7 and Guile; Guile smoke corpus 332 passed,
   0 failed, 0 hung.
 
-## 2026-12-23 -- Ada 83 legacy ACATS subset progress
+## 2026-12-23 -- Ada 83 legacy ACATS subset complete
 
-- Legacy Ada 83 ACATS `a*` subset: 70 of 71 tests pass. The remaining test
-  (a87b59a) exercises overloaded task-entry generic actuals.
+- Legacy Ada 83 ACATS `a*` subset: all 71 tests pass.
 - Completed in this round: choice `!` separators, variant aggregate matching,
   exception/operator/package renames, block-label expanded names,
   `Standard.ASCII`, System/Text_IO predefined names, separate task bodies,

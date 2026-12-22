@@ -39,6 +39,12 @@ Latest full curated ACATS rerun (TR7 and Guile):
 ACATS also runs through Guile via `make acats-guile`, so the same pure-R7RS
 source is exercised on a second host.
 
+Legacy Ada 83 ACATS subset (`make acats-ada83-guile`):
+
+```
+71 passed, 0 failed, 0 skipped, 0 timed out
+```
+
 
 Covered by the differential suite:
 

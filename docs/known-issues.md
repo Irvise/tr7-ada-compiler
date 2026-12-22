@@ -65,14 +65,13 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## Ada 83
 
-- The legacy ACATS `a*` suite is the Ada 83 compatibility check. 70 of its
-  71 tests pass; the remaining failure is overloaded task-entry generic
-  actuals (a87b59a).
+- The legacy ACATS `a*` suite is the Ada 83 compatibility check; all 71
+  tests pass (`make acats-ada83`).
 - `Direct_IO` and `Sequential_IO` are implemented with in-memory per-run file
   storage. Element types must be definite; writing past a direct file's size
   fills the gap with the element default rather than undefined values.
-- Enumeration-literal generic actuals are resolved through the formal
-  profile; task entries as generic actuals remain unsupported.
+- Enumeration-literal, operator-symbol and task-entry generic actuals are
+  resolved through the formal profile.
 
 ## Language / runtime
 
