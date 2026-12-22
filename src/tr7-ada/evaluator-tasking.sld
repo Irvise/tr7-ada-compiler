@@ -482,7 +482,7 @@
          (any (lambda (pending)
                 (pending-call-matches? pending name index env))
               (cdr entry)))))
-(define (run-accept-with-priority stmt env args caller-env caller-priority)
+(define (run-accept-with-priority stmt env args caller-env caller-priority drop-index?)
   (let* ((own-active (current-active-priority))
          (saved-active own-active)
          (rendezvous-priority
@@ -491,11 +491,15 @@
               own-active)))
     (set-active-priority! rendezvous-priority)
     (guard (e (#t (set-active-priority! saved-active) (raise e)))
-      (let ((signal (accept-bind-and-run stmt env args caller-env)))
+      (let ((signal (accept-bind-and-run stmt env args caller-env drop-index?)))
         (set-active-priority! saved-active)
         signal))))
-(define (accept-bind-and-run stmt env args caller-env)
-  (let* ((raw-params (list-ref stmt 3))
+(define (accept-bind-and-run stmt env args caller-env drop-index?)
+  (let* ((family-index (list-ref stmt 2))
+         ;; A family entry call carries the index as its first argument; it
+         ;; belongs to the accept index, not to the entry parameter profile.
+         (args (if (and family-index drop-index? (pair? args)) (cdr args) args))
+         (raw-params (list-ref stmt 3))
          (params
           (map (lambda (p)
                  (list (car p) (cadr p)
@@ -552,7 +556,8 @@
                            stmt env (list-ref pending 2)
                            (list-ref pending 3)
                            (and (>= (length pending) 9)
-                                (list-ref pending 8)))))
+                                (list-ref pending 8))
+                           (not (list-ref pending 1)))))
                      (resume-pending-call pending)
                      (yield-current-task! #f)
                      signal))
@@ -578,7 +583,8 @@
                        (list-ref *current-task-entry* 4))))
              (let ((signal
                     (run-accept-with-priority
-                     stmt env args caller-env caller-priority)))
+                     stmt env args caller-env caller-priority
+                     (not call-index))))
                (yield-current-task! #f)
                signal))))))))
 (define (activate-task! task)

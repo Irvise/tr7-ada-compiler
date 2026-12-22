@@ -8,7 +8,7 @@
           (only (tr7-ada util) ada-error append-reverse cadddr caddr)
           (only (tr7-ada lexer) token-is-keyword? token-kind tokenize)
           (only (tr7-ada parser-core) accept-keyword! accept-value! advance-token! expect-ident! expect-value! initialize-parser! parse-error parse-selected-name peek-ident? peek-keyword? peek-token peek-token-n peek-value?)
-          (only (tr7-ada parser-declarations) parse-generic-formal-package parse-generic-formal-subprogram parse-generic-object-declaration parse-package-unit parse-subprogram parse-type-declaration)
+          (only (tr7-ada parser-declarations) parse-generic-formal-package parse-generic-formal-subprogram parse-generic-object-declaration parse-package-unit parse-subprogram parse-task-unit parse-type-declaration)
           )
   (begin
 
@@ -73,8 +73,14 @@
        (expect-value! "(")
        (let ((parent (parse-selected-name)))
          (expect-value! ")")
-         (let ((unit (parse-compilation-unit)))
-           (list 'separate-unit parent unit))))
+         (if (peek-keyword? 'task)
+             (let ((unit (parse-task-unit)))
+               (if (eq? (car unit) 'task-body-decl)
+                   (list 'separate-unit parent
+                         (list 'subprogram-unit '() unit))
+                   (parse-error "separate unit must be a task body")))
+             (let ((unit (parse-compilation-unit)))
+               (list 'separate-unit parent unit)))))
       ((peek-keyword? 'generic)
        (advance-token!)
        (let loop-formals ((formals '()))

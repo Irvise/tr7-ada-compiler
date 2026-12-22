@@ -2,6 +2,7 @@
 (define-library (tr7-ada parser-declarations)
   (export paren-has-colon?
           parse-subprogram
+          parse-task-unit
           parse-generic-object-declaration
           parse-declarations
           parse-package-unit

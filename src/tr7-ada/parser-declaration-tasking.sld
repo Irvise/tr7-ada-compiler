@@ -179,6 +179,10 @@
     ((accept-keyword! 'body)
      (let ((name (expect-ident!)))
        (expect-keyword! 'is)
+       (if (accept-keyword! 'separate)
+           (begin
+             (expect-value! ";")
+             (list 'separate-body-stub name))
        (let* ((decls (parse-declarations))
               (body (begin
                       (expect-keyword! 'begin)
@@ -193,7 +197,7 @@
                (if (null? handlers)
                    body
                    (append body
-                           (list (list 'exception-handlers handlers))))))))
+                           (list (list 'exception-handlers handlers)))))))))
     (else
      (let* ((name (expect-ident!))
             (discriminants
