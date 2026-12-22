@@ -2,6 +2,7 @@
 (define-library (tr7-ada checks-scope-walkers)
   (export generic-body-formals-entry
           set-generic-body-formals!
+          call-with-current-package
           collect-package-spec-contexts
           find-package-exports-by-name
           scope-add-ancestor-packages
@@ -17,12 +18,21 @@
           (scheme char)
           (only (tr7-ada util) cadddr caddr cddddr package-first-name package-parent-name replace-dotted-first-component)
           (only (tr7-ada checks-core) check-error dotted-symbol-suffix dotted-symbol? parameter-list-names)
-          (only (tr7-ada checks-scope-core) *package-exports* *package-spec-contexts* *private-type-names* *qualified-type-categories* *protected-exports* check-expression-category collect-decl-list-names collect-decl-list-public-names collect-decl-list-value-types collect-decl-type-categories derived-parent-package discriminant-names dotted-package-prefix list-drop list-head parameter-value-types scope-add-exports scope-add-package scope-add-type-categories scope-add-value-types scope-add-values scope-apply-contexts scope-apply-decl-uses scope-has-type? scope-import-package scope-lookup-body-package scope-lookup-package scope-lookup-type-category scope-lookup-value-type scope-lookup-visible-package scope-package-body-exports-transitive scope-package-exports-transitive scope-push-value-frame scope-visible-name? type-def-category type-spec-category package-spec-contexts-entry)
+          (only (tr7-ada checks-scope-core) *package-exports* *package-spec-contexts* *private-type-names* *qualified-type-categories* *protected-exports* call-with-private-view check-expression-category collect-decl-list-names collect-decl-list-public-names collect-decl-list-value-types collect-decl-type-categories derived-parent-package discriminant-names dotted-package-prefix expression-category list-drop list-head parameter-value-types scope-add-exports scope-add-package scope-add-package-alias scope-add-type-categories scope-add-value-types scope-add-values scope-apply-contexts scope-apply-decl-uses scope-has-type? scope-import-package scope-lookup-body-package scope-lookup-package scope-lookup-type-category scope-lookup-value-type scope-lookup-visible-package scope-package-body-exports-transitive scope-package-exports-transitive scope-push-value-frame scope-visible-name? type-def-category type-spec-category package-spec-contexts-entry)
           (srfi 69)
           )
   (begin
 
 (define *current-package* #f)
+
+(define (call-with-current-package pkg thunk)
+  (let ((saved *current-package*)
+        (result #f))
+    (dynamic-wind
+      (lambda () (set! *current-package* pkg))
+      (lambda () (set! result (thunk)))
+      (lambda () (set! *current-package* saved)))
+    result))
 
 (define (walk-scope tree scope)
   (walk-scope-mode tree scope #f))
@@ -201,8 +211,9 @@
                   (symbol? (cadr d)))
              (let ((exports (scope-lookup-package scope (caddr d))))
                (loop (cdr ds)
-                     (if exports
-                         (scope-add-package scope (cadr d) exports)
+                     (if (symbol? (cadr d))
+                         (scope-add-package-alias scope (cadr d) (caddr d)
+                                                  (or exports (cons '() '())))
                          scope))))
             ((and (eq? (car d) 'package-instantiation)
                   (>= (length d) 3)
@@ -330,25 +341,33 @@
 
 (define (walk-scope-decls decls scope)
   (let ((saved-task-entry-map *task-entry-map*)
-        (saved-task-discriminant-map *task-discriminant-map*))
-    (set! *task-entry-map*
-          (append (collect-task-entry-map decls) *task-entry-map*))
-    (set! *task-discriminant-map*
-          (append (collect-task-discriminant-map decls)
-                  *task-discriminant-map*))
-    (let* ((names (collect-decl-list-names decls))
-           (scope (scope-add-exports scope names))
-           (scope (scope-add-value-types
-                   scope (collect-decl-list-value-types decls)))
-           (scope (scope-add-type-categories
-                   scope (collect-decl-type-categories decls scope *current-package* '())))
-           (scope (scope-add-decl-packages scope decls))
-           (scope (scope-apply-decl-uses scope decls))
-           (scope (scope-add-derived-parent-packages scope decls)))
-      (for-each (lambda (decl) (walk-scope-decl decl scope)) decls)
-      (set! *task-entry-map* saved-task-entry-map)
-      (set! *task-discriminant-map* saved-task-discriminant-map)
-      scope)))
+        (saved-task-discriminant-map *task-discriminant-map*)
+        (walked-scope #f))
+    (dynamic-wind
+      (lambda ()
+        (set! *task-entry-map*
+              (append (collect-task-entry-map decls) *task-entry-map*))
+        (set! *task-discriminant-map*
+              (append (collect-task-discriminant-map decls)
+                      *task-discriminant-map*)))
+      (lambda ()
+        (set! walked-scope
+              (let* ((names (collect-decl-list-names decls))
+                     (scope (scope-add-exports scope names))
+                     (scope (scope-add-value-types
+                             scope (collect-decl-list-value-types decls)))
+                     (scope (scope-add-type-categories
+                             scope (collect-decl-type-categories
+                                    decls scope *current-package* '())))
+                     (scope (scope-add-decl-packages scope decls))
+                     (scope (scope-apply-decl-uses scope decls))
+                     (scope (scope-add-derived-parent-packages scope decls)))
+                (for-each (lambda (decl) (walk-scope-decl decl scope)) decls)
+                scope)))
+      (lambda ()
+        (set! *task-entry-map* saved-task-entry-map)
+        (set! *task-discriminant-map* saved-task-discriminant-map)))
+    walked-scope))
 
 (define (walk-scope-stmts stmts scope)
   (for-each (lambda (stmt) (walk-scope-stmt stmt scope)) stmts))
@@ -486,7 +505,6 @@
          (let* ((name (if (>= (length decl) 2) (cadr decl) #f))
                 (decls (if (>= (length decl) 3) (list-ref decl 2) '()))
                 (contexts (if (>= (length decl) 4) (list-ref decl 3) '()))
-                (saved-pkg *current-package*)
                 (new-pkg (if (and (symbol? name))
                              (if *current-package*
                                  (string->symbol
@@ -496,16 +514,14 @@
                                  name)
                              *current-package*))
                 (inner (scope-apply-contexts scope contexts)))
-           (set! *current-package* new-pkg)
-           (let ((result (walk-scope-decls decls inner)))
-             (set! *current-package* saved-pkg)
-             result)))
+           (call-with-current-package
+            new-pkg
+            (lambda () (walk-scope-decls decls inner)))))
         ((package-body)
          (let* ((name (if (>= (length decl) 2) (cadr decl) #f))
                 (decls (if (>= (length decl) 3) (list-ref decl 2) '()))
                 (stmts (if (>= (length decl) 4) (list-ref decl 3) '()))
                 (contexts (if (>= (length decl) 5) (list-ref decl 4) '()))
-                (saved-pkg *current-package*)
                 (new-pkg (if (and (symbol? name))
                              (if *current-package*
                                  (string->symbol
@@ -518,13 +534,18 @@
                 (spec (and (symbol? name)
                            (scope-package-body-exports-transitive inner name)))
                 (inner (if spec (scope-add-exports inner spec) inner)))
-           (set! *current-package* new-pkg)
-           (let ((body-scope (walk-scope-decls decls inner)))
-             (let ((result (walk-scope-stmts stmts body-scope)))
-               (set! *current-package* saved-pkg)
-               result))))
+           (call-with-current-package
+            new-pkg
+            (lambda ()
+              (call-with-private-view
+               new-pkg
+               (lambda ()
+                 (let ((body-scope (walk-scope-decls decls inner)))
+                   (walk-scope-stmts stmts body-scope))))))))
         ((private-part)
-         (walk-scope-decls (cadr decl) scope))
+         (call-with-private-view
+          *current-package*
+          (lambda () (walk-scope-decls (cadr decl) scope))))
         ((generic-declaration)
          (let* ((formals (if (>= (length decl) 2) (cadr decl) '()))
                 (unit (if (>= (length decl) 3) (caddr decl) #f))
@@ -644,17 +665,25 @@
          (walk-scope-stmts (caddr stmt) scope))
         ((case)
          (let ((expr (cadr stmt)))
-           (cond
-             ((and (pair? expr) (eq? (car expr) 'real))
-              (check-error "case expression is not a discrete type"))
-             ((and (pair? expr) (eq? (car expr) 'name))
-              (let ((ts (scope-lookup-value-type scope (cadr expr))))
-                (when (and (pair? ts) (eq? (car ts) 'type-ref))
-                  (let ((cat (type-spec-category ts scope *current-package*)))
-                    (when (and cat
-                               (not (memq cat '(integer discrete boolean
-                                                  character enum))))
-                      (check-error "case expression is not a discrete type"))))))))
+           (let ((cat (expression-category expr scope *current-package*)))
+             (when (and cat
+                        (not (memq cat '(integer discrete boolean
+                                         character enum))))
+               (check-error
+                (string-append
+                 "case expression is not a discrete type (category "
+                 (if (symbol? cat) (symbol->string cat) "?")
+                 ", selector "
+                 (cond ((and (pair? expr) (eq? (car expr) 'name)
+                             (symbol? (cadr expr)))
+                        (symbol->string (cadr expr)))
+                       ((and (pair? expr) (eq? (car expr) 'apply)
+                             (pair? (cadr expr))
+                             (eq? (car (cadr expr)) 'name)
+                             (symbol? (cadr (cadr expr))))
+                        (symbol->string (cadr (cadr expr))))
+                       (else "?"))
+                 ")")))))
          (walk-scope (cadr stmt) scope)
          (for-each (lambda (alt)
                      (walk-scope (car alt) scope)

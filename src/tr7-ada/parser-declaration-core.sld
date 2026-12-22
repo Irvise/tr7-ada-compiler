@@ -10,6 +10,7 @@
   (import
           (scheme base)
           (scheme char)
+          (only (tr7-ada util) append-reverse)
           (only (tr7-ada lexer) token-is-keyword? token-kind token-value)
           (only (tr7-ada parser-core) accept-defining-name! accept-keyword! accept-value! advance-token! expect-defining-name! expect-ident! expect-keyword! expect-value! parse-error parse-selected-name parser-position peek-ident? peek-keyword? peek-kind? peek-token-n peek-value? set-parser-position!)
           (only (tr7-ada parser-expr) parse-expression parse-name parse-parenthesized parse-type-spec)
@@ -19,12 +20,6 @@
           (only (tr7-ada hooks) make-hook hook-set! hook-invoke)
           )
   (begin
-
-;; (append (reverse rev-head) tail) without copying TAIL.
-(define (append-reverse rev-head tail)
-  (if (null? rev-head)
-      tail
-      (append-reverse (cdr rev-head) (cons (car rev-head) tail))))
 
 (define *parse-task-unit-hook* (make-hook "parser-declarations parse-task-unit"))
 (define (parse-task-unit . args) (apply hook-invoke *parse-task-unit-hook* args))

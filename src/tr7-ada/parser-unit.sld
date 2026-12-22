@@ -5,18 +5,12 @@
   (import
           (scheme base)
           (scheme char)
-          (only (tr7-ada util) ada-error cadddr caddr)
+          (only (tr7-ada util) ada-error append-reverse cadddr caddr)
           (only (tr7-ada lexer) token-is-keyword? token-kind tokenize)
           (only (tr7-ada parser-core) accept-keyword! accept-value! advance-token! expect-ident! expect-value! initialize-parser! parse-error parse-selected-name peek-ident? peek-keyword? peek-token peek-token-n peek-value?)
           (only (tr7-ada parser-declarations) parse-generic-formal-package parse-generic-formal-subprogram parse-generic-object-declaration parse-package-unit parse-subprogram parse-type-declaration)
           )
   (begin
-
-;; (append (reverse rev-head) tail) without copying TAIL.
-(define (append-reverse rev-head tail)
-  (if (null? rev-head)
-      tail
-      (append-reverse (cdr rev-head) (cons (car rev-head) tail))))
 
 (define (parse-context-clauses)
   (let loop ((acc '()))

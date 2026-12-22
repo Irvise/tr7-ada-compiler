@@ -14,6 +14,7 @@
           *unit-contexts*
           *unit-decl-exports*
           check-expression-category
+          call-with-private-view
           collect-decl-list-names
           collect-decl-list-public-names
           collect-decl-list-value-types
@@ -28,12 +29,14 @@
           derived-parent-package
           discriminant-names
           dotted-package-prefix
+          expression-category
           list-drop
           list-head
           make-scope
           parameter-value-types
           scope-add-exports
           scope-add-package
+          scope-add-package-alias
           scope-add-type-categories
           scope-add-value-types
           scope-add-values
@@ -68,25 +71,18 @@
           package-spec-uses-entry
           scope-push-value-frame
           scope-visible-name?
-          static-check-use
-          static-check-use-type)
+          static-check-use)
   (import
           (scheme base)
           (scheme char)
-          (only (tr7-ada util) cadddr caddr package-first-name package-parent-name string-prefix?)
-          (only (tr7-ada checks-core) check-error dotted-symbol? dotted-symbol-suffix known-object-name? known-type-name? unwrap-limited-def)
+          (only (tr7-ada util) append-reverse cadddr caddr cddddr package-first-name package-parent-name string-prefix?)
+          (only (tr7-ada checks-core) check-error dotted-symbol? dotted-symbol-suffix known-object-name? unwrap-limited-def)
           (srfi 69)
           )
   (begin
 
-;; (append (reverse rev-head) tail) without copying TAIL.
-(define (append-reverse rev-head tail)
-  (if (null? rev-head)
-      tail
-      (append-reverse (cdr rev-head) (cons (car rev-head) tail))))
-
-;; Join SEGMENTS, which hold their pieces newest-first, into one list.
 (define (concat-segments segments)
+  ;; Join SEGMENTS, which hold their pieces newest-first, into one list.
   (let loop ((segs (reverse segments)) (acc '()))
     (if (null? segs)
         acc
@@ -136,6 +132,132 @@
       (string-prefix? "ada." (symbol->string name))
       (string-prefix? "system." (symbol->string name))))
 
+(define (known-package-name? name)
+  (or (memq name *known-package-names*)
+      (memq name *predefined-package-names*)
+      (and (symbol? name) (assq name *package-exports*))
+      (and (symbol? name)
+           (memq (package-first-name name) '(ada system))
+           (let ((suffix (dotted-symbol-suffix name)))
+             (and suffix (memq suffix *predefined-package-names*))))))
+
+(define (package-name-contains? outer inner)
+  ;; True when INNER is OUTER or a child unit of OUTER.
+  (and (symbol? outer) (symbol? inner)
+       (or (eq? outer inner)
+           (string-prefix? (string-append (symbol->string outer) ".")
+                           (symbol->string inner)))))
+
+(define (scope-package-alias-target scope name)
+  (let loop ((frames scope))
+    (and (pair? frames)
+         (let ((entry (and (symbol? name) (assq name (caddr (car frames))))))
+           (cond ((not entry) (loop (cdr frames)))
+                 ((>= (length entry) 4) (list-ref entry 3))
+                 ;; A non-alias package of the same name shadows outer aliases.
+                 (else #f))))))
+
+(define (scope-expand-package-name scope name)
+  (if (not (symbol? name))
+      name
+      (let loop ((name name) (fuel 8))
+        (if (= fuel 0)
+            name
+            (let* ((first (package-first-name name))
+                   (target (scope-package-alias-target scope first)))
+              (if (not target)
+                  name
+                  (loop (if (eq? first name)
+                            target
+                            (string->symbol
+                             (string-append
+                              (symbol->string target)
+                              (substring
+                               (symbol->string name)
+                               (string-length (symbol->string first))))))
+                        (- fuel 1))))))))
+
+(define (scope-package-visible? scope name0)
+  ;; A package is visible when it was declared in this scope, named by a with
+  ;; clause, or is a prefix of a with'ed child package (which records it as a
+  ;; value).
+  (let ((name (scope-expand-package-name scope name0)))
+  (or (let loop ((frames scope))
+        (and (pair? frames)
+             (let ((frame (car frames)))
+               (or (assq name (caddr frame))
+                   (let member ((names (append (car frame) (cadr frame))))
+                     (and (pair? names)
+                          (or (package-name-contains? name (car names))
+                              (member (cdr names)))))
+                   (loop (cdr frames))))))
+      (and (known-package-name? name)
+           (scope-visible-name? scope name)))))
+
+(define (check-use-type-visible scope selected)
+  (cond
+    ((not (symbol? selected)) #t)
+    ((not (dotted-symbol? selected))
+     (cond
+       ((scope-has-type? scope selected) #t)
+       ((or (scope-package-visible? scope selected)
+            (memq selected *known-package-names*)
+            (memq selected *predefined-package-names*))
+        (check-error
+         (string-append "use type selects package, not type '"
+                        (symbol->string selected) "'")))
+       ((or (known-object-name? selected)
+            (and (scope-has-value? scope selected)
+                 (not (memq selected *predefined-value-names*))))
+        (check-error
+         (string-append "use type selects object, not type '"
+                        (symbol->string selected) "'")))
+       (else
+        (check-error
+         (string-append "use type selects undeclared type '"
+                        (symbol->string selected) "'")))))
+    (else
+     (let ((parent (package-parent-name selected))
+           (suffix (dotted-symbol-suffix selected)))
+       (when parent
+         (unless (scope-package-visible? scope parent)
+           (check-error
+            (string-append "use of undeclared package '"
+                           (symbol->string parent) "'")))
+         (cond
+           ((and suffix (known-package-name? selected))
+            (check-error
+             (string-append "use type selects package, not type '"
+                            (symbol->string selected) "'")))
+           (else
+            (let ((exports (scope-lookup-package scope parent)))
+              (cond
+                (exports
+                 (cond
+                   ((memq suffix (cdr exports)) #t)
+                   ((memq suffix (car exports))
+                    (check-error
+                     (string-append "use type selects object, not type '"
+                                    (symbol->string selected) "'")))
+                   (else
+                    (check-error
+                     (string-append "use type selects undeclared type '"
+                                    (symbol->string selected) "'")))))
+                ((predefined-package-type? parent suffix) #t)
+                ((and (predefined-package? parent)
+                      (assoc parent *predefined-package-types*))
+                 (check-error
+                  (string-append "use type selects undeclared type '"
+                                 (symbol->string selected) "'")))
+                ((not (known-package-name?
+                       (scope-expand-package-name scope parent)))
+                 (check-error
+                  (string-append "use of undeclared package '"
+                                 (symbol->string parent) "'")))
+                ;; Generic instances and packages without static scope
+                ;; exports keep the historical permissive behavior.
+                (else #t))))))))))
+
 (define (predefined-package? name)
   (let ((first (package-first-name name)))
     (or (eq? first 'ada)
@@ -150,50 +272,6 @@
 (define (predefined-package-type? package type)
   (let ((entry (assoc package *predefined-package-types*)))
     (and entry (memq type (cdr entry)))))
-
-(define (static-check-use-type selected)
-  (cond
-    ((not (symbol? selected)) #t)
-    ((not (dotted-symbol? selected))
-     ;; A simple use-type clause must name a type or subtype mark, never an
-     ;; object, package, or undeclared name.
-     (cond
-       ((or (memq selected *predefined-type-names*)
-            (known-type-name? selected)) #t)
-       ((memq selected *known-package-names*)
-        (check-error
-         (string-append "use type selects package, not type '"
-                        (symbol->string selected) "'")))
-       ((known-object-name? selected)
-        (check-error
-         (string-append "use type selects object, not type '"
-                        (symbol->string selected) "'")))
-       (else
-        (check-error
-         (string-append "use type selects undeclared type '"
-                        (symbol->string selected) "'")))))
-    (else
-     (let ((parent (package-parent-name selected)))
-       (when parent
-         (static-check-use parent)
-         (let ((suffix (dotted-symbol-suffix selected)))
-           (when suffix
-             (let ((exports (scope-lookup-package '() parent)))
-               (cond
-                 (exports
-                  (when (not (memq suffix (cdr exports)))
-                    (check-error
-                     (string-append "use type selects undeclared type '"
-                                    (symbol->string selected) "'"))))
-                 ((predefined-package-type? parent suffix) #t)
-                 ((and (predefined-package? parent)
-                       (assoc parent *predefined-package-types*))
-                  (check-error
-                   (string-append "use type selects undeclared type '"
-                                  (symbol->string selected) "'")))
-                 ;; Generic instances and packages without static scope exports
-                 ;; keep the historical permissive behavior.
-                 (else #t))))))))))
 
 (define *predefined-type-names*
   '(integer natural positive short_integer long_integer long_long_integer
@@ -381,6 +459,59 @@
 (define *qualified-type-categories* (make-hash-table eq? hash))
 (define *qualified-full-type-categories* (make-hash-table eq? hash))
 
+;; Packages whose private part is visible at the current point. A private
+;; type's full view is only usable inside its own package's private part or
+;; body, so category lookups select between the partial and full views using
+;; this stack.
+(define *private-visible-packages* '())
+
+;; During category collection, an owner package whose own declarations are
+;; being resolved through their full view.
+(define *category-owner-context* #f)
+
+(define (call-with-private-view pkg thunk)
+  (if (not (symbol? pkg))
+      (thunk)
+      (let ((saved *private-visible-packages*)
+            (result #f))
+        (dynamic-wind
+          (lambda ()
+            (set! *private-visible-packages* (cons pkg saved)))
+          (lambda () (set! result (thunk)))
+          (lambda ()
+            (set! *private-visible-packages* saved)))
+        result)))
+
+(define (private-view-visible? owner)
+  ;; A child unit of P sees P's private part, so an enclosing private view of
+  ;; P.Q also exposes P.
+  (let loop ((packages *private-visible-packages*))
+    (and (pair? packages)
+         (or (package-name-contains? owner (car packages))
+             (loop (cdr packages))))))
+
+(define (select-type-category partial full owner)
+  (if (or (and *category-owner-context*
+               (eq? owner *category-owner-context*))
+          (not owner)
+          (private-view-visible? owner))
+      full
+      partial))
+
+(define (call-with-category-context owner visible thunk)
+  (let ((saved-owner *category-owner-context*)
+        (saved-visible *private-visible-packages*)
+        (result #f))
+    (dynamic-wind
+      (lambda ()
+        (set! *category-owner-context* owner)
+        (set! *private-visible-packages* visible))
+      (lambda () (set! result (thunk)))
+      (lambda ()
+        (set! *category-owner-context* saved-owner)
+        (set! *private-visible-packages* saved-visible)))
+    result))
+
 (define *package-body-exports* '())
 
 (define *package-spec-uses* '())
@@ -464,6 +595,18 @@
           (filter-package name (cdr packages))
           (cons (car packages) (filter-package name (cdr packages))))))
 
+(define (scope-add-package-alias scope name target exports)
+  ;; Like scope-add-package, but remembers that NAME denotes TARGET so
+  ;; qualified names such as Alias.Child.Member can be resolved.
+  (if (not (symbol? name))
+      scope
+      (let* ((frame (car scope))
+             (entry (list name exports exports target))
+             (packages (cons entry (filter-package name (caddr frame)))))
+        (cons (list (car frame) (cadr frame) packages (cadddr frame)
+                    (list-ref frame 4))
+              (cdr scope)))))
+
 (define (scope-has-value? scope name)
   (let loop ((frames scope))
     (and (pair? frames)
@@ -508,27 +651,81 @@
                     (append bindings (list-ref frame 4)))
               (cdr scope)))))
 
+(define (category-entry-partial entry) (cadr entry))
+(define (category-entry-full entry) (caddr entry))
+(define (category-entry-owner entry) (cadddr entry))
+
 (define (scope-lookup-type-category scope name)
   (let loop ((frames scope))
     (and (pair? frames)
-         (or (let ((entry (assq name (list-ref (car frames) 4))))
-               (and entry (cdr entry)))
-             (loop (cdr frames))))))
+         (let ((categories (list-ref (car frames) 4)))
+           (let ((entry
+                  (or (and *category-owner-context*
+                           (let find ((es categories))
+                             (and (pair? es)
+                                  (if (and (eq? (caar es) name)
+                                           (eq? (category-entry-owner (car es))
+                                                *category-owner-context*))
+                                      (car es)
+                                      (find (cdr es))))))
+                      (assq name categories))))
+             (if entry
+                 (select-type-category (category-entry-partial entry)
+                                       (category-entry-full entry)
+                                       (category-entry-owner entry))
+                 (loop (cdr frames))))))))
+
+(define (decl-typed-names decl names type-spec)
+  (if (and (list? names) type-spec)
+      (map (lambda (n) (cons n type-spec)) names)
+      '()))
 
 (define (decl-direct-value-types decl)
-  (if (and (pair? decl)
-           (eq? (car decl) 'object-decl)
-           (>= (length decl) 4)
-           (list? (cadr decl)))
-      (let ((names (cadr decl))
-            (type-spec (list-ref decl 3)))
-        (map (lambda (n) (cons n type-spec)) names))
-      '()))
+  (cond
+    ((and (pair? decl)
+          (eq? (car decl) 'object-decl)
+          (>= (length decl) 4))
+     (decl-typed-names decl (cadr decl) (list-ref decl 3)))
+    ((and (pair? decl)
+          (eq? (car decl) 'generic-object-decl)
+          (>= (length decl) 4))
+     (decl-typed-names decl (cadr decl) (list-ref decl 3)))
+    ;; A function call without arguments is parsed as its name, so record the
+    ;; return type of functions as the value type of the name.
+    ((and (pair? decl)
+          (memq (car decl) '(subprogram generic-subprogram-decl))
+          (>= (length decl) 5)
+          (caddr decl)
+          (list-ref decl 4)
+          (symbol? (cadr decl)))
+     (list (cons (cadr decl) (list-ref decl 4))))
+    ((and (pair? decl)
+          (eq? (car decl) 'generic-declaration)
+          (>= (length decl) 2))
+     ;; Formal parameters of a generic unit are visible in its body.
+     (append (collect-decl-list-value-types (cadr decl))
+             (if (>= (length decl) 3)
+                 (decl-direct-value-types (caddr decl))
+                 '())))
+    (else '())))
+
+(define (drop-ambiguous-value-types bindings)
+  ;; An overloaded subprogram has several possible return types; recording one
+  ;; of them would give a bogus category to its name.
+  (let loop ((bs bindings) (acc '()))
+    (cond
+      ((null? bs) (reverse acc))
+      ((assq (caar bs) (cdr bs))
+       (let partition ((rest bs) (kept '()))
+         (cond ((null? rest) (loop '() acc))
+               ((eq? (caar rest) (caar bs)) (partition (cdr rest) kept))
+               (else (partition (cdr rest) (cons (car rest) kept))))))
+      (else (loop (cdr bs) (cons (car bs) acc))))))
 
 (define (collect-decl-list-value-types decls)
   (let loop ((ds decls) (segments '()))
     (cond
-      ((null? ds) (concat-segments segments))
+      ((null? ds) (drop-ambiguous-value-types (concat-segments segments)))
       ((and (pair? (car ds)) (eq? (caar ds) 'private-part))
        (loop (cdr ds)
              (cons (collect-decl-list-value-types (cadr (car ds)))
@@ -562,29 +759,31 @@
   (and (pair? spec) (eq? (car spec) 'type-ref)
        (symbol? (cadr spec)) (cadr spec)))
 
-(define (package-contains? outer inner)
-  ;; True when INNER is OUTER or a child unit of OUTER.
-  (and (symbol? outer) (symbol? inner)
-       (or (eq? outer inner)
-           (string-prefix? (string-append (symbol->string outer) ".")
-                           (symbol->string inner)))))
-
 (define (qualified-type-category name pkg)
   (and (symbol? name)
-       (let* ((prefix (and (dotted-symbol? name)
-                           (dotted-package-prefix name)))
-              (full? (and prefix pkg (package-contains? prefix pkg))))
-         (or (and full?
-                  (hash-table-ref/default *qualified-full-type-categories*
-                                          name #f))
-             (hash-table-ref/default *qualified-type-categories* name #f)))))
+       (dotted-symbol? name)
+       (let ((prefix (dotted-package-prefix name)))
+         (and prefix
+              (select-type-category
+               (hash-table-ref/default *qualified-type-categories* name #f)
+               (hash-table-ref/default *qualified-full-type-categories* name #f)
+               prefix)))))
+
+(define (package-qualified-name pkg name)
+  (if (symbol? pkg)
+      (string->symbol
+       (string-append (symbol->string pkg) "." (symbol->string name)))
+      name))
 
 (define (type-spec-category spec scope . pkg-arg)
   (let ((name (type-name-of-type-spec spec))
         (pkg (if (pair? pkg-arg) (car pkg-arg) #f)))
     (and name
          (or (and (not (dotted-symbol? name))
-                  (scope-lookup-type-category scope name))
+                  (or (scope-lookup-type-category scope name)
+                      (and pkg
+                           (qualified-type-category
+                            (package-qualified-name pkg name) pkg))))
              (qualified-type-category name pkg)
              (predefined-type-category name)))))
 
@@ -622,20 +821,28 @@
                   (and (pair? delta) (not (eq? delta #f)))) 'real)
              (else #f))))
         ((enum-def generic-enum-def) 'enum)
+        ((array-def constrained-array) 'array)
+        ((record-def record-extension-def) 'record)
+        ((access-def) 'access)
         ((private-def extension-private-def) 'private)
         ((subtype-decl) #f)
         (else #f))))
 
-(define (collect-decl-type-categories decls scope pkg acc)
+;; Type-category entries are (NAME PARTIAL FULL OWNER). PARTIAL is the view
+;; visible outside OWNER's private part; FULL is the view visible inside it.
+
+;; Record shape: (NAME KIND DEF OWNER PRIVATE-STACK), KIND is 'type or
+;; 'subtype and PRIVATE-STACK lists the packages whose private part encloses
+;; the declaration.
+(define (gather-type-records decls pkg private-stack acc)
   (cond
     ((null? decls) acc)
-    ((and (pair? (car decls))
-          (eq? (caar decls) 'private-part))
-     (collect-decl-type-categories
-      (cadr (car decls)) scope pkg
-      (collect-decl-type-categories (cdr decls) scope pkg acc)))
-    ((and (pair? (car decls))
-          (eq? (caar decls) 'package-spec))
+    ((and (pair? (car decls)) (eq? (caar decls) 'private-part))
+     (gather-type-records
+      (cdr decls) pkg private-stack
+      (gather-type-records (cadr (car decls)) pkg
+                           (cons pkg private-stack) acc)))
+    ((and (pair? (car decls)) (eq? (caar decls) 'package-spec))
      (let* ((pkg-decl (car decls))
             (name (and (>= (length pkg-decl) 2) (cadr pkg-decl)))
             (sub-decls (and (>= (length pkg-decl) 3) (list-ref pkg-decl 2)))
@@ -647,43 +854,130 @@
                                              (symbol->string name)))
                              name)
                          pkg)))
-       (let ((acc (collect-decl-type-categories
-                   (if (list? sub-decls) sub-decls '())
-                   scope new-pkg acc)))
-         (collect-decl-type-categories (cdr decls) scope pkg acc))))
-    (else
+       (gather-type-records
+        (cdr decls) pkg private-stack
+        (gather-type-records (if (list? sub-decls) sub-decls '())
+                             new-pkg private-stack acc))))
+    ((and (pair? (car decls))
+          (memq (caar decls) '(type-decl subtype-decl)))
      (let* ((decl (car decls))
-            (name (and (pair? decl) (>= (length decl) 2) (cadr decl)))
-            (binding
-             (cond
-               ((and (pair? decl)
-                     (memq (car decl) '(type-decl subtype-decl)))
-                (let* ((def (if (eq? (car decl) 'subtype-decl)
-                                (and (>= (length decl) 3) (list-ref decl 2))
-                                (and (>= (length decl) 3) (caddr decl))))
-                       (cat (if (eq? (car decl) 'subtype-decl)
-                                (type-spec-category def scope pkg)
-                                (type-def-category def scope pkg))))
-                  (when (and (symbol? name) pkg)
-                    (let ((qualified (string->symbol
-                                      (string-append
-                                       (symbol->string pkg)
-                                       "."
-                                       (symbol->string name)))))
-                      (hash-table-set! *qualified-full-type-categories*
-                                       qualified cat)
-                      (unless (hash-table-ref/default *qualified-type-categories*
-                                                     qualified #f)
-                        (hash-table-set! *qualified-type-categories* qualified
-                                         cat))))
-                  (and (symbol? name) (cons name cat))))
-               (else #f)))
-            (scope (if binding
-                       (scope-add-type-categories scope (list binding))
-                       scope)))
-       (collect-decl-type-categories
-        (cdr decls) scope pkg
-        (if binding (cons binding acc) acc))))))
+            (name (and (>= (length decl) 2) (cadr decl)))
+            (def (and (>= (length decl) 3) (list-ref decl 2))))
+       (gather-type-records
+        (cdr decls) pkg private-stack
+        (if (symbol? name)
+            (cons (list name
+                        (if (eq? (car decl) 'subtype-decl) 'subtype 'type)
+                        def pkg private-stack)
+                  acc)
+            acc))))
+    (else (gather-type-records (cdr decls) pkg private-stack acc))))
+
+(define (make-category-scope entries scope)
+  (cons (list '() '() '() '() entries) scope))
+
+(define (record-qualified-category entry)
+  (let ((owner (category-entry-owner entry)))
+    (when owner
+      (let ((qualified (package-qualified-name owner (car entry))))
+        (hash-table-set! *qualified-full-type-categories* qualified
+                         (category-entry-full entry))
+        (unless (hash-table-ref/default *qualified-type-categories*
+                                       qualified #f)
+          (hash-table-set! *qualified-type-categories* qualified
+                           (category-entry-partial entry)))))))
+
+(define (resolve-type-records records scope pkg)
+  (let ((table '())
+        (entries '())
+        (deps '()))
+    (define (table-ref name owner)
+      (let ((entry (assoc (cons name owner) table)))
+        (and entry (cdr entry))))
+    (define (table-set! name owner value)
+      (set! table (cons (cons (cons name owner) value) table)))
+    (for-each
+     (lambda (record)
+       (let* ((name (car record))
+              (kind (cadr record))
+              (def (caddr record))
+              (owner (cadddr record))
+              (stack (car (cddddr record)))
+              (context (or owner pkg))
+              (prev (table-ref name owner))
+              (partial-cat
+               (call-with-category-context
+                #f stack
+                (lambda ()
+                  (if (eq? kind 'subtype)
+                      (type-spec-category def
+                                          (make-category-scope entries scope)
+                                          context)
+                      (type-def-category def
+                                         (make-category-scope entries scope)
+                                         context)))))
+              (full-cat
+               (call-with-category-context
+                owner stack
+                (lambda ()
+                  (if (eq? kind 'subtype)
+                      (type-spec-category def
+                                          (make-category-scope entries scope)
+                                          context)
+                      (type-def-category def
+                                         (make-category-scope entries scope)
+                                         context)))))
+              (partial (if prev (category-entry-partial prev) partial-cat))
+              (entry (list name partial full-cat owner)))
+         (table-set! name owner entry)
+         (set! entries (cons entry entries))
+         (record-qualified-category entry)
+         (when (eq? kind 'subtype)
+           (set! deps (cons (list entry def stack) deps)))))
+     records)
+    ;; Subtype categories can depend on a private type completed later in
+    ;; the same declarative region; iterate until they stop changing.
+    (let loop ((changed? #t))
+      (when changed?
+        (let ((any #f))
+          (for-each
+           (lambda (dep)
+             (let* ((entry (car dep))
+                    (spec (cadr dep))
+                    (stack (caddr dep))
+                    (owner (category-entry-owner entry))
+                    (cat
+                     (call-with-category-context
+                      owner stack
+                      (lambda ()
+                        (type-spec-category
+                         spec (make-category-scope entries scope) owner)))))
+               (when (and cat (not (eq? cat (category-entry-full entry))))
+                 (set-car! (cddr entry) cat)
+                 (record-qualified-category entry)
+                 (set! any #t))))
+           deps)
+          (loop any))))
+    ;; Record the qualified views in source order: the first declaration
+    ;; fixes the partial view and the last one the full view.
+    (for-each
+     (lambda (entry)
+       (let ((owner (category-entry-owner entry)))
+         (when owner
+           (let ((qualified (package-qualified-name owner (car entry))))
+             (hash-table-set! *qualified-full-type-categories* qualified
+                              (category-entry-full entry))
+             (unless (hash-table-ref/default *qualified-type-categories*
+                                            qualified #f)
+               (hash-table-set! *qualified-type-categories* qualified
+                                (category-entry-partial entry)))))))
+     (reverse entries))
+    entries))
+
+(define (collect-decl-type-categories decls scope pkg acc)
+  (let* ((records (reverse (gather-type-records decls pkg '() '())))
+         (entries (resolve-type-records records scope pkg)))
+    (append entries acc)))
 
 
 
@@ -703,7 +997,39 @@
               (let ((type-spec (scope-lookup-value-type scope name)))
                 (and type-spec
                      (apply type-spec-category type-spec scope pkg-arg)))))))
+        ((apply)
+         (let* ((callee (cadr expr))
+                (args (caddr expr))
+                (range-arg?
+                 (let loop ((as args))
+                   (and (pair? as)
+                        (let ((e (if (eq? (car (car as)) 'named)
+                                     (caddr (car as))
+                                     (cadr (car as)))))
+                          (or (and (pair? e)
+                                   (memq (car e) '(range typed-range)))
+                              (loop (cdr as))))))))
+           (and (pair? callee)
+                (eq? (car callee) 'name)
+                (symbol? (cadr callee))
+                (let* ((name (cadr callee))
+                       (type-spec (scope-lookup-value-type scope name))
+                       (category (and type-spec
+                                      (apply type-spec-category
+                                             type-spec scope pkg-arg))))
+                  (cond
+                    ((not category) #f)
+                    ;; An object followed by arguments is being indexed or
+                    ;; sliced; a range keeps the array/string type.
+                    ((known-object-name? name)
+                     (cond (range-arg? category)
+                           ((eq? category 'string) 'character)
+                           (else #f)))
+                    (else category))))))
         (else #f))))
+
+(define (structural-category? category)
+  (memq category '(array record access task protected composite)))
 
 (define (check-expression-category type-spec expr scope label . pkg-arg)
   (let ((declared (apply type-spec-category type-spec scope pkg-arg))
@@ -711,12 +1037,23 @@
     (when (and declared actual
                (not (eq? declared actual))
                (not (eq? declared 'enum))
-               (not (eq? actual 'enum)))
+               (not (eq? actual 'enum))
+               ;; Structural categories describe aggregates whose exact
+               ;; type is not tracked; a scalar initialized from one (or
+               ;; vice versa) is left to the evaluator.
+               (not (structural-category? declared))
+               (not (structural-category? actual)))
       (check-error
-       (string-append "incompatible expression type for "
-                      label)))))
+       (string-append
+        "incompatible expression type for " label
+        " (expected "
+        (if (symbol? declared) (symbol->string declared) "?")
+        ", found "
+        (if (symbol? actual) (symbol->string actual) "?")
+        ")")))))
 
-(define (scope-lookup-package scope name)
+(define (scope-lookup-package scope name0)
+  (let ((name (scope-expand-package-name scope name0)))
   (let loop ((frames scope))
     (cond
       ((null? frames)
@@ -727,12 +1064,13 @@
                          (assq name (caddr (car frames))))))
          (if entry
              (cadr entry)
-             (loop (cdr frames))))))))
+             (loop (cdr frames)))))))))
 
-(define (scope-lookup-visible-package scope name)
+(define (scope-lookup-visible-package scope name0)
   ;; In Ada, a local object or type declaration hides an outer package of
   ;; the same name, so `P.Component` denotes a selected component rather
   ;; than a package member in that shadowing scope.
+  (let ((name (scope-expand-package-name scope name0)))
   (let loop ((frames scope))
     (cond
       ((null? frames)
@@ -746,7 +1084,7 @@
            ((or (memq name (car frame))
                 (memq name (cadr frame)))
             #f)
-           (else (loop (cdr frames)))))))))
+           (else (loop (cdr frames))))))))))
 
 (define (scope-lookup-body-package scope name)
   (let loop ((frames scope))
@@ -1086,12 +1424,15 @@
                scope)))
         ((use-clause) (scope-import-package scope (cadr clause)))
         ((use-all-type-clause)
+         (check-use-type-visible scope (cadr clause))
          (let* ((name (cadr clause))
                 (parent (and (symbol? name) (package-parent-name name))))
            (if parent
                (scope-import-package scope parent)
                scope)))
-        ((use-type-clause) scope)
+        ((use-type-clause)
+         (check-use-type-visible scope (cadr clause))
+         scope)
         (else scope))))
 
 (define (scope-apply-contexts scope contexts)

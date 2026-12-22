@@ -1,6 +1,7 @@
 ;;; Utilities and diagnostics for the tr7-ada compiler.
 (define-library (tr7-ada util)
   (export ada-error ada-internal-error
+          append-reverse
           string-ci=? string-ci<?
           string-prefix? string-suffix? string-join
           remove-underscores display-to-string
@@ -19,6 +20,12 @@
 (define (cdddr x) (cdr (cddr x)))
 (define (cadddr x) (car (cdddr x)))
 (define (cddddr x) (cdr (cdddr x)))
+
+;; (append (reverse rev-head) tail) without copying TAIL.
+(define (append-reverse rev-head tail)
+  (if (null? rev-head)
+      tail
+      (append-reverse (cdr rev-head) (cons (car rev-head) tail))))
 ;; ---------------------------------------------------------------------------
 ;;; Utilities
 ;; ---------------------------------------------------------------------------

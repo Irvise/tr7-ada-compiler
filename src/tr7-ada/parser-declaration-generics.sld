@@ -9,17 +9,12 @@
   (import
           (scheme base)
           (scheme char)
+          (only (tr7-ada util) append-reverse)
           (only (tr7-ada lexer) token-is-value? token-kind token-value)
           (only (tr7-ada parser-core) accept-keyword! accept-op! accept-value! advance-token! expect-defining-name! expect-ident! expect-keyword! expect-value! parse-error parse-selected-name peek-ident? peek-keyword? peek-op? peek-token peek-token-n peek-value?)
           (only (tr7-ada parser-expr) parse-expression parse-type-spec)
           )
   (begin
-
-;; (append (reverse rev-head) tail) without copying TAIL.
-(define (append-reverse rev-head tail)
-  (if (null? rev-head)
-      tail
-      (append-reverse (cdr rev-head) (cons (car rev-head) tail))))
 
 (define (parse-parameter-list)
   (expect-value! "(")

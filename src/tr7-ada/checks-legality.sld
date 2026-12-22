@@ -7,7 +7,7 @@
           (only (tr7-ada util) cadddr caddr cddddr display-to-string)
           (only (tr7-ada values) any)
           (only (tr7-ada checks-core) access-type-name? add-declared-name check-error constant-decl-access? constant-object? declared-names dotted-symbol-suffix known-object-name? remove-names unwrap-limited-def)
-          (only (tr7-ada checks-scope) static-check-use static-check-use-type)
+          (only (tr7-ada checks-scope) static-check-use)
           )
   (begin
 
@@ -62,8 +62,6 @@
    (lambda (clause)
      (case (car clause)
        ((use-clause) (static-check-use (cadr clause)))
-       ((use-type-clause use-all-type-clause)
-        (static-check-use-type (cadr clause)))
        (else #t)))
    contexts))
 
@@ -377,8 +375,6 @@
        (check-parameters (list-ref decl 3))))
     ((use-clause)
      (static-check-use (cadr decl)))
-    ((use-type-clause use-all-type-clause)
-     (static-check-use-type (cadr decl)))
     ((package-spec)
      (if (>= (length decl) 3)
          (static-check-decl-list (list-ref decl 2) '())))
