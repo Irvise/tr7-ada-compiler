@@ -65,38 +65,145 @@
 
 (define (queue-entry-state queue)
   (let ((value (location-get (record-field-location queue 'entries))))
-    (if (and (pair? value) (eq? (car value) 'queue-entries))
-        value
-        (list 'queue-entries (if (list? value) value '()) '()))))
+    (cond
+      ((and (pair? value) (eq? (car value) 'queue-entries))
+       (list 'queue-entries
+             (if (pair? (cdr value)) (cadr value) '())
+             (if (pair? (cddr value)) (caddr value) '())
+             (if (>= (length value) 4) (list-ref value 3) #f)
+             (if (>= (length value) 5) (list-ref value 4) 0)))
+      ((list? value) (list 'queue-entries value '() #f 0))
+      (else (list 'queue-entries '() '() #f 0)))))
 
 (define (queue-entry-front state) (cadr state))
 (define (queue-entry-back state) (caddr state))
-
-(define (queue-entries queue)
-  (let ((state (queue-entry-state queue)))
-    (append (queue-entry-front state)
-            (reverse (queue-entry-back state)))))
+(define (queue-entry-heap state)
+  (if (>= (length state) 4) (list-ref state 3) #f))
+(define (queue-entry-next-seq state)
+  (if (>= (length state) 5) (list-ref state 4) 0))
 
 (define (queue-set-entry-state! queue state)
   (location-set! (record-field-location queue 'entries) state))
 
-(define (queue-set-entries! queue entries)
-  (queue-set-entry-state! queue (list 'queue-entries entries '())))
+;; Priority entries live in a binary min-heap ordered by Before.  The heap is
+;; a vector whose slot 0 is the live size and whose slots 1..size hold entries
+;; #(sequence value priority).  Sequence numbers keep equal priorities in FIFO
+;; order, matching the previous linear best-index scan.  Non-priority queues
+;; keep using the O(1) amortized front/back lists.
+(define (queue-heap-size heap) (vector-ref heap 0))
+(define (queue-heap-set-size! heap n) (vector-set! heap 0 n))
+(define (queue-heap-entry heap i) (vector-ref heap i))
+(define (queue-heap-set-entry! heap i entry) (vector-set! heap i entry))
+
+(define (queue-heap-less? info a b)
+  (let ((pa (vector-ref a 2))
+        (pb (vector-ref b 2)))
+    (cond
+      ((queue-before? info pa pb)
+       (if (queue-before? info pb pa)
+           ;; A non-strict Before (<=) treats equal priorities as
+           ;; "newer first"; the old best-index scan did the same.
+           (> (vector-ref a 0) (vector-ref b 0))
+           #t))
+      ((queue-before? info pb pa) #f)
+      (else (< (vector-ref a 0) (vector-ref b 0))))))
+
+(define (queue-heap-swap! heap i j)
+  (let ((tmp (queue-heap-entry heap i)))
+    (queue-heap-set-entry! heap i (queue-heap-entry heap j))
+    (queue-heap-set-entry! heap j tmp)))
+
+(define (queue-heap-sift-up! info heap pos)
+  (let loop ((i pos))
+    (when (> i 1)
+      (let ((parent (quotient i 2)))
+        (when (queue-heap-less? info
+                                (queue-heap-entry heap i)
+                                (queue-heap-entry heap parent))
+          (queue-heap-swap! heap i parent)
+          (loop parent))))))
+
+(define (queue-heap-sift-down! info heap pos)
+  (let ((size (queue-heap-size heap)))
+    (let loop ((i pos))
+      (let* ((left (* 2 i))
+             (right (+ (* 2 i) 1))
+             (best (if (and (<= left size)
+                            (queue-heap-less? info
+                                              (queue-heap-entry heap left)
+                                              (queue-heap-entry heap i)))
+                       left
+                       i))
+             (best (if (and (<= right size)
+                            (queue-heap-less? info
+                                              (queue-heap-entry heap right)
+                                              (queue-heap-entry heap best)))
+                       right
+                       best)))
+        (when (not (= best i))
+          (queue-heap-swap! heap i best)
+          (loop best))))))
+
+(define (queue-heap-ensure! heap needed)
+  (let ((capacity (- (vector-length heap) 1)))
+    (if (<= needed capacity)
+        heap
+        (let* ((new-capacity (max needed 4 (* capacity 2)))
+               (new (make-vector (+ new-capacity 1) #f)))
+          (vector-copy! new 0 heap 0 (+ (queue-heap-size heap) 1))
+          new))))
+
+(define (queue-heap-push! info heap entry)
+  (let* ((size (queue-heap-size heap))
+         (needed (+ size 1))
+         (heap (queue-heap-ensure! heap needed)))
+    (queue-heap-set-entry! heap needed entry)
+    (queue-heap-set-size! heap needed)
+    (queue-heap-sift-up! info heap needed)
+    heap))
+
+(define (queue-heap-peek heap)
+  (and (> (queue-heap-size heap) 0) (queue-heap-entry heap 1)))
+
+(define (queue-heap-pop! info heap)
+  (let ((size (queue-heap-size heap)))
+    (if (= size 0)
+        #f
+        (let ((root (queue-heap-entry heap 1)))
+          (if (> size 1)
+              (begin
+                (queue-heap-set-entry! heap 1 (queue-heap-entry heap size))
+                (queue-heap-set-entry! heap size #f)
+                (queue-heap-set-size! heap (- size 1))
+                (queue-heap-sift-down! info heap 1))
+              (begin
+                (queue-heap-set-entry! heap 1 #f)
+                (queue-heap-set-size! heap 0)))
+          root))))
+
+(define (queue-empty? state)
+  (and (null? (queue-entry-front state))
+       (null? (queue-entry-back state))
+       (let ((heap (queue-entry-heap state)))
+         (or (not heap) (= (queue-heap-size heap) 0)))))
 
 (define (queue-pop-front! queue)
-  ;; Removes and returns the first logical entry in O(1) amortized time.
+  ;; Removes and returns the first logical FIFO entry in O(1) amortized time.
   (let* ((state (queue-entry-state queue))
          (front (queue-entry-front state))
-         (back (queue-entry-back state)))
+         (back (queue-entry-back state))
+         (heap (queue-entry-heap state))
+         (seq (queue-entry-next-seq state)))
     (cond
       ((pair? front)
        (queue-set-entry-state! queue
-                               (list 'queue-entries (cdr front) back))
+                               (list 'queue-entries (cdr front) back heap seq))
        (car front))
       ((pair? back)
        (let ((reversed (reverse back)))
          (queue-set-entry-state! queue
-                                 (list 'queue-entries (cdr reversed) '()))
+                                 (list 'queue-entries (cdr reversed) '()
+                                       heap seq))
          (car reversed)))
       (else #f))))
 
@@ -153,31 +260,6 @@
 (define (queue-before? info a b)
   (container-sort-less? (queue-info-before info) a b))
 
-(define (queue-best-index info entries at-least)
-  (let ((priority? (queue-info-priority? info)))
-    (let loop ((es entries) (i 0) (best #f) (best-prio #f))
-      (if (null? es)
-          best
-          (let* ((entry (car es))
-                 (prio (cdr entry))
-                 (high? (or (not at-least)
-                            (not priority?)
-                            (queue-before? info prio at-least))))
-            (if (and high?
-                     (or (not best)
-                         (and priority?
-                              (queue-before? info prio best-prio))))
-                (loop (cdr es) (+ i 1) i prio)
-                (loop (cdr es) (+ i 1) best best-prio)))))))
-
-(define (queue-remove-index entries index)
-  (let loop ((es entries) (i 0) (acc '()))
-    (if (null? es)
-        (reverse acc)
-        (if (= i index)
-            (append (reverse acc) (cdr es))
-            (loop (cdr es) (+ i 1) (cons (car es) acc))))))
-
 (define (queue-set-out! args env name position value)
   (let ((expr (or (container-named-expr args name)
                   (let ((ps (container-positional-exprs args)))
@@ -208,11 +290,22 @@
                    (state (queue-entry-state queue))
                    (new-current (+ current 1))
                    (new-state
-                    ;; Enqueue at the back in O(1).
-                    (list 'queue-entries
-                          (queue-entry-front state)
-                          (cons (cons (copy-value item) priority)
-                                (queue-entry-back state))))
+                    (if (queue-info-priority? info)
+                        ;; Priority queues keep entries in a binary heap.
+                        (let* ((seq (queue-entry-next-seq state))
+                               (heap (or (queue-entry-heap state)
+                                         (make-vector 1 0)))
+                               (heap (queue-heap-push!
+                                      info heap
+                                      (vector seq (copy-value item) priority))))
+                          (list 'queue-entries '() '() heap (+ seq 1)))
+                        ;; Plain queues enqueue at the back in O(1).
+                        (list 'queue-entries
+                              (queue-entry-front state)
+                              (cons (cons (copy-value item) priority)
+                                    (queue-entry-back state))
+                              (queue-entry-heap state)
+                              (queue-entry-next-seq state))))
                    (peak (max (queue-peak queue) new-current)))
               (queue-set-entry-state! queue new-state)
               (queue-set-current! queue new-current)
@@ -224,47 +317,53 @@
   (let ((queue (queue-container-value args info env)))
     (let loop ()
       (let ((state (queue-entry-state queue)))
-        (if (and (null? (queue-entry-front state))
-                 (null? (queue-entry-back state)))
+        (if (queue-empty? state)
             (begin
               (queue-block! info queue 'read)
               (loop))
-            (if (and (not only-high?) (not (queue-info-priority? info)))
-                ;; FIFO path: pop the head in O(1) amortized time.
-                (let ((entry (queue-pop-front! queue)))
-                  (queue-set-current! queue (- (queue-current queue) 1))
-                  (queue-set-out! args env 'element 1 (copy-value (car entry)))
-                  (queue-wake! info queue 'write)
-                  #f)
-                (let* ((entries (queue-entries queue))
-                       (at-least
-                        (and only-high?
-                             (let ((expr (or (container-named-expr args 'at_least)
-                                             (let ((ps (container-positional-exprs args)))
-                                               (and (pair? ps) (pair? (cdr ps))
-                                                    (cadr ps))))))
-                               (and expr (container-eval-expr expr env)))))
-                       (index (queue-best-index info entries at-least)))
-                  (if (not index)
-                      (begin
-                        (when only-high?
-                          (queue-set-out! args env 'success 3 #f))
-                        #f)
-                      (let* ((entry (list-ref entries index))
-                             (value (copy-value (car entry)))
-                             (remaining (queue-remove-index entries index))
-                             (current (- (queue-current queue) 1)))
-                        (queue-set-entries! queue remaining)
-                        (queue-set-current! queue current)
-                        (if only-high?
-                            (begin
-                              (queue-set-out! args env 'element 2 value)
-                              (queue-set-out! args env 'success 3 #t)
-                              (queue-wake! info queue 'write))
-                            (begin
-                              (queue-set-out! args env 'element 1 value)
-                              (queue-wake! info queue 'write)))
-                        #f)))))))
+            (let ((at-least
+                   (and only-high?
+                        (let ((expr (or (container-named-expr args 'at_least)
+                                        (let ((ps (container-positional-exprs args)))
+                                          (and (pair? ps) (pair? (cdr ps))
+                                               (cadr ps))))))
+                          (and expr (container-eval-expr expr env))))))
+              (if (queue-info-priority? info)
+                  ;; The heap root is the best entry; it is also the best
+                  ;; qualifying entry whenever it satisfies At_Least.
+                  (let* ((heap (queue-entry-heap state))
+                         (root (queue-heap-peek heap)))
+                    (if (and only-high? at-least
+                             (not (queue-before? info (vector-ref root 2)
+                                                 at-least)))
+                        (begin
+                          (queue-set-out! args env 'success 3 #f)
+                          #f)
+                        (let ((entry (queue-heap-pop! info heap)))
+                          (queue-set-current! queue
+                                              (- (queue-current queue) 1))
+                          (if only-high?
+                              (begin
+                                (queue-set-out! args env 'element 2
+                                                (copy-value (vector-ref entry 1)))
+                                (queue-set-out! args env 'success 3 #t))
+                              (queue-set-out! args env 'element 1
+                                              (copy-value (vector-ref entry 1))))
+                          (queue-wake! info queue 'write)
+                          #f)))
+                  ;; FIFO path, including Dequeue_Only_High_Priority on a
+                  ;; queue without priorities (the first entry qualifies).
+                  (let ((entry (queue-pop-front! queue)))
+                    (queue-set-current! queue (- (queue-current queue) 1))
+                    (if only-high?
+                        (begin
+                          (queue-set-out! args env 'element 2
+                                          (copy-value (car entry)))
+                          (queue-set-out! args env 'success 3 #t))
+                        (queue-set-out! args env 'element 1
+                                        (copy-value (car entry))))
+                    (queue-wake! info queue 'write)
+                    #f))))))
     #f))
 
 (define (queue-op-current-use args info env)
