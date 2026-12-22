@@ -20,7 +20,7 @@ can resume from this file.
 | R-005 | `use type` checking has table and name-kind errors | High | FIXED |
 | R-006 | `(tr7-ada numerics)` fails to import under Guile | Critical | FIXED |
 | R-007 | Guile smoke harness races, leaks files, and skips suites | Medium | FIXED |
-| R-008 | Map mutations still shift O(n) | Medium | PARTIAL |
+| R-008 | Map entry storage and lookup performance | Medium | FIXED |
 | R-009 | Tree operations copy storage and traversals quadratically | Medium | FIXED |
 | R-010 | Queue enqueue/wake paths append quadratically | Medium | FIXED |
 | R-011 | Container state is not reset between interpreter runs | Medium | FIXED |
@@ -152,7 +152,7 @@ can resume from this file.
   regressions/errors/packages with appropriate expected-failure handling, and
   remove the unnecessary `host` prerequisite (and `.PHONY` entry).
 
-### R-008 — Map operations are quadratic and hashed lookup is linear
+### R-008 — Map entry storage and lookup performance
 
 - **Location:** `src/tr7-ada/container-maps.sld:125-190` (`map-lower-bound`,
   `map-find-index-by-key`, `map-insert-node!`, `map-delete-range!`) and callers
@@ -417,7 +417,7 @@ Fixes were made as small commits on `main`:
 | R-005 | `ca176f7` | `Ada.Text_IO.Field` and `System.Storage_Elements.Integer_Address` accepted; bogus `Ada.Containers.Storage_Element` rejected; simple names checked as type/subtype marks and objects/packages rejected. Error tests `use_type_object.adb`, `use_type_package.adb`, `use_type_unknown_simple.adb`. |
 | R-006 | `8242017` | `(scheme base)` imported by the numerics facade; fresh Guile import of every library succeeds. |
 | R-007 | `c2b5dc0` | Harness uses per-run `mktemp -d` with trap cleanup, per-test working directories, captured diagnostics, covers cases/regressions/examples/errors/packages, and no longer requires the TR7 host. |
-| R-008 | `66c4511` | PARTIAL: map lookup/floor/ceiling and key search now use binary search (O(log n)) for both ordered and hashed maps. Insert/delete still copy the storage vector (O(n)); a fill-pointer/chunked storage redesign is tracked below. |
+| R-008 | `a495d71`, `7859107` | Live-length storage, then an order-statistic treap with a maintained hash index; priority queues use a binary heap. Independent review fixes included a hashed-set Replace_Element regression, a fixnum-safe priority generator, store-aware set rebuilds and the Capacity >= Length invariant. |
 | R-009 | `66c4511` | PARTIAL: preorder/descendant traversals are iterative and linear. Appending a tree node still copies the node vector and child lists still append. |
 | R-010 | `66c4511` | PARTIAL: pending wakes are kept in resume order and woken tasks are prepended (O(k), no backlog copy). Enqueue and index removal still append/rebuild lists. |
 | R-011 | `4220ec2` | Container registries, tamper lists and pending wakes reset at the start of `interpret-units`. |
@@ -436,11 +436,21 @@ Fixes were made as small commits on `main`:
 
 ### Remaining work (R-008)
 
-`a495d71` introduced live-length storage and removed the full-vector copies.
-Hashed-map lookup now uses a maintained hash index and priority-queue dequeue
-uses a binary heap. Maps are still a sorted array, so insert/delete shift O(n)
-elements. A balanced tree or gap buffer with logical-index mapping would
-complete this.
+Resolved by `7859107`: map/set entries are stored in an order-statistic treap
+(O(log n) expected insert/delete/reference), hashed containers use a
+maintained hash index (O(1) expected bucket lookup plus O(log n) rank), and
+priority queues use a binary heap. Measured on TR7: hashed-map lookup
+23.24 s (was 90.11 s treap-only and 22.76 s with the old position index),
+ordered-map lookup 18.10 s (was 18.99 s), and mixed stress scaling
+5.09/11.55/22.18 s for N=1000/2000/4000.
+
+Residual approximations: `Generic_Keys` Find/Floor/Ceiling still scan linearly
+because the user key function need not match container order; bulk rebuilds
+(Copy/Assign/set algebra) are O(n log n); treap balance is expected rather than
+worst-case; and a pathological hash function degrades hashed lookup toward
+O(k log n) for an equal-hash bucket. Differential (336), Guile smoke (336) and
+ACATS-Guile (1113) pass on the committed tree, as does ACATS-TR7
+(1113 passed, 0 failed, 0 skipped, 0 timed out).
 
 ## Verification log
 
@@ -461,9 +471,11 @@ complete this.
 - Performance/documentation integration round: `a495d71` (container live
   lengths and hot paths), `b0ff931` (parser/checker accumulation), `5d03c9a`
   (string/Text_IO accumulation), `25a83af` (frame updates and trace cap),
-  `4bbb4c4` (runtime registry resets). Re-verified after those commits:
-  differential `332`, Guile smoke `332`, ACATS `1113` on TR7 and `1113`
-  through Guile, all with zero failures or skips.
+  `4bbb4c4` (runtime registry resets).
+- Container entry store (R-008): `7859107` (order-statistic treap plus
+  maintained hash index; priority-queue heap). Re-verified on the final tree:
+  differential `336`, Guile smoke `336`, ACATS `1113` on TR7 and `1113`
+  through Guile, all with zero failures, skips or timeouts.
 
 ## Second review pass (2026-12-22)
 
