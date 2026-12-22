@@ -26,7 +26,7 @@
           (scheme char)
           (only (tr7-ada util) ada-internal-error)
           (only (tr7-ada values) exact-integer-value? location-get make-location raise-constraint!)
-          (only (tr7-ada types) container-cursor-index container-cursor-storage container-cursor-value? container-storage-items container-storage-set-tampered! container-storage-tampered? container-vector-storage container-vector-type-element container-vector-value-type container-vector-value?)
+          (only (tr7-ada types) container-cursor-index container-cursor-storage container-cursor-value? container-items-ref container-items-set! container-storage-items container-storage-set-tampered! container-storage-tampered? container-vector-storage container-vector-type-element container-vector-value-type container-vector-value?)
           (only (tr7-ada runtime-values) copy-value set-runtime-values-hooks!)
           (only (tr7-ada container-support) container-element-location container-info-from-vector container-info-kind container-items container-iterator-begin! container-iterator-end! container-iterator? container-key-offset container-length container-reference-location container-reference-value? container-vector-iterator-cursor-type set-container-hooks!)
           (only (tr7-ada container-sequences) container-concat-values container-cursor-at install-bounded-list-package! install-bounded-vectors-package! install-list-package! install-vector-sorting-package! install-vectors-package! list-cursor-at list-cursor-node list-info-for-container list-info-for-type list-items list-node-index list-node-location try-execute-sequence-container-op)
@@ -126,7 +126,7 @@
              (let ((offset i))
                (loop (+ i (if reverse? -1 1))
                      (cons (map-node-element-location
-                            (vector-ref items offset))
+                            (container-items-ref items offset))
                            acc))))))
       ((list-info-for-type vt)
        (let loop ((i (if reverse? (- n 1) 0)) (acc '()))
@@ -135,7 +135,7 @@
              (let ((offset i))
                (loop (+ i (if reverse? -1 1))
                      (cons (list-node-location
-                            (vector-ref items offset))
+                            (container-items-ref items offset))
                            acc))))))
       ((tree-info-for-type vt)
        (let* ((ids (tree-descendant-ids vec))
@@ -154,8 +154,8 @@
                 (loop (+ i (if reverse? -1 1))
                       (cons (make-location
                              elem-type #t
-                             (lambda () (vector-ref items offset))
-                             (lambda (v) (vector-set! items offset (copy-value v))))
+                             (lambda () (container-items-ref items offset))
+                             (lambda (v) (container-items-set! items offset (copy-value v))))
                             acc)))))))))
 
 (define (container-vector-iterator-cursors iter reverse?)
@@ -189,7 +189,7 @@
               (reverse acc)
               (loop (+ offset (if reverse? -1 1))
                     (cons (if is-list?
-                              (list-cursor-at vec (vector-ref items offset) info)
+                              (list-cursor-at vec (container-items-ref items offset) info)
                               (container-cursor-at vec offset info))
                           acc)))))))
 

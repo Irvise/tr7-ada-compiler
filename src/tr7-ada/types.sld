@@ -162,6 +162,21 @@
     container-vector-value?
     container-vector-value-type
     container-vector-storage
+    container-entry-store?
+    container-entry-store-clear!
+    container-entry-store-count
+    container-entry-store-delete-range!
+    container-entry-store-enable-hash-index!
+    container-entry-store-from-vector
+    container-entry-store-hash-ref
+    container-entry-store-insert!
+    container-entry-store-map
+    container-entry-store-ref
+    container-entry-store-set!
+    container-entry-store->vector
+    container-items-lower-bound
+    container-items-ref
+    container-items-set!
     make-container-storage
     container-storage?
     container-storage-capacity
@@ -187,6 +202,7 @@
           (scheme base)
           (scheme char)
           (scheme write)
+          (srfi 69)
           (only (tr7-ada util) ada-internal-error cadddr caddr cddddr display-to-string string-ci=?)
           (only (tr7-ada state) *constrained-record-types*)
           (only (tr7-ada exact-numbers) exact-rational->flonum exact-rational?)
@@ -582,8 +598,343 @@
   (and (>= (length t) 7) (list-ref t 6)))
 (define (container-vector-type-bounded? t)
   (and (container-vector-type-capacity t) #t))
+;; ---------------------------------------------------------------------------
+;;; Container entry stores
+;; ---------------------------------------------------------------------------
+;; Container storage normally holds a dense vector of entries.  Maps and sets
+;; need cheap insertion and deletion at arbitrary logical positions, so their
+;; storage holds an order-statistic treap instead.  Both representations are
+;; accessed through container-items-ref/set!; the treap keeps logical indices
+;; stable and supports O(log n) index access, insertion and deletion.
+;;
+;; store: #(private-tag root count)
+;; node:  #(entry-node entry left right size priority parent)
+;;
+;; Parent links give the logical index of a node (its rank) in O(log n),
+;; which keeps cursor operations cheap when a hash index finds the node
+;; directly.  Split and merge keep both the sizes and the parent links exact.
+
+(define (make-entry-node entry left right priority)
+  (vector 'entry-node entry left right
+          (+ 1 (entry-node-size left) (entry-node-size right))
+          priority #f))
+
+(define (entry-node-entry n) (vector-ref n 1))
+
+(define (entry-node-left n) (vector-ref n 2))
+
+(define (entry-node-right n) (vector-ref n 3))
+
+(define (entry-node-size n) (if n (vector-ref n 4) 0))
+
+(define (entry-node-priority n) (vector-ref n 5))
+
+(define (entry-node-parent n) (vector-ref n 6))
+
+(define (entry-node-set-entry! n value) (vector-set! n 1 value))
+
+(define (entry-node-set-parent! n value) (vector-set! n 6 value))
+
+(define (entry-node-set-left! n value)
+  (vector-set! n 2 value)
+  (when value (entry-node-set-parent! value n)))
+
+(define (entry-node-set-right! n value)
+  (vector-set! n 3 value)
+  (when value (entry-node-set-parent! value n)))
+
+(define (entry-node-update-size! n)
+  (vector-set! n 4
+               (+ 1 (entry-node-size (entry-node-left n))
+                  (entry-node-size (entry-node-right n)))))
+
+(define (entry-node-rank n)
+  (let loop ((node n) (rank (entry-node-size (entry-node-left n))))
+    (let ((parent (entry-node-parent node)))
+      (if (not parent)
+          rank
+          (if (eq? (entry-node-right parent) node)
+              (loop parent
+                    (+ rank 1 (entry-node-size (entry-node-left parent))))
+              (loop parent rank))))))
+
+;; Priorities only affect the treap shape, never the entry order.  A small
+;; deterministic generator keeps runs reproducible without depending on a
+;; random-number facility.
+(define *entry-store-priority-state* 12345)
+
+(define (entry-store-next-priority!)
+  ;; Park-Miller: the product stays inside TR7's fixnum range.
+  (let ((next (modulo (* *entry-store-priority-state* 48271)
+                      2147483647)))
+    (set! *entry-store-priority-state* next)
+    next))
+
+;; Split root into the first k entries and the rest.  Both results have no
+;; parent; every node inside them keeps an exact parent link.
+(define (entry-tree-split! root k)
+  (if (not root)
+      (cons #f #f)
+      (let* ((left (entry-node-left root))
+             (left-size (entry-node-size left)))
+        (if (<= k left-size)
+            (let* ((parts (entry-tree-split! left k))
+                   (kept (car parts))
+                   (moved (cdr parts)))
+              (entry-node-set-left! root moved)
+              (entry-node-update-size! root)
+              (entry-node-set-parent! root #f)
+              (cons kept root))
+            (let* ((parts (entry-tree-split! (entry-node-right root)
+                                             (- k left-size 1)))
+                   (kept (car parts))
+                   (moved (cdr parts)))
+              (entry-node-set-right! root kept)
+              (entry-node-update-size! root)
+              (entry-node-set-parent! root #f)
+              (cons root moved))))))
+
+(define (entry-tree-merge! left right)
+  (cond ((not left)
+         (when right (entry-node-set-parent! right #f))
+         right)
+        ((not right)
+         (entry-node-set-parent! left #f)
+         left)
+        ((< (entry-node-priority left) (entry-node-priority right))
+         (entry-node-set-right!
+          left (entry-tree-merge! (entry-node-right left) right))
+         (entry-node-update-size! left)
+         (entry-node-set-parent! left #f)
+         left)
+        (else
+         (entry-node-set-left!
+          right (entry-tree-merge! left (entry-node-left right)))
+         (entry-node-update-size! right)
+         (entry-node-set-parent! right #f)
+         right)))
+
+(define (entry-tree-ref root k)
+  (let loop ((node root) (k k))
+    (let* ((left (entry-node-left node))
+           (left-size (entry-node-size left)))
+      (cond ((< k left-size) (loop left k))
+            ((= k left-size) (entry-node-entry node))
+            (else (loop (entry-node-right node) (- k left-size 1)))))))
+
+(define (entry-tree-node-ref root k)
+  (let loop ((node root) (k k))
+    (let* ((left (entry-node-left node))
+           (left-size (entry-node-size left)))
+      (cond ((< k left-size) (loop left k))
+            ((= k left-size) node)
+            (else (loop (entry-node-right node) (- k left-size 1)))))))
+
+(define (entry-tree-set! root k value)
+  (let loop ((node root) (k k))
+    (let* ((left (entry-node-left node))
+           (left-size (entry-node-size left)))
+      (cond ((< k left-size) (loop left k))
+            ((= k left-size) (entry-node-set-entry! node value))
+            (else (loop (entry-node-right node) (- k left-size 1)))))))
+
+(define (entry-tree-insert! root k entry)
+  (let* ((parts (entry-tree-split! root k))
+         (node (make-entry-node entry #f #f
+                                (entry-store-next-priority!))))
+    (entry-tree-merge! (entry-tree-merge! (car parts) node) (cdr parts))))
+
+(define (entry-tree-delete-range! root k count)
+  (if (<= count 0)
+      root
+      (let* ((before (entry-tree-split! root k))
+             (removed (entry-tree-split! (cdr before) count)))
+        (entry-tree-merge! (car before) (cdr removed)))))
+
+(define (entry-tree->vector root n)
+  (let ((out (make-vector n)))
+    (let loop ((node root) (stack '()) (i 0))
+      (cond ((or node (pair? stack))
+             (if node
+                 (loop (entry-node-left node) (cons node stack) i)
+                 (let ((top (car stack)))
+                   (vector-set! out i (entry-node-entry top))
+                   (loop (entry-node-right top) (cdr stack) (+ i 1)))))
+            (else out)))))
+
+;; A private tag keeps entry stores distinct from ordinary vectors of the
+;; same length that happen to contain similar symbols.
+(define *container-entry-store-tag* (cons 'container-entry-store #f))
+
+(define (container-entry-store? x)
+  (and (vector? x) (>= (vector-length x) 3)
+       (eq? (vector-ref x 0) *container-entry-store-tag*)))
+
+(define (make-container-entry-store root count)
+  (vector *container-entry-store-tag* root count #f))
+
+(define (container-entry-store-count store) (vector-ref store 2))
+
+(define (container-entry-store-ref store i)
+  (entry-tree-ref (vector-ref store 1) i))
+
+(define (container-entry-store-hash-add! state hash node)
+  (let ((buckets (vector-ref state 1)))
+    (hash-table-set! buckets hash
+                     (cons node (hash-table-ref/default buckets hash '())))))
+
+(define (container-entry-store-hash-remove! state hash node)
+  (let* ((buckets (vector-ref state 1))
+         (bucket (hash-table-ref/default buckets hash '())))
+    (hash-table-set! buckets hash
+                     (let loop ((nodes bucket) (kept '()))
+                       (cond ((null? nodes) (reverse kept))
+                             ((eq? (car nodes) node)
+                              (loop (cdr nodes) kept))
+                             (else
+                              (loop (cdr nodes)
+                                    (cons (car nodes) kept))))))))
+
+;; Attach a hash index to a store: entry-hash maps an entry to its hash
+;; value.  The index follows every later insert, delete, replacement and
+;; clear, so it never needs to be rebuilt by the map layer.
+(define (container-entry-store-enable-hash-index! store entry-hash)
+  (unless (vector-ref store 3)
+    (let ((buckets (make-hash-table eqv?))
+          (n (vector-ref store 2))
+          (root (vector-ref store 1)))
+      (let loop ((i 0))
+        (when (< i n)
+          (let* ((node (entry-tree-node-ref root i))
+                 (hash (entry-hash (entry-node-entry node))))
+            (hash-table-set! buckets hash
+                             (cons node
+                                   (hash-table-ref/default buckets hash '()))))
+          (loop (+ i 1))))
+      (vector-set! store 3 (vector entry-hash buckets)))))
+
+(define (container-entry-store-hash-ref store hash entry-equal?)
+  (let ((state (vector-ref store 3)))
+    (and state
+         (let ((bucket (hash-table-ref/default (vector-ref state 1) hash '())))
+           (let loop ((nodes bucket))
+             (cond ((null? nodes) #f)
+                   ((entry-equal? (entry-node-entry (car nodes)))
+                    (entry-node-rank (car nodes)))
+                   (else (loop (cdr nodes)))))))))
+
+(define (container-entry-store-set! store i value)
+  (let ((state (vector-ref store 3))
+        (root (vector-ref store 1)))
+    (if (not state)
+        (entry-tree-set! root i value)
+        (let* ((node (entry-tree-node-ref root i))
+               (hash-fn (vector-ref state 0))
+               (old-hash (hash-fn (entry-node-entry node)))
+               (new-hash (hash-fn value)))
+          (entry-tree-set! root i value)
+          (unless (eqv? old-hash new-hash)
+            (container-entry-store-hash-remove! state old-hash node)
+            (container-entry-store-hash-add! state new-hash node))))))
+
+(define (container-entry-store-insert! store i entry)
+  (let* ((root (entry-tree-insert! (vector-ref store 1) i entry))
+         (node (entry-tree-node-ref root i))
+         (state (vector-ref store 3)))
+    (vector-set! store 1 root)
+    (vector-set! store 2 (+ (vector-ref store 2) 1))
+    (when state
+      (container-entry-store-hash-add!
+       state ((vector-ref state 0) entry) node))
+    node))
+
+(define (container-entry-store-delete-range! store i count)
+  (let* ((n (vector-ref store 2))
+         (i (max 0 (min i n)))
+         (count (max 0 (min count (- n i))))
+         (state (vector-ref store 3)))
+    (when (> count 0)
+      (when state
+        (let ((hash-fn (vector-ref state 0))
+              (root (vector-ref store 1)))
+          (let loop ((k i))
+            (when (< k (+ i count))
+              (let* ((node (entry-tree-node-ref root k))
+                     (hash (hash-fn (entry-node-entry node))))
+                (container-entry-store-hash-remove! state hash node))
+              (loop (+ k 1))))))
+      (vector-set! store 1
+                   (entry-tree-delete-range! (vector-ref store 1) i count))
+      (vector-set! store 2 (- (vector-ref store 2) count)))))
+
+(define (container-entry-store-clear! store)
+  (vector-set! store 1 #f)
+  (vector-set! store 2 0)
+  (let ((state (vector-ref store 3)))
+    (when state
+      (vector-set! state 1 (make-hash-table eqv?)))))
+
+(define (container-entry-store->vector store)
+  (entry-tree->vector (vector-ref store 1) (vector-ref store 2)))
+
+(define (container-entry-store-from-vector items n)
+  (let ((store (make-container-entry-store #f 0)))
+    (let loop ((i 0))
+      (when (< i n)
+        (container-entry-store-insert! store i (vector-ref items i))
+        (loop (+ i 1))))
+    store))
+
+(define (container-entry-store-map store proc)
+  (let* ((n (vector-ref store 2))
+         (entries (entry-tree->vector (vector-ref store 1) n))
+         (mapped (make-vector n)))
+    (let loop ((i 0))
+      (when (< i n)
+        (vector-set! mapped i (proc (vector-ref entries i)))
+        (loop (+ i 1))))
+    (container-entry-store-from-vector mapped n)))
+
+;; First index at which pred (monotonic over the entry order) is false.
+(define (entry-tree-find-index root pred)
+  (let loop ((node root) (base 0))
+    (if (not node)
+        base
+        (let* ((left (entry-node-left node))
+               (left-size (entry-node-size left)))
+          (if (pred (entry-node-entry node))
+              (loop (entry-node-right node) (+ base left-size 1))
+              (loop left base))))))
+
+(define (container-items-lower-bound items pred n)
+  (if (container-entry-store? items)
+      (entry-tree-find-index (vector-ref items 1) pred)
+      (let loop ((lo 0) (hi n))
+        (if (>= lo hi)
+            lo
+            (let ((mid (quotient (+ lo hi) 2)))
+              (if (pred (vector-ref items mid))
+                  (loop (+ mid 1) hi)
+                  (loop lo mid)))))))
+
+(define (container-items-ref items i)
+  (if (container-entry-store? items)
+      (container-entry-store-ref items i)
+      (vector-ref items i)))
+
+(define (container-items-set! items i value)
+  (if (container-entry-store? items)
+      (container-entry-store-set! items i value)
+      (vector-set! items i value)))
+
+(define (container-storage-item-count items)
+  (if (container-entry-store? items)
+      (container-entry-store-count items)
+      (vector-length items)))
+
 (define (make-container-storage capacity items)
-  (vector 'container-storage capacity items #f (vector-length items)))
+  (vector 'container-storage capacity items #f
+          (container-storage-item-count items)))
 (define (container-storage? v)
   (and (vector? v) (>= (vector-length v) 3)
        (eq? (vector-ref v 0) 'container-storage)))
@@ -597,7 +948,7 @@
 (define (container-storage-set-items! v items)
   (vector-set! v 2 items)
   (if (>= (vector-length v) 5)
-      (vector-set! v 4 (vector-length items))))
+      (vector-set! v 4 (container-storage-item-count items))))
 (define (container-storage-set-items-and-length! v items length)
   (vector-set! v 2 items)
   (if (>= (vector-length v) 5)

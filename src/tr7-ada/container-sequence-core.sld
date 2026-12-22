@@ -61,20 +61,26 @@
           (scheme char)
           (only (tr7-ada util) ada-internal-error)
           (only (tr7-ada values) exact-integer-value? location-set! make-cell raise-constraint!)
-          (only (tr7-ada types) array-value-elems array-value? container-cursor-index container-cursor-storage container-cursor-value-type container-cursor-value? container-storage-capacity container-storage-items container-storage-length container-storage-set-items! container-storage-set-tampered! container-storage-tampered? container-vector-storage container-vector-type-bounded? container-vector-type-capacity container-vector-type? container-vector-value-type container-vector-value? make-container-cursor-value make-container-storage make-container-vector-value)
+          (only (tr7-ada types) array-value-elems array-value? container-cursor-index container-cursor-storage container-cursor-value-type container-cursor-value? container-entry-store-count container-entry-store-from-vector container-entry-store? container-items-ref container-items-set! container-storage-capacity container-storage-items container-storage-length container-storage-set-items! container-storage-set-tampered! container-storage-tampered? container-vector-storage container-vector-type-bounded? container-vector-type-capacity container-vector-type? container-vector-value-type container-vector-value? make-container-cursor-value make-container-storage make-container-vector-value)
           (only (tr7-ada runtime-values) copy-value value-equal?)
           (only (tr7-ada container-support) container-arg-expr container-call-location container-callback-procedure container-check-capacity! container-check-tampering! container-default-value container-element-location container-ensure-capacity! container-eval-expr container-eval-expr-typed container-eval-lvalue container-info-cursor-type container-info-element-access-type container-info-element-type container-info-first-index container-info-kind container-info-no-index container-info-vector-type container-items container-key-offset container-length container-named-expr container-no-element container-positional-exprs container-reference-type container-set-inout! container-set-items! container-sort-less? container-specialize-bounded container-vector-expr make-container-reference raise-capacity-error!)
           )
   (begin
 
 (define (container-copy-items items . maybe-count)
-  (let* ((n (if (pair? maybe-count) (car maybe-count) (vector-length items)))
+  (let* ((n (if (pair? maybe-count)
+                (car maybe-count)
+                (if (container-entry-store? items)
+                    (container-entry-store-count items)
+                    (vector-length items))))
          (copy (make-vector n)))
     (let loop ((i 0))
       (when (< i n)
-        (vector-set! copy i (copy-value (vector-ref items i)))
+        (vector-set! copy i (copy-value (container-items-ref items i)))
         (loop (+ i 1))))
-    copy))
+    (if (container-entry-store? items)
+        (container-entry-store-from-vector copy n)
+        copy)))
 
 (define (container-make-slot-value info env)
   (container-default-value (container-info-element-type info)))
@@ -84,7 +90,7 @@
          (n (container-length vec)))
     (if (or (< offset 0) (>= offset n))
         (raise-constraint! "vector index out of range")
-        (copy-value (vector-ref items offset)))))
+        (copy-value (container-items-ref items offset)))))
 
 (define (container-cursor-at vec offset info)
   (let ((n (container-length vec)))
@@ -211,7 +217,7 @@
          (n (container-length vec)))
     (let loop ((i (if reverse? (- n 1) 0)))
       (cond ((or (< i 0) (>= i n)) -1)
-            ((container-item-equal? (vector-ref items i) item) i)
+            ((container-item-equal? (container-items-ref items i) item) i)
             (else (loop (if reverse? (- i 1) (+ i 1))))))))
 
 (define (container-op-append args info env)
@@ -325,7 +331,8 @@
                         (- key (container-info-first-index info)))))
         (if (or (< offset 0) (>= offset (container-length vec)))
             (raise-constraint! "Replace_Element position out of range")
-            (vector-set! (container-items vec) offset (copy-value item)))))
+            (container-items-set! (container-items vec) offset
+                                  (copy-value item)))))
     #f))
 
 (define (container-op-insert args info env)

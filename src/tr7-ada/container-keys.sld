@@ -5,7 +5,7 @@
           (scheme base)
           (only (tr7-ada util) ada-internal-error caddr)
           (only (tr7-ada values) location-get make-cell make-location make-procedure raise-constraint! raise-program-error! type-name)
-          (only (tr7-ada types) container-cursor-storage container-cursor-value-type container-cursor-value? container-storage-set-tampered! container-storage-tampered? container-vector-storage container-vector-value? make-access-value make-container-vector-value make-record-type make-record-value)
+          (only (tr7-ada types) container-cursor-storage container-cursor-value-type container-cursor-value? container-items-ref container-storage-set-tampered! container-storage-tampered? container-vector-storage container-vector-value? make-access-value make-container-vector-value make-record-type make-record-value)
           (only (tr7-ada env) define-proc! define-type! lookup-type mirror-package!)
           (only (tr7-ada simple-packages) mark-tagged-type!)
           (only (tr7-ada runtime-values) copy-value)
@@ -40,7 +40,7 @@
 (define (gk-find-index g items key n)
   (let loop ((i 0))
     (cond ((>= i n) #f)
-          ((gk-key-equal? g (gk-node-key g (vector-ref items i)) key)
+          ((gk-key-equal? g (gk-node-key g (container-items-ref items i)) key)
            i)
           (else (loop (+ i 1))))))
 
@@ -50,7 +50,7 @@
       (if (>= i n)
           n
           (if (container-sort-less? less
-                                    (gk-node-key g (vector-ref items i))
+                                    (gk-node-key g (container-items-ref items i))
                                     key)
               (loop (+ i 1))
               i)))))
@@ -92,7 +92,7 @@
               (idx (gk-find-index g items key (container-length vec))))
          (if (not idx)
              (raise-constraint! "key not found in Generic_Keys container")
-             (list (vector-ref items idx)
+             (list (container-items-ref items idx)
                    (container-vector-storage vec) pinfo))))
       (else
        (let* ((ps (container-positional-exprs args))
@@ -114,7 +114,7 @@
                    (idx (gk-find-index g items key (container-length vec))))
               (if (not idx)
                   (raise-constraint! "key not found in Generic_Keys container")
-                  (list (vector-ref items idx)
+                  (list (container-items-ref items idx)
                         (container-vector-storage vec) pinfo))))
            (else (ada-internal-error "invalid Generic_Keys selector"))))))))
 
@@ -132,7 +132,7 @@
          (idx (gk-find-index g items key (container-length vec))))
     (if (not idx)
         (raise-constraint! "Generic_Keys Element key not found")
-        (copy-value (map-node-element (vector-ref items idx))))))
+        (copy-value (map-node-element (container-items-ref items idx))))))
 
 (define (gk-op-replace args g env)
   (let* ((triple (gk-container-key-args args env g))
@@ -148,7 +148,7 @@
          (idx (gk-find-index g items key (container-length vec))))
     (if (not idx)
         (raise-constraint! "Generic_Keys Replace key not found")
-        (gk-set-node-element! pinfo (vector-ref items idx) new-item))
+        (gk-set-node-element! pinfo (container-items-ref items idx) new-item))
     #f))
 
 (define (gk-op-delete args g env exclude?)
@@ -179,7 +179,7 @@
               (let* ((i (gk-lower-bound g items key n)))
                 (cond ((and (< i n)
                             (gk-key-equal?
-                             g (gk-node-key g (vector-ref items i)) key))
+                             g (gk-node-key g (container-items-ref items i)) key))
                        i)
                       ((> i 0) (- i 1))
                       (else #f))))

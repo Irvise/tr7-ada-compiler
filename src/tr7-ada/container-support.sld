@@ -64,7 +64,7 @@
           (srfi 69)
           (only (tr7-ada util) ada-internal-error caddr string-suffix?)
           (only (tr7-ada values) exact-integer-value? location-get location-mutable? location-set! make-cell make-location predefined-exception raise-constraint! raise-program-error! type-name)
-          (only (tr7-ada types) access-value-cell access-value? container-cursor-index container-cursor-storage container-cursor-value? container-storage-capacity container-storage-items container-storage-length container-storage-set-capacity! container-storage-set-items! container-storage-set-tampered! container-storage-tampered? container-vector-storage container-vector-type-bounded? container-vector-type-capacity container-vector-type-element container-vector-type-eq container-vector-type-first container-vector-type-index container-vector-type? container-vector-value-type container-vector-value? make-access-value make-container-cursor-value make-container-vector-type make-record-value null-access? record-field-location record-value-type record-value?)
+          (only (tr7-ada types) access-value-cell access-value? container-cursor-index container-cursor-storage container-cursor-value? container-items-ref container-items-set! container-storage-capacity container-storage-items container-storage-length container-storage-set-capacity! container-storage-set-items! container-storage-set-tampered! container-storage-tampered? container-vector-storage container-vector-type-bounded? container-vector-type-capacity container-vector-type-element container-vector-type-eq container-vector-type-first container-vector-type-index container-vector-type? container-vector-value-type container-vector-value? make-access-value make-container-cursor-value make-container-vector-type make-record-value null-access? record-field-location record-value-type record-value?)
           (only (tr7-ada runtime-values) compare-values copy-value value-equal?)
           (only (tr7-ada state) *statement-call*)
           (only (tr7-ada hooks) hook-installed? hook-invoke hook-set! make-hook)
@@ -318,8 +318,8 @@
     (container-storage-set-tampered! storage #t)
     (make-location
      (container-info-element-type info) #t
-     (lambda () (vector-ref items offset))
-     (lambda (v) (vector-set! items offset (copy-value v))))))
+     (lambda () (container-items-ref items offset))
+     (lambda (v) (container-items-set! items offset (copy-value v))))))
 
 (define (container-info-from-vector vec)
   (let ((vt (container-vector-value-type vec)))

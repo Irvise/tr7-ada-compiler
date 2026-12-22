@@ -2,10 +2,10 @@
 (define-library (tr7-ada container-maps)
   (export install-bounded-hashed-maps-package! install-bounded-maps-package!
           install-hashed-maps-package! install-ordered-maps-package!
-          map-check-tampering! map-clear-ref-tampered!
-          map-cursor-index-valid? map-delete-range! map-find-index-by-key
-          map-info-for-container map-info-for-cursor map-info-for-type
-          map-insert-node! map-items map-key-equal? map-length
+          map-check-tampering! map-clear-ref-tampered! map-clear-storage!
+          map-cursor-index-valid? map-delete-range! map-entry-store?
+          map-find-index-by-key map-info-for-container map-info-for-cursor
+          map-info-for-type map-insert-node! map-items map-key-equal? map-length
           map-lower-bound map-make-node map-map-key-location
           map-mark-ref-tampered! map-no-element map-node-element
           reset-map-state!
@@ -18,7 +18,7 @@
           (srfi 69)
           (only (tr7-ada util) ada-internal-error caddr)
           (only (tr7-ada values) location-get location-set! make-cell make-procedure raise-constraint! raise-program-error! type-name)
-          (only (tr7-ada types) container-cursor-index container-cursor-storage container-cursor-type-vector container-cursor-type? container-cursor-value-type container-cursor-value? container-storage-capacity container-storage-items container-storage-length container-storage-set-items-and-length! container-storage-set-length! container-storage-set-tampered! container-storage-tampered? container-vector-storage container-vector-value-type container-vector-value? make-access-type make-container-cursor-type make-container-cursor-value make-container-storage make-container-vector-type make-container-vector-value make-record-type make-record-value record-field-location)
+          (only (tr7-ada types) container-cursor-index container-cursor-storage container-cursor-type-vector container-cursor-type? container-cursor-value-type container-cursor-value? container-entry-store? container-entry-store-clear! container-entry-store-delete-range! container-entry-store-enable-hash-index! container-entry-store-from-vector container-entry-store-hash-ref container-entry-store-insert! container-items-lower-bound container-items-ref container-storage-capacity container-storage-items container-storage-length container-storage-set-items-and-length! container-storage-set-items! container-storage-set-length! container-storage-set-tampered! container-storage-tampered? container-vector-storage container-vector-value-type container-vector-value? make-access-type make-container-cursor-type make-container-cursor-value make-container-storage make-container-vector-type make-container-vector-value make-record-type make-record-value record-field-location)
           (only (tr7-ada env) define-object! define-proc! define-type! lookup-type mirror-package! register-package-frame!)
           (only (tr7-ada simple-packages) mark-tagged-type!)
           (only (tr7-ada runtime-values) copy-value)
@@ -31,16 +31,9 @@
 
 (define *map-reference-tampered* '())
 
-;; Hashed maps keep a maintained key index beside the sorted entry vector:
-;; buckets hash-value -> nodes, and positions node -> current vector index.
-;; Structural shifts update the positions, so lookups do not binary-search by
-;; hash.  The index is keyed by the entry vector's identity.
-(define *map-hash-indexes* (make-hash-table eq? hash-by-identity))
-
 (define (reset-map-state!)
   (set! *map-package-registry* '())
-  (set! *map-reference-tampered* '())
-  (set! *map-hash-indexes* (make-hash-table eq? hash-by-identity)))
+  (set! *map-reference-tampered* '()))
 
 (define (map-ref-tampered? storage)
   (and (memq storage *map-reference-tampered*) #t))
@@ -95,63 +88,10 @@
 
 (define (map-info-hash-fn info) (list-ref info 13))
 
-(define (map-index-buckets index) (vector-ref index 0))
+(define (map-item-ref items i) (container-items-ref items i))
 
-(define (map-index-positions index) (vector-ref index 1))
+(define (map-entry-store? items) (container-entry-store? items))
 
-(define (map-build-hash-index info items n)
-  (let ((buckets (make-hash-table eqv?))
-        (positions (make-hash-table eq? hash-by-identity))
-        (hash-fn (map-info-hash-fn info)))
-    (let loop ((i 0))
-      (when (< i n)
-        (let* ((node (vector-ref items i))
-               (h (hash-fn (map-node-key node))))
-          (hash-table-set! buckets h
-                           (cons node (hash-table-ref/default buckets h '())))
-          (hash-table-set! positions node i))
-        (loop (+ i 1))))
-    (vector buckets positions)))
-
-(define (map-hash-index-existing items)
-  (hash-table-ref/default *map-hash-indexes* items #f))
-
-(define (map-hash-index-for info items n)
-  ;; Return a valid index for this entry vector, rebuilding it if the entry
-  ;; count no longer matches (a defensive check; shifts keep it exact).
-  (and (map-info-hashed? info)
-       (eq? (container-info-kind info) 'map)
-       (let ((index (map-hash-index-existing items)))
-         (if (and index
-                  (= (hash-table-size (map-index-positions index)) n))
-             index
-             (let ((index (map-build-hash-index info items n)))
-               (hash-table-set! *map-hash-indexes* items index)
-               index)))))
-
-(define (map-index-add-node! index hash-fn node position)
-  (let* ((buckets (map-index-buckets index))
-         (positions (map-index-positions index))
-         (h (hash-fn (map-node-key node))))
-    (hash-table-set! buckets h
-                     (cons node (hash-table-ref/default buckets h '())))
-    (hash-table-set! positions node position)))
-
-(define (map-index-remove-node! index hash-fn node)
-  (let* ((buckets (map-index-buckets index))
-         (positions (map-index-positions index))
-         (h (hash-fn (map-node-key node)))
-         (bucket (hash-table-ref/default buckets h '())))
-    (hash-table-set! buckets h
-                     (let loop ((nodes bucket) (kept '()))
-                       (cond ((null? nodes) (reverse kept))
-                             ((eq? (car nodes) node) (loop (cdr nodes) kept))
-                             (else (loop (cdr nodes)
-                                         (cons (car nodes) kept))))))
-    (hash-table-delete! positions node)))
-
-(define (map-index-set-position! index node position)
-  (hash-table-set! (map-index-positions index) node position))
 
 (define (map-key-less? info a b)
   (container-sort-less? (map-info-less info) a b))
@@ -191,169 +131,126 @@
   (make-container-cursor-value (container-info-cursor-type info) #f -1))
 
 (define (map-set-items! vec items)
-  ;; Replacing the entry vector invalidates any maintained hash index.
-  (hash-table-delete! *map-hash-indexes*
-                      (container-storage-items (container-vector-storage vec)))
-  (container-set-items! vec items))
-
-(define (map-hash-lower-bound hash-fn items target n)
-  (let loop ((lo 0) (hi n))
-    (if (>= lo hi)
-        lo
-        (let ((mid (quotient (+ lo hi) 2)))
-          (if (< (hash-fn (map-node-key (vector-ref items mid))) target)
-              (loop (+ mid 1) hi)
-              (loop lo mid))))))
+  ;; Containers built by dense-vector operations are converted once; the
+  ;; entry store is then mutated in place so its identity stays stable.
+  (let ((items (if (map-entry-store? items)
+                   items
+                   (container-entry-store-from-vector
+                    items (vector-length items)))))
+    (container-set-items! vec items)
+    (container-ensure-capacity! (container-vector-storage vec)
+                                (container-length vec))))
 
 (define (map-lower-bound info items key n)
   ;; Entries are kept sorted by key order (or by hash for hashed maps), so
-  ;; the insertion point is found by binary search.
+  ;; the insertion point is found by descending the entry store.  For hashed
+  ;; maps this is the upper bound of the key's hash, matching Insert's
+  ;; placement after entries with an equal hash.
   (if (map-info-hashed? info)
       (let* ((hash-fn (map-info-hash-fn info))
              (target (hash-fn key)))
-        (let loop ((lo 0) (hi n))
-          (if (>= lo hi)
-              lo
-              (let ((mid (quotient (+ lo hi) 2)))
-                (if (<= (hash-fn (map-node-key (vector-ref items mid))) target)
-                    (loop (+ mid 1) hi)
-                    (loop lo mid))))))
-      (let loop ((lo 0) (hi n))
-        (if (>= lo hi)
-            lo
-            (let ((mid (quotient (+ lo hi) 2)))
-              (if (map-key-less? info (map-node-key (vector-ref items mid)) key)
-                  (loop (+ mid 1) hi)
-                  (loop lo mid)))))))
+        (container-items-lower-bound
+         items
+         (lambda (node) (<= (hash-fn (map-node-key node)) target))
+         n))
+      (container-items-lower-bound
+       items
+       (lambda (node) (map-key-less? info (map-node-key node) key))
+       n)))
+
+(define (map-find-index-by-hash-search info items key n)
+  ;; Fallback for a dense entry vector: entries are ordered by hash, so equal
+  ;; hashes are contiguous; scan that run for the equal key.
+  (let* ((hash-fn (map-info-hash-fn info))
+         (target (hash-fn key))
+         (start (container-items-lower-bound
+                 items
+                 (lambda (node)
+                   (< (hash-fn (map-node-key node)) target))
+                 n)))
+    (let loop ((i start))
+      (cond ((>= i n) #f)
+            ((not (= (hash-fn (map-node-key (map-item-ref items i)))
+                     target))
+             #f)
+            ((map-key-equal? info
+                             (map-node-key (map-item-ref items i))
+                             key)
+             i)
+            (else (loop (+ i 1)))))))
 
 (define (map-find-index-by-key info items key n)
   (if (map-info-hashed? info)
-      (let ((index (map-hash-index-for info items n)))
-        (if index
-            (let* ((hash-fn (map-info-hash-fn info))
-                   (target (hash-fn key))
-                   (bucket (hash-table-ref/default
-                            (map-index-buckets index) target '())))
-              (let loop ((nodes bucket))
-                (cond ((null? nodes) #f)
-                      ((map-key-equal? info (map-node-key (car nodes)) key)
-                       (hash-table-ref/default
-                        (map-index-positions index) (car nodes) #f))
-                      (else (loop (cdr nodes))))))
-            ;; Sets share this code but keep the sorted-vector search.
-            (let* ((hash-fn (map-info-hash-fn info))
-                   (target (hash-fn key))
-                   (start (map-hash-lower-bound hash-fn items target n)))
-              (let loop ((i start))
-                (cond ((>= i n) #f)
-                      ((not (= (hash-fn (map-node-key (vector-ref items i)))
-                               target))
-                       #f)
-                      ((map-key-equal? info
-                                       (map-node-key (vector-ref items i))
-                                       key)
-                       i)
-                      (else (loop (+ i 1))))))))
+      (let ((hash-fn (map-info-hash-fn info)))
+        (if (and (map-entry-store? items)
+                 (eq? (container-info-kind info) 'map))
+            (begin
+              ;; Buckets hash -> entry nodes; a node's logical index comes
+              ;; from its parent links in O(log n).  Sets keep the sorted
+              ;; search because Replace_Element can change their key in place.
+              (container-entry-store-enable-hash-index!
+               items (lambda (node) (hash-fn (map-node-key node))))
+              (container-entry-store-hash-ref
+               items (hash-fn key)
+               (lambda (node)
+                 (map-key-equal? info (map-node-key node) key))))
+            (map-find-index-by-hash-search info items key n)))
       (let ((i (map-lower-bound info items key n)))
         (if (and (< i n)
-                 (map-key-equal? info (map-node-key (vector-ref items i)) key))
+                 (map-key-equal? info
+                                 (map-node-key (map-item-ref items i))
+                                 key))
             i
             #f))))
 
-(define (map-ensure-backing-capacity! vec needed)
-  ;; Grow the backing vector geometrically, keeping the live length.
+(define (map-ensure-entry-store! vec)
+  ;; Convert a dense entry vector once, then keep using the same store so
+  ;; references and cursors that capture it stay meaningful.
   (let* ((storage (container-vector-storage vec))
-         (items (container-storage-items storage))
-         (capacity (vector-length items))
-         (length (container-storage-length storage)))
-    (when (> needed capacity)
-      (let* ((new-capacity (max needed 4
-                                (if (= capacity 0) 1 (* capacity 2))))
-             (new (make-vector new-capacity))
-             (index (map-hash-index-existing items)))
-        (vector-copy! new 0 items 0 length)
-        ;; Keep the maintained hash index attached to the same entries.
-        (when index
-          (hash-table-delete! *map-hash-indexes* items)
-          (hash-table-set! *map-hash-indexes* new index))
-        (container-storage-set-items-and-length! storage new length)))))
+         (items (container-storage-items storage)))
+    (if (map-entry-store? items)
+        items
+        (let ((store (container-entry-store-from-vector
+                      items (container-storage-length storage))))
+          (container-storage-set-items-and-length!
+           storage store (container-storage-length storage))
+          store))))
 
 (define (map-insert-node! vec info index node)
-  (let* ((n (map-length vec))
+  (let* ((storage (container-vector-storage vec))
+         (n (container-storage-length storage))
          (index (max 0 (min index n))))
     (container-check-capacity! vec (+ n 1))
-    (map-ensure-backing-capacity! vec (+ n 1))
-    (let* ((items (map-items vec))
-           (hash-index (map-hash-index-existing items)))
-      (if hash-index
-          (let ((hash-fn (map-info-hash-fn info)))
-            ;; Shift right in place, keeping indexed positions current.
-            (let loop ((i n))
-              (when (> i index)
-                (let ((moved (vector-ref items (- i 1))))
-                  (vector-set! items i moved)
-                  (map-index-set-position! hash-index moved i))
-                (loop (- i 1))))
-            (vector-set! items index node)
-            (map-index-add-node! hash-index hash-fn node index))
-          (begin
-            ;; No maintained index: plain in-place shift.
-            (let loop ((i n))
-              (when (> i index)
-                (vector-set! items i (vector-ref items (- i 1)))
-                (loop (- i 1))))
-            (vector-set! items index node))))
-    (container-storage-set-length!
-     (container-vector-storage vec) (+ n 1))
-    (container-ensure-capacity! (container-vector-storage vec) (+ n 1))))
+    (let ((store (map-ensure-entry-store! vec)))
+      ;; Enable the index before inserting so it is built incrementally
+      ;; instead of being rebuilt on the first lookup.  Sets are excluded:
+      ;; Replace_Element may change a set key in place.
+      (when (and (map-info-hashed? info)
+                 (eq? (container-info-kind info) 'map))
+        (container-entry-store-enable-hash-index!
+         store (lambda (entry) ((map-info-hash-fn info)
+                                (map-node-key entry)))))
+      (container-entry-store-insert! store index node))
+    (container-storage-set-length! storage (+ n 1))
+    (container-ensure-capacity! storage (+ n 1))))
 
 (define (map-delete-range! vec index count)
   (let* ((storage (container-vector-storage vec))
-         (old (container-storage-items storage))
          (n (container-storage-length storage))
          (index (max 0 (min index n)))
-         (count (max 0 (min count (- n index))))
-         (new-length (- n count)))
+         (count (max 0 (min count (- n index)))))
     (when (> count 0)
-      (let* ((hash-index (map-hash-index-existing old))
-             (hash-fn (and hash-index
-                           (let ((info (map-info-for-container vec)))
-                             (and info (map-info-hash-fn info))))))
-        (if (and hash-index hash-fn)
-            (begin
-              ;; Drop removed nodes from the maintained index first.
-              (let loop ((i index))
-                (when (< i (+ index count))
-                  (map-index-remove-node!
-                   hash-index hash-fn (vector-ref old i))
-                  (loop (+ i 1))))
-              ;; Shift left in place, keeping indexed positions current.
-              (let loop ((i index) (j (+ index count)))
-                (when (< j n)
-                  (let ((moved (vector-ref old j)))
-                    (vector-set! old i moved)
-                    (map-index-set-position! hash-index moved i)
-                    (loop (+ i 1) (+ j 1)))))
-              (let loop ((i new-length))
-                (when (< i n)
-                  (vector-set! old i #f)
-                  (loop (+ i 1)))))
-            (begin
-              ;; No usable index: plain in-place shift and release.
-              (when hash-index
-                (hash-table-delete! *map-hash-indexes* old))
-              (let loop ((i index) (j (+ index count)))
-                (when (< j n)
-                  (vector-set! old i (vector-ref old j))
-                  (loop (+ i 1) (+ j 1))))
-              (let loop ((i new-length))
-                (when (< i n)
-                  (vector-set! old i #f)
-                  (loop (+ i 1))))))))
-    ;; Do not retain an index for an emptied map.
-    (when (= new-length 0)
-      (hash-table-delete! *map-hash-indexes* old))
-    (container-storage-set-length! storage new-length)))
+      (container-entry-store-delete-range! (map-ensure-entry-store! vec)
+                                           index count)
+      (container-storage-set-length! storage (- n count)))))
+
+(define (map-clear-storage! vec)
+  (let* ((storage (container-vector-storage vec))
+         (items (container-storage-items storage)))
+    (if (map-entry-store? items)
+        (container-entry-store-clear! items)
+        (container-storage-set-items! storage (make-vector 0)))
+    (container-storage-set-length! storage 0)))
 
 (define (map-cursor-index-valid? cursor)
   (and (container-cursor-value? cursor)
@@ -373,7 +270,7 @@
 (define (map-node-for-cursor info cursor)
   (if (not (map-cursor-index-valid? cursor))
       (raise-constraint! "map cursor does not designate an element")
-      (vector-ref
+      (container-items-ref
        (container-storage-items (container-cursor-storage cursor))
        (container-cursor-index cursor))))
 
@@ -382,7 +279,7 @@
          (idx (map-find-index-by-key info items key (map-length vec))))
     (if (not idx)
         (raise-constraint! "key not found in map")
-        (map-node-element-location (vector-ref items idx)))))
+        (map-node-element-location (map-item-ref items idx)))))
 
 (define (map-map-key-location vec key)
   (let ((info (or (map-info-for-container vec)
@@ -417,7 +314,7 @@
               (idx (map-find-index-by-key minfo items key (map-length vec))))
          (if (not idx)
              (raise-constraint! "key not found in map")
-             (list (vector-ref items idx)
+             (list (map-item-ref items idx)
                    (container-vector-storage vec)
                    minfo))))
       (named-pos
@@ -449,7 +346,7 @@
                                                    (map-length vec))))
                    (if (not idx)
                        (raise-constraint! "key not found in map")
-                       (list (vector-ref items idx)
+                       (list (map-item-ref items idx)
                              (container-vector-storage vec)
                              minfo)))))))
            (else
@@ -475,7 +372,7 @@
          (items (map-items vec)))
     (if (= (map-length vec) 0)
         (raise-constraint! "First_Element on empty map")
-        (copy-value (map-node-element (vector-ref items 0))))))
+        (copy-value (map-node-element (map-item-ref items 0))))))
 
 (define (map-op-last-element args info env)
   (let* ((vec (container-vector-expr args env))
@@ -483,14 +380,14 @@
          (n (map-length vec)))
     (if (= n 0)
         (raise-constraint! "Last_Element on empty map")
-        (copy-value (map-node-element (vector-ref items (- n 1)))))))
+        (copy-value (map-node-element (map-item-ref items (- n 1)))))))
 
 (define (map-op-first-key args info env)
   (let* ((vec (container-vector-expr args env))
          (items (map-items vec)))
     (if (= (map-length vec) 0)
         (raise-constraint! "First_Key on empty map")
-        (copy-value (map-node-key (vector-ref items 0))))))
+        (copy-value (map-node-key (map-item-ref items 0))))))
 
 (define (map-op-last-key args info env)
   (let* ((vec (container-vector-expr args env))
@@ -498,7 +395,7 @@
          (n (map-length vec)))
     (if (= n 0)
         (raise-constraint! "Last_Key on empty map")
-        (copy-value (map-node-key (vector-ref items (- n 1)))))))
+        (copy-value (map-node-key (map-item-ref items (- n 1)))))))
 
 (define (map-op-element args info env)
   (let ((node (car (map-resolve-node args info env))))
@@ -552,7 +449,7 @@
     (let ((idx (cond
                  ((and (< i n)
                        (map-key-equal? minfo
-                                       (map-node-key (vector-ref items i))
+                                       (map-node-key (map-item-ref items i))
                                        key))
                   i)
                  ((> i 0) (- i 1))
@@ -613,7 +510,7 @@
     (cond
       (idx
        (if include?
-           (map-node-set-element! (vector-ref items idx) new-item)
+           (map-node-set-element! (map-item-ref items idx) new-item)
            (if (or pos-expr ins-expr)
                (begin
                  (when pos-expr
@@ -657,7 +554,7 @@
                                          (map-length vec)))))
     (if (not idx)
         (raise-constraint! "Replace_Element invalid position")
-        (map-node-set-element! (vector-ref items idx) new-item))
+        (map-node-set-element! (map-item-ref items idx) new-item))
     #f))
 
 (define (map-op-replace args info env)
@@ -674,7 +571,7 @@
          (idx (map-find-index-by-key minfo items key (map-length vec))))
     (if (not idx)
         (raise-constraint! "Replace key not found in map")
-        (map-node-set-element! (vector-ref items idx) new-item))
+        (map-node-set-element! (map-item-ref items idx) new-item))
     #f))
 
 (define (map-op-delete args info env)
@@ -740,17 +637,10 @@
 
 (define (map-op-clear args info env)
   (let* ((vec (container-vector-expr args env))
-         (storage (container-vector-storage vec))
-         (items (container-storage-items storage))
-         (n (container-storage-length storage)))
+         (storage (container-vector-storage vec)))
     (container-check-tampering! vec)
-    (hash-table-delete! *map-hash-indexes* items)
-    ;; Drop element references but keep the backing vector for reuse.
-    (let loop ((i 0))
-      (when (< i n)
-        (vector-set! items i #f)
-        (loop (+ i 1))))
-    (container-storage-set-length! storage 0)
+    ;; Drop the entries but keep the store and capacity for reuse.
+    (map-clear-storage! vec)
     (container-storage-set-tampered! storage #f)
     (map-clear-ref-tampered! storage)
     #f))
@@ -797,7 +687,6 @@
          (cap (container-eval-expr cap-expr env)))
     (container-check-capacity! vec cap)
     (container-ensure-capacity! (container-vector-storage vec) cap)
-    (map-ensure-backing-capacity! vec cap)
     #f))
 
 (define (map-op-default-modulus args info env)
@@ -925,7 +814,10 @@
                     (make-cell map-type #f
                                (make-container-vector-value
                                 map-type
-                                (make-container-storage 0 (make-vector 0))))
+                                (make-container-storage
+                                 0
+                                 (container-entry-store-from-vector
+                                  (make-vector 0) 0))))
                     (list frame))
     (define-object! 'no_element
                     (make-cell cursor-type #f (map-no-element info))

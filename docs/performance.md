@@ -109,3 +109,22 @@ runs, same host binary):
   22.759 s after the maintained hash index, roughly 3x faster. Wall time includes host startup, and
 the container workload is a small synthetic driver, so these are directional
 measurements rather than a full benchmark suite.
+
+## 2026-12-22 container entry-store follow-up
+
+The map/set entry sequence was replaced with an order-statistic treap plus a
+maintained hash index for hashed containers (see `a495d71`'s follow-up). On
+TR7, with the same host binary:
+
+| Workload | Before | After |
+| -------- | -----: | ----: |
+| Ordered-map lookup (1,500 inserts + 100,000 finds) | 18.99 s | 18.10 s |
+| Hashed-map lookup (same workload, with hash index) | 22.76 s | 23.24 s |
+| Hashed-map lookup, treap without hash index | 90.11 s | - |
+| Mixed container stress, 1,000 / 2,000 / 4,000 keys | not measured | 5.09 / 11.55 / 22.18 s |
+
+The mixed workload scales about 2x per doubling of N (n log n). Map
+insert/delete are O(log n) expected; cursor rank and dereference are
+O(log n); hashed lookup is O(1) expected plus rank. `Generic_Keys`
+Find/Floor/Ceiling still scan linearly because the user key function need not
+match container order.

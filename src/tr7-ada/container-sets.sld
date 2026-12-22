@@ -9,13 +9,13 @@
           (scheme base)
           (only (tr7-ada util) ada-internal-error cadddr caddr)
           (only (tr7-ada values) location-force-set! make-cell make-procedure raise-constraint! type-name)
-          (only (tr7-ada types) container-cursor-index container-cursor-value? container-storage-items container-storage-length container-storage-set-items! container-storage-set-tampered! container-storage-tampered? container-vector-storage container-vector-value-type container-vector-value? make-access-type make-container-cursor-type make-container-storage make-container-vector-type make-container-vector-value make-record-type)
+          (only (tr7-ada types) container-cursor-index container-cursor-value? container-entry-store-delete-range! container-entry-store-from-vector container-items-ref container-storage-items container-storage-length container-storage-set-items! container-storage-set-length! container-storage-set-tampered! container-storage-tampered? container-vector-storage container-vector-value-type container-vector-value? make-access-type make-container-cursor-type make-container-storage make-container-vector-type make-container-vector-value make-record-type)
           (only (tr7-ada env) define-object! define-proc! define-type! lookup-type mirror-package! register-package-frame!)
           (only (tr7-ada simple-packages) mark-tagged-type!)
           (only (tr7-ada runtime-values) copy-value value-equal?)
           (only (tr7-ada container-support) container-arg-expr container-broad-params container-call-location container-callback-procedure container-check-tampering! container-eval-expr container-eval-expr-typed container-info container-info-element-type container-info-kind container-named-expr container-positional-exprs container-vector-expr map-set-out!)
           (only (tr7-ada container-sequences) container-copy-items container-cursor-at container-make-slot-value container-op-set-length)
-          (only (tr7-ada container-maps) map-check-tampering! map-clear-ref-tampered! map-cursor-index-valid? map-delete-range! map-find-index-by-key map-info-for-container map-info-for-cursor map-insert-node! map-items map-key-equal? map-length map-lower-bound map-make-node map-no-element map-node-element map-node-element-location map-node-for-cursor map-node-key map-node-key-location map-node-set-element! map-op-first map-op-last map-resolve-node map-set-items! register-map-package!)
+          (only (tr7-ada container-maps) map-check-tampering! map-clear-ref-tampered! map-clear-storage! map-cursor-index-valid? map-delete-range! map-entry-store? map-find-index-by-key map-info-for-container map-info-for-cursor map-insert-node! map-items map-key-equal? map-length map-lower-bound map-make-node map-no-element map-node-element map-node-element-location map-node-for-cursor map-node-key map-node-key-location map-node-set-element! map-op-first map-op-last map-resolve-node map-set-items! register-map-package!)
           )
   (begin
 
@@ -34,15 +34,23 @@
   (map-make-node info element element))
 
 (define (set-new-value-like vec items)
-  (make-container-vector-value
-   (container-vector-value-type vec)
-   (make-container-storage (vector-length items) items)))
+  (if (map-entry-store? items)
+      (make-container-vector-value
+       (container-vector-value-type vec)
+       (make-container-storage
+        (max 0 (container-storage-length (container-vector-storage vec)))
+        items))
+      (let ((n (vector-length items)))
+        (make-container-vector-value
+         (container-vector-value-type vec)
+         (make-container-storage
+          n (container-entry-store-from-vector items n))))))
 
 (define (set-copy-items-filtered items pred n)
   (let loop ((i 0) (acc '()))
     (if (>= i n)
         (list->vector (reverse acc))
-        (let ((node (vector-ref items i)))
+        (let ((node (container-items-ref items i)))
           (if (pred node)
               (loop (+ i 1) (cons (copy-value node) acc))
               (loop (+ i 1) acc))))))
@@ -63,7 +71,7 @@
                                                      left-n))))
          (let loop ((i 0))
            (when (< i right-n)
-             (let* ((node (vector-ref right-items i))
+             (let* ((node (container-items-ref right-items i))
                     (key (map-node-key node))
                     (items (map-items result)))
                (if (not (set-contains-index? info items key
@@ -103,7 +111,7 @@
                         left-n))))
          (let loop ((i 0))
            (when (< i right-n)
-             (let* ((node (vector-ref right-items i))
+             (let* ((node (container-items-ref right-items i))
                     (key (map-node-key node))
                     (items (map-items result)))
                (if (not (set-contains-index? info left-items key left-n))
@@ -144,7 +152,7 @@
          (items (map-items vec)))
     (if (= (map-length vec) 0)
         (raise-constraint! "First_Element on empty set")
-        (copy-value (map-node-element (vector-ref items 0))))))
+        (copy-value (map-node-element (container-items-ref items 0))))))
 
 (define (set-op-last-element args info env)
   (let* ((vec (container-vector-expr args env))
@@ -152,7 +160,7 @@
          (n (map-length vec)))
     (if (= n 0)
         (raise-constraint! "Last_Element on empty set")
-        (copy-value (map-node-element (vector-ref items (- n 1)))))))
+        (copy-value (map-node-element (container-items-ref items (- n 1)))))))
 
 (define (set-op-element args info env)
   (let ((node (car (map-resolve-node args info env))))
@@ -191,7 +199,7 @@
     (cond
       (idx
        (if include?
-           (set-node-set-element! (vector-ref items idx) item)
+           (set-node-set-element! (container-items-ref items idx) item)
            (if (or pos-expr ins-expr)
                (begin
                  (when pos-expr
@@ -232,7 +240,7 @@
                    info items target (map-length vec)))))
     (if (not idx)
         (raise-constraint! "Replace_Element invalid position")
-        (set-node-set-element! (vector-ref items idx) new-item))
+        (set-node-set-element! (container-items-ref items idx) new-item))
     #f))
 
 (define (set-op-replace args info env)
@@ -244,7 +252,7 @@
          (idx (map-find-index-by-key minfo items item (map-length vec))))
     (if (not idx)
         (raise-constraint! "Replace element not found in set")
-        (set-node-set-element! (vector-ref items idx) item))
+        (set-node-set-element! (container-items-ref items idx) item))
     #f))
 
 (define (set-op-delete args info env)
@@ -304,7 +312,7 @@
 (define (set-op-clear args info env)
   (let ((vec (container-vector-expr args env)))
     (container-check-tampering! vec)
-    (map-set-items! vec (make-vector 0))
+    (map-clear-storage! vec)
     (container-storage-set-tampered! (container-vector-storage vec) #f)
     (map-clear-ref-tampered! (container-vector-storage vec))
     #f))
@@ -330,7 +338,7 @@
          (i (map-lower-bound minfo items item n)))
     (let ((idx (cond ((and (< i n)
                            (map-key-equal? minfo
-                                           (map-node-key (vector-ref items i))
+                                           (map-node-key (container-items-ref items i))
                                            item))
                       i)
                      ((> i 0) (- i 1))
@@ -427,7 +435,7 @@
     (let loop ((i 0))
       (when (and (not found) (< i ln))
         (if (map-find-index-by-key minfo ritems
-                                   (map-node-key (vector-ref litems i))
+                                   (map-node-key (container-items-ref litems i))
                                    rn)
             (set! found #t)
             (loop (+ i 1)))))
@@ -445,7 +453,7 @@
     (let loop ((i 0))
       (when (and ok (< i sn))
         (if (map-find-index-by-key minfo oitems
-                                   (map-node-key (vector-ref sitems i))
+                                   (map-node-key (container-items-ref sitems i))
                                    on)
             (loop (+ i 1))
             (set! ok #f))))
@@ -475,18 +483,22 @@
          (n (container-storage-length storage))
          (idx (let loop ((i 0))
                 (cond ((>= i n) #f)
-                      ((eq? (vector-ref items i) node) i)
+                      ((eq? (container-items-ref items i) node) i)
                       (else (loop (+ i 1)))))))
     (when idx
-      (let ((out (make-vector (- n 1))))
-        (let loop ((i 0) (k 0))
-          (when (< i n)
-            (if (= i idx)
-                (loop (+ i 1) k)
-                (begin
-                  (vector-set! out k (vector-ref items i))
-                  (loop (+ i 1) (+ k 1))))))
-        (container-storage-set-items! storage out)))))
+      (if (map-entry-store? items)
+          (begin
+            (container-entry-store-delete-range! items idx 1)
+            (container-storage-set-length! storage (- n 1)))
+          (let ((out (make-vector (- n 1))))
+            (let loop ((i 0) (k 0))
+              (when (< i n)
+                (if (= i idx)
+                    (loop (+ i 1) k)
+                    (begin
+                      (vector-set! out k (container-items-ref items i))
+                      (loop (+ i 1) (+ k 1))))))
+            (container-storage-set-items! storage out))))))
 
 (define (install-set-package! name frame env element-type
                               less-comparator eq-comparator
@@ -544,7 +556,10 @@
                     (make-cell set-type #f
                                (make-container-vector-value
                                 set-type
-                                (make-container-storage 0 (make-vector 0))))
+                                (make-container-storage
+                                 0
+                                 (container-entry-store-from-vector
+                                  (make-vector 0) 0))))
                     (list frame))
     (define-object! 'no_element
                     (make-cell cursor-type #f (map-no-element info))
