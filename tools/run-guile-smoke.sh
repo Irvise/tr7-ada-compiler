@@ -227,27 +227,21 @@ for src in "$ROOT"/tests/cases/*.adb "$ROOT"/tests/regressions/*.adb \
   [ -f "$src" ] || continue
   idx=$((idx + 1))
   wait_for_slot
-  ( trap - EXIT INT TERM HUP; run_single "$idx" "$src" ) &
-  active_pids="${active_pids:+$active_pids }$!"
-  running=$((running + 1))
+  start_job run_single "$idx" "$src"
 done
 
 for src in "$ROOT"/tests/errors/*.adb; do
   [ -f "$src" ] || continue
   idx=$((idx + 1))
   wait_for_slot
-  ( trap - EXIT INT TERM HUP; run_error "$idx" "$src" ) &
-  active_pids="${active_pids:+$active_pids }$!"
-  running=$((running + 1))
+  start_job run_error "$idx" "$src"
 done
 
 for main in "$ROOT"/tests/packages/*/main.adb; do
   [ -f "$main" ] || continue
   idx=$((idx + 1))
   wait_for_slot
-  ( trap - EXIT INT TERM HUP; run_package "$idx" "$main" ) &
-  active_pids="${active_pids:+$active_pids }$!"
-  running=$((running + 1))
+  start_job run_package "$idx" "$main"
 done
 
 total=$idx

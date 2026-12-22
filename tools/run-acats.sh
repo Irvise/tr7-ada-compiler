@@ -161,9 +161,7 @@ idx=0
 for test in "$@"; do
   idx=$((idx + 1))
   wait_for_slot
-  ( trap - EXIT INT TERM HUP; run_acats_test "$idx" "$test" ) &
-  active_pids="${active_pids:+$active_pids }$!"
-  running=$((running + 1))
+  start_job run_acats_test "$idx" "$test"
 done
 
 total=$idx

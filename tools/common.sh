@@ -83,6 +83,12 @@ init_job_runner() {
   TMP=$(mktemp -d "${TMPDIR:-/tmp}/$TMP_PREFIX.XXXXXX")
   active_pids=""
   running=0
+  # A fifo of completion tokens lets wait_for_slot wait for *any* finished
+  # worker instead of the oldest pid, so one slow test cannot stall the pool.
+  SLOT_FIFO=""
+  if mkfifo "$TMP/slot.fifo" 2>/dev/null && exec 3<>"$TMP/slot.fifo" 2>/dev/null; then
+    SLOT_FIFO="$TMP/slot.fifo"
+  fi
 
   kill_active() {
     [ -n "$active_pids" ] || return 0
@@ -131,8 +137,25 @@ init_job_runner() {
   trap 'exit 143' TERM
   trap 'exit 129' HUP
 
+  start_job() {
+    (
+      trap - EXIT INT TERM HUP
+      if [ -n "$SLOT_FIFO" ]; then
+        trap 'printf "done\n" >&3 2>/dev/null || :' EXIT
+      fi
+      "$@"
+    ) &
+    active_pids="${active_pids:+$active_pids }$!"
+    running=$((running + 1))
+  }
+
   wait_for_slot() {
     if [ "$running" -lt "$max_jobs" ]; then
+      return 0
+    fi
+    if [ -n "$SLOT_FIFO" ]; then
+      read -r slot_token <&3 || :
+      running=$((running - 1))
       return 0
     fi
     set -- $active_pids
