@@ -9,7 +9,7 @@
           (scheme base)
           (only (tr7-ada util) ada-internal-error cadddr caddr)
           (only (tr7-ada values) location-force-set! make-cell make-procedure raise-constraint! type-name)
-          (only (tr7-ada types) container-cursor-index container-cursor-value? container-storage-items container-storage-set-items! container-storage-set-tampered! container-storage-tampered? container-vector-storage container-vector-value-type container-vector-value? make-access-type make-container-cursor-type make-container-storage make-container-vector-type make-container-vector-value make-record-type)
+          (only (tr7-ada types) container-cursor-index container-cursor-value? container-storage-items container-storage-length container-storage-set-items! container-storage-set-tampered! container-storage-tampered? container-vector-storage container-vector-value-type container-vector-value? make-access-type make-container-cursor-type make-container-storage make-container-vector-type make-container-vector-value make-record-type)
           (only (tr7-ada env) define-object! define-proc! define-type! lookup-type mirror-package! register-package-frame!)
           (only (tr7-ada simple-packages) mark-tagged-type!)
           (only (tr7-ada runtime-values) copy-value value-equal?)
@@ -38,36 +38,39 @@
    (container-vector-value-type vec)
    (make-container-storage (vector-length items) items)))
 
-(define (set-copy-items-filtered items pred)
+(define (set-copy-items-filtered items pred n)
   (let loop ((i 0) (acc '()))
-    (if (>= i (vector-length items))
+    (if (>= i n)
         (list->vector (reverse acc))
         (let ((node (vector-ref items i)))
           (if (pred node)
               (loop (+ i 1) (cons (copy-value node) acc))
               (loop (+ i 1) acc))))))
 
-(define (set-contains-index? info items key)
-  (map-find-index-by-key info items key))
+(define (set-contains-index? info items key n)
+  (map-find-index-by-key info items key n))
 
 (define (set-algebra-value op left right info)
   (let* ((left-items (map-items left))
          (right-items (map-items right))
-         (left-keys (map (lambda (n) (map-node-key n))
-                         (vector->list left-items))))
+         (left-n (map-length left))
+         (right-n (map-length right)))
     (case op
       ((union)
        (let* ((result (set-new-value-like
                        left (set-copy-items-filtered left-items
-                                                     (lambda (n) #t)))))
+                                                     (lambda (n) #t)
+                                                     left-n))))
          (let loop ((i 0))
-           (when (< i (vector-length right-items))
+           (when (< i right-n)
              (let* ((node (vector-ref right-items i))
                     (key (map-node-key node))
                     (items (map-items result)))
-               (if (not (set-contains-index? info items key))
+               (if (not (set-contains-index? info items key
+                                             (map-length result)))
                    (map-insert-node! result info
-                                     (map-lower-bound info items key)
+                                     (map-lower-bound info items key
+                                                      (map-length result))
                                      (copy-value node))))
              (loop (+ i 1))))
          result))
@@ -77,7 +80,8 @@
         (set-copy-items-filtered
          left-items
          (lambda (n)
-           (set-contains-index? info right-items (map-node-key n))))))
+           (set-contains-index? info right-items (map-node-key n) right-n))
+         left-n)))
       ((difference)
        (set-new-value-like
         left
@@ -85,7 +89,8 @@
          left-items
          (lambda (n)
            (not (set-contains-index? info right-items
-                                     (map-node-key n)))))))
+                                     (map-node-key n) right-n)))
+         left-n)))
       ((symmetric-difference)
        (let* ((result (set-new-value-like
                        left
@@ -93,16 +98,18 @@
                         left-items
                         (lambda (n)
                           (not (set-contains-index? info right-items
-                                                    (map-node-key n)))))))
-              (left-keys-vec left-keys))
+                                                    (map-node-key n)
+                                                    right-n)))
+                        left-n))))
          (let loop ((i 0))
-           (when (< i (vector-length right-items))
+           (when (< i right-n)
              (let* ((node (vector-ref right-items i))
                     (key (map-node-key node))
                     (items (map-items result)))
-               (if (not (set-contains-index? info left-items key))
+               (if (not (set-contains-index? info left-items key left-n))
                    (map-insert-node! result info
-                                     (map-lower-bound info items key)
+                                     (map-lower-bound info items key
+                                                      (map-length result))
                                      (copy-value node))))
              (loop (+ i 1))))
          result))
@@ -135,14 +142,14 @@
 (define (set-op-first-element args info env)
   (let* ((vec (container-vector-expr args env))
          (items (map-items vec)))
-    (if (= (vector-length items) 0)
+    (if (= (map-length vec) 0)
         (raise-constraint! "First_Element on empty set")
         (copy-value (map-node-element (vector-ref items 0))))))
 
 (define (set-op-last-element args info env)
   (let* ((vec (container-vector-expr args env))
          (items (map-items vec))
-         (n (vector-length items)))
+         (n (map-length vec)))
     (if (= n 0)
         (raise-constraint! "Last_Element on empty set")
         (copy-value (map-node-element (vector-ref items (- n 1)))))))
@@ -178,7 +185,8 @@
                    (container-eval-expr item-expr env)
                    (container-make-slot-value minfo env)))
          (items (map-items vec))
-         (idx (map-find-index-by-key minfo items item)))
+         (n (map-length vec))
+         (idx (map-find-index-by-key minfo items item n)))
     (map-check-tampering! vec)
     (cond
       (idx
@@ -193,7 +201,7 @@
                    (map-set-out! ins-expr env #f)))
                (raise-constraint! "Insert duplicate element"))))
       (else
-       (let* ((insert-at (map-lower-bound minfo items item))
+       (let* ((insert-at (map-lower-bound minfo items item n))
               (node (set-make-node minfo item)))
          (map-insert-node! vec minfo insert-at node)
          (when pos-expr
@@ -221,7 +229,7 @@
                   (and (map-cursor-index-valid? target)
                        (container-cursor-index target))
                   (map-find-index-by-key
-                   info items target))))
+                   info items target (map-length vec)))))
     (if (not idx)
         (raise-constraint! "Replace_Element invalid position")
         (set-node-set-element! (vector-ref items idx) new-item))
@@ -233,7 +241,7 @@
          (minfo (cadr triple))
          (item (caddr triple))
          (items (map-items vec))
-         (idx (map-find-index-by-key minfo items item)))
+         (idx (map-find-index-by-key minfo items item (map-length vec))))
     (if (not idx)
         (raise-constraint! "Replace element not found in set")
         (set-node-set-element! (vector-ref items idx) item))
@@ -253,7 +261,8 @@
          (idx (if (container-cursor-value? target)
                   (and (map-cursor-index-valid? target)
                        (container-cursor-index target))
-                  (map-find-index-by-key minfo items target))))
+                  (map-find-index-by-key minfo items target
+                                         (map-length vec)))))
     (map-check-tampering! vec)
     (if (not idx)
         (if named-item
@@ -268,7 +277,7 @@
          (minfo (cadr triple))
          (item (caddr triple))
          (items (map-items vec))
-         (idx (map-find-index-by-key minfo items item)))
+         (idx (map-find-index-by-key minfo items item (map-length vec))))
     (map-check-tampering! vec)
     (when idx (map-delete-range! vec idx 1))
     #f))
@@ -305,7 +314,8 @@
          (vec (car triple))
          (minfo (cadr triple))
          (item (caddr triple))
-         (idx (map-find-index-by-key minfo (map-items vec) item)))
+         (idx (map-find-index-by-key minfo (map-items vec) item
+                                    (map-length vec))))
     (if idx
         (container-cursor-at vec idx info)
         (map-no-element info))))
@@ -316,8 +326,8 @@
          (minfo (cadr triple))
          (item (caddr triple))
          (items (map-items vec))
-         (n (vector-length items))
-         (i (map-lower-bound minfo items item)))
+         (n (map-length vec))
+         (i (map-lower-bound minfo items item n)))
     (let ((idx (cond ((and (< i n)
                            (map-key-equal? minfo
                                            (map-node-key (vector-ref items i))
@@ -335,8 +345,9 @@
          (minfo (cadr triple))
          (item (caddr triple))
          (items (map-items vec))
-         (i (map-lower-bound minfo items item)))
-    (if (>= i (vector-length items))
+         (n (map-length vec))
+         (i (map-lower-bound minfo items item n)))
+    (if (>= i n)
         (map-no-element info)
         (container-cursor-at vec i info))))
 
@@ -345,7 +356,9 @@
          (vec (car triple))
          (minfo (cadr triple))
          (item (caddr triple)))
-    (if (map-find-index-by-key minfo (map-items vec) item) #t #f)))
+    (if (map-find-index-by-key minfo (map-items vec) item
+                              (map-length vec))
+        #t #f)))
 
 (define (set-op-equivalent-elements args info env)
   (let* ((left (container-eval-expr (container-arg-expr args 'left 0) env))
@@ -398,7 +411,8 @@
                                  (ada-internal-error "set operation missing Source")))))
                (result (set-algebra-value op target source minfo)))
           (map-check-tampering! target)
-          (map-set-items! target (container-copy-items (map-items result)))
+          (map-set-items! target (container-copy-items (map-items result)
+                                                      (map-length result)))
           #f))))
 
 (define (set-op-overlap args info env)
@@ -406,12 +420,15 @@
          (right (container-eval-expr (container-arg-expr args 'right 1) env))
          (minfo (or (set-info-for-container left) info))
          (litems (map-items left))
+         (ln (map-length left))
          (ritems (map-items right))
+         (rn (map-length right))
          (found #f))
     (let loop ((i 0))
-      (when (and (not found) (< i (vector-length litems)))
+      (when (and (not found) (< i ln))
         (if (map-find-index-by-key minfo ritems
-                                   (map-node-key (vector-ref litems i)))
+                                   (map-node-key (vector-ref litems i))
+                                   rn)
             (set! found #t)
             (loop (+ i 1)))))
     found))
@@ -421,12 +438,15 @@
          (of-set (container-eval-expr (container-arg-expr args 'of_set 1) env))
          (minfo (or (set-info-for-container of-set) info))
          (sitems (map-items subset))
+         (sn (map-length subset))
          (oitems (map-items of-set))
+         (on (map-length of-set))
          (ok #t))
     (let loop ((i 0))
-      (when (and ok (< i (vector-length sitems)))
+      (when (and ok (< i sn))
         (if (map-find-index-by-key minfo oitems
-                                   (map-node-key (vector-ref sitems i)))
+                                   (map-node-key (vector-ref sitems i))
+                                   on)
             (loop (+ i 1))
             (set! ok #f))))
     ok))
@@ -452,7 +472,7 @@
 
 (define (set-remove-node-from-storage! storage node)
   (let* ((items (container-storage-items storage))
-         (n (vector-length items))
+         (n (container-storage-length storage))
          (idx (let loop ((i 0))
                 (cond ((>= i n) #f)
                       ((eq? (vector-ref items i) node) i)

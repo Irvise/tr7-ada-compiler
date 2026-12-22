@@ -60,9 +60,10 @@
   (import
           (scheme base)
           (scheme char)
+          (srfi 69)
           (only (tr7-ada util) ada-internal-error caddr string-suffix?)
           (only (tr7-ada values) exact-integer-value? location-get location-mutable? location-set! make-cell make-location predefined-exception raise-constraint! raise-program-error! type-name)
-          (only (tr7-ada types) access-value-cell access-value? container-cursor-index container-cursor-storage container-cursor-value? container-storage-capacity container-storage-items container-storage-set-capacity! container-storage-set-items! container-storage-set-tampered! container-storage-tampered? container-vector-storage container-vector-type-bounded? container-vector-type-capacity container-vector-type-element container-vector-type-eq container-vector-type-first container-vector-type-index container-vector-type? container-vector-value-type container-vector-value? make-access-value make-container-cursor-value make-container-vector-type make-record-value null-access? record-field-location record-value-type record-value?)
+          (only (tr7-ada types) access-value-cell access-value? container-cursor-index container-cursor-storage container-cursor-value? container-storage-capacity container-storage-items container-storage-length container-storage-set-capacity! container-storage-set-items! container-storage-set-tampered! container-storage-tampered? container-vector-storage container-vector-type-bounded? container-vector-type-capacity container-vector-type-element container-vector-type-eq container-vector-type-first container-vector-type-index container-vector-type? container-vector-value-type container-vector-value? make-access-value make-container-cursor-value make-container-vector-type make-record-value null-access? record-field-location record-value-type record-value?)
           (only (tr7-ada runtime-values) compare-values copy-value value-equal?)
           (only (tr7-ada hooks) hook-installed? hook-invoke hook-set! make-hook)
           )
@@ -174,24 +175,51 @@
 (define (container-info-locks-storage? info)
   (memq (container-info-kind info) '(list map set tree)))
 
+(define (container-registry? registry)
+  (and (vector? registry)
+       (>= (vector-length registry) 3)
+       (eq? (vector-ref registry 0) 'container-registry)))
+
+(define (make-container-registry)
+  (vector 'container-registry '() (make-hash-table eq? hash)))
+
+(define (container-registry-info-type-name info)
+  (let ((vector-type (and info (container-info-vector-type info))))
+    (and vector-type
+         (container-vector-type? vector-type)
+         (type-name vector-type))))
+
 (define (container-registry-register! registry name info)
-  (let ((entry (assq name registry)))
+  (let* ((registry (if (container-registry? registry)
+                       registry
+                       (make-container-registry)))
+         (entries (vector-ref registry 1))
+         (index (vector-ref registry 2))
+         (entry (assq name entries))
+         (new-type-name (container-registry-info-type-name info)))
+    (when entry
+      (let ((old-type-name
+             (container-registry-info-type-name (cdr entry))))
+        (when (and old-type-name
+                   (not (eq? old-type-name new-type-name)))
+          (hash-table-delete! index old-type-name))))
     (if entry
-        (begin (set-cdr! entry info) registry)
-        (cons (cons name info) registry))))
+        (set-cdr! entry info)
+        (vector-set! registry 1 (cons (cons name info) entries)))
+    (when new-type-name
+      (hash-table-set! index new-type-name info))
+    registry))
 
 (define (container-registry-ref registry name)
-  (let ((entry (assq name registry)))
-    (and entry (cdr entry))))
+  (and (container-registry? registry)
+       (let ((entry (assq name (vector-ref registry 1))))
+         (and entry (cdr entry)))))
 
 (define (container-registry-info-for-type registry type)
-  (let loop ((entries registry))
-    (cond ((null? entries) #f)
-          ((and (container-vector-type? type)
-                (eq? (type-name (container-info-vector-type (cdar entries)))
-                     (type-name type)))
-           (cdar entries))
-          (else (loop (cdr entries))))))
+  (and (container-registry? registry)
+       (container-vector-type? type)
+       (hash-table-ref/default (vector-ref registry 2)
+                               (type-name type) #f)))
 
 (define (container-registry-info-for-container registry vec)
   (container-registry-info-for-type registry
@@ -233,7 +261,7 @@
   (container-storage-items (container-vector-storage vec)))
 
 (define (container-length vec)
-  (vector-length (container-items vec)))
+  (container-storage-length (container-vector-storage vec)))
 
 (define (raise-capacity-error! message)
   (raise (list 'ada-exception
@@ -272,7 +300,7 @@
 (define (container-element-location vec offset info)
   (let* ((storage (container-vector-storage vec))
          (items (container-storage-items storage))
-         (n (vector-length items)))
+         (n (container-storage-length storage)))
     (if (or (< offset 0) (>= offset n))
         (raise-constraint! "vector index out of range"))
     (container-storage-set-tampered! storage #t)

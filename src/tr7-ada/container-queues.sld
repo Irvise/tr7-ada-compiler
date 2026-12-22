@@ -22,6 +22,8 @@
 ;;; Synchronized queue packages
 
 (define *queue-interface-registry* '())
+;; Pending wakes are batches of tasks, newest batch first. Batches are
+;; concatenated only when drained, preserving the previous resume order.
 (define *container-pending-wakes* '())
 
 (define (reset-queue-state!)
@@ -61,12 +63,42 @@
         value
         (ada-internal-error "expected a Queue argument"))))
 
-(define (queue-entries queue)
+(define (queue-entry-state queue)
   (let ((value (location-get (record-field-location queue 'entries))))
-    (if (list? value) value '())))
+    (if (and (pair? value) (eq? (car value) 'queue-entries))
+        value
+        (list 'queue-entries (if (list? value) value '()) '()))))
+
+(define (queue-entry-front state) (cadr state))
+(define (queue-entry-back state) (caddr state))
+
+(define (queue-entries queue)
+  (let ((state (queue-entry-state queue)))
+    (append (queue-entry-front state)
+            (reverse (queue-entry-back state)))))
+
+(define (queue-set-entry-state! queue state)
+  (location-set! (record-field-location queue 'entries) state))
 
 (define (queue-set-entries! queue entries)
-  (location-set! (record-field-location queue 'entries) entries))
+  (queue-set-entry-state! queue (list 'queue-entries entries '())))
+
+(define (queue-pop-front! queue)
+  ;; Removes and returns the first logical entry in O(1) amortized time.
+  (let* ((state (queue-entry-state queue))
+         (front (queue-entry-front state))
+         (back (queue-entry-back state)))
+    (cond
+      ((pair? front)
+       (queue-set-entry-state! queue
+                               (list 'queue-entries (cdr front) back))
+       (car front))
+      ((pair? back)
+       (let ((reversed (reverse back)))
+         (queue-set-entry-state! queue
+                                 (list 'queue-entries (cdr reversed) '()))
+         (car reversed)))
+      (else #f))))
 
 (define (queue-current queue)
   (location-get (record-field-location queue 'current)))
@@ -101,18 +133,22 @@
           (raise (list 'container-queue-block kind))))))
 
 (define (queue-wake! info queue kind)
-  ;; Pending wakes are kept in the order they will be resumed. Prepending
-  ;; this wake's tasks copies only the newly woken tasks, never the backlog.
+  ;; Keep each wake batch as-is (newest first); draining concatenates them.
   (let ((tasks (queue-waiters queue kind)))
     (when (pair? tasks)
       (queue-set-waiters! queue kind '())
       (set! *container-pending-wakes*
-            (append tasks *container-pending-wakes*)))))
+            (cons tasks *container-pending-wakes*)))))
 
 (define (container-take-pending-wakes!)
-  (let ((tasks *container-pending-wakes*))
+  (let ((batches *container-pending-wakes*))
     (set! *container-pending-wakes* '())
-    tasks))
+    ;; Batches are newest-first; prepending each batch oldest-first rebuilds
+    ;; the original order without copying the backlog per wake.
+    (let loop ((bs (reverse batches)) (acc '()))
+      (if (null? bs)
+          acc
+          (loop (cdr bs) (append (car bs) acc))))))
 
 (define (queue-before? info a b)
   (container-sort-less? (queue-info-before info) a b))
@@ -158,23 +194,28 @@
                           (and (pair? ps) (pair? (cdr ps)) (cadr ps)))))
          (item (container-eval-expr item-expr env)))
     (let loop ()
-      (let ((entries (queue-entries queue))
+      (let ((current (queue-current queue))
             (capacity (queue-info-capacity info)))
         (if (and (queue-info-bounded? info)
                  capacity
-                 (>= (length entries) capacity))
+                 (>= current capacity))
             (begin
               (queue-block! info queue 'write)
               (loop))
             (let* ((priority (if (queue-info-priority? info)
                                  ((queue-info-priority-fn info) item)
                                  #f))
-                   (new-entries
-                    (append entries (list (cons (copy-value item) priority))))
-                   (current (+ (length entries) 1))
-                   (peak (max (queue-peak queue) current)))
-              (queue-set-entries! queue new-entries)
-              (queue-set-current! queue current)
+                   (state (queue-entry-state queue))
+                   (new-current (+ current 1))
+                   (new-state
+                    ;; Enqueue at the back in O(1).
+                    (list 'queue-entries
+                          (queue-entry-front state)
+                          (cons (cons (copy-value item) priority)
+                                (queue-entry-back state))))
+                   (peak (max (queue-peak queue) new-current)))
+              (queue-set-entry-state! queue new-state)
+              (queue-set-current! queue new-current)
               (queue-set-peak! queue peak)
               (queue-wake! info queue 'read))))))
     #f)
@@ -182,38 +223,48 @@
 (define (queue-op-dequeue args info env only-high?)
   (let ((queue (queue-container-value args info env)))
     (let loop ()
-      (let ((entries (queue-entries queue)))
-        (if (null? entries)
+      (let ((state (queue-entry-state queue)))
+        (if (and (null? (queue-entry-front state))
+                 (null? (queue-entry-back state)))
             (begin
               (queue-block! info queue 'read)
               (loop))
-            (let* ((at-least (and only-high?
-                                  (let ((expr (or (container-named-expr args 'at_least)
-                                                  (let ((ps (container-positional-exprs args)))
-                                                    (and (pair? ps) (pair? (cdr ps))
-                                                         (cadr ps))))))
-                                    (and expr (container-eval-expr expr env)))))
-                   (index (queue-best-index info entries at-least)))
-              (if (not index)
-                  (begin
-                    (when only-high?
-                      (queue-set-out! args env 'success 3 #f))
-                    #f)
-                  (let* ((entry (list-ref entries index))
-                         (value (copy-value (car entry)))
-                         (remaining (queue-remove-index entries index))
-                         (current (- (length entries) 1)))
-                    (queue-set-entries! queue remaining)
-                    (queue-set-current! queue current)
-                    (if only-high?
-                        (begin
-                          (queue-set-out! args env 'element 2 value)
-                          (queue-set-out! args env 'success 3 #t)
-                          (queue-wake! info queue 'write))
-                        (begin
-                          (queue-set-out! args env 'element 1 value)
-                          (queue-wake! info queue 'write)))
-                    #f))))))
+            (if (and (not only-high?) (not (queue-info-priority? info)))
+                ;; FIFO path: pop the head in O(1) amortized time.
+                (let ((entry (queue-pop-front! queue)))
+                  (queue-set-current! queue (- (queue-current queue) 1))
+                  (queue-set-out! args env 'element 1 (copy-value (car entry)))
+                  (queue-wake! info queue 'write)
+                  #f)
+                (let* ((entries (queue-entries queue))
+                       (at-least
+                        (and only-high?
+                             (let ((expr (or (container-named-expr args 'at_least)
+                                             (let ((ps (container-positional-exprs args)))
+                                               (and (pair? ps) (pair? (cdr ps))
+                                                    (cadr ps))))))
+                               (and expr (container-eval-expr expr env)))))
+                       (index (queue-best-index info entries at-least)))
+                  (if (not index)
+                      (begin
+                        (when only-high?
+                          (queue-set-out! args env 'success 3 #f))
+                        #f)
+                      (let* ((entry (list-ref entries index))
+                             (value (copy-value (car entry)))
+                             (remaining (queue-remove-index entries index))
+                             (current (- (queue-current queue) 1)))
+                        (queue-set-entries! queue remaining)
+                        (queue-set-current! queue current)
+                        (if only-high?
+                            (begin
+                              (queue-set-out! args env 'element 2 value)
+                              (queue-set-out! args env 'success 3 #t)
+                              (queue-wake! info queue 'write))
+                            (begin
+                              (queue-set-out! args env 'element 1 value)
+                              (queue-wake! info queue 'write)))
+                        #f)))))))
     #f))
 
 (define (queue-op-current-use args info env)

@@ -2,6 +2,7 @@
 (define-library (tr7-ada container-vectors)
   (export install-bounded-vectors-package!
           install-vectors-package!
+          reset-vector-state!
           vector-package-info)
   (import
           (scheme base)
@@ -16,6 +17,9 @@
   (begin
 
 (define *vector-package-registry* '())
+
+(define (reset-vector-state!)
+  (set! *vector-package-registry* '()))
 
 (define (register-vector-package! name info)
   (set! *vector-package-registry*

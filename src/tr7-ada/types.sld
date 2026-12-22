@@ -166,8 +166,11 @@
     container-storage?
     container-storage-capacity
     container-storage-items
+    container-storage-length
     container-storage-set-capacity!
     container-storage-set-items!
+    container-storage-set-items-and-length!
+    container-storage-set-length!
     container-storage-tampered?
     container-storage-set-tampered!
     make-container-cursor-type
@@ -579,14 +582,28 @@
 (define (container-vector-type-bounded? t)
   (and (container-vector-type-capacity t) #t))
 (define (make-container-storage capacity items)
-  (vector 'container-storage capacity items #f))
+  (vector 'container-storage capacity items #f (vector-length items)))
 (define (container-storage? v)
   (and (vector? v) (>= (vector-length v) 3)
        (eq? (vector-ref v 0) 'container-storage)))
 (define (container-storage-capacity v) (vector-ref v 1))
 (define (container-storage-items v) (vector-ref v 2))
+(define (container-storage-length v)
+  (if (>= (vector-length v) 5)
+      (vector-ref v 4)
+      (vector-length (vector-ref v 2))))
 (define (container-storage-set-capacity! v n) (vector-set! v 1 n))
-(define (container-storage-set-items! v items) (vector-set! v 2 items))
+(define (container-storage-set-items! v items)
+  (vector-set! v 2 items)
+  (if (>= (vector-length v) 5)
+      (vector-set! v 4 (vector-length items))))
+(define (container-storage-set-items-and-length! v items length)
+  (vector-set! v 2 items)
+  (if (>= (vector-length v) 5)
+      (vector-set! v 4 length)))
+(define (container-storage-set-length! v n)
+  (if (>= (vector-length v) 5)
+      (vector-set! v 4 n)))
 (define (container-storage-tampered? v)
   (and (>= (vector-length v) 4) (vector-ref v 3)))
 (define (container-storage-set-tampered! v flag)

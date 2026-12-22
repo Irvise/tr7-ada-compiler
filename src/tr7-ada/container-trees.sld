@@ -21,11 +21,11 @@
           (only (tr7-ada util) caddr)
           (only (tr7-ada state) *statement-call*)
           (only (tr7-ada values) any location-get location-mutable? location-set! make-cell make-procedure procedure-value? raise-constraint! raise-program-error! type-name)
-          (only (tr7-ada types) access-value? container-cursor-index container-cursor-storage container-cursor-value-type container-cursor-value? container-storage-items container-storage-set-items! container-storage-set-tampered! container-storage-tampered? container-storage? container-vector-storage container-vector-value-type container-vector-value? make-access-type make-container-cursor-type make-container-cursor-value make-container-storage make-container-vector-type make-container-vector-value make-record-type make-record-value record-field-location)
+          (only (tr7-ada types) access-value? container-cursor-index container-cursor-storage container-cursor-value-type container-cursor-value? container-storage-items container-storage-length container-storage-set-items-and-length! container-storage-set-items! container-storage-set-length! container-storage-set-tampered! container-storage-tampered? container-storage? container-vector-storage container-vector-type-bounded? container-vector-value-type container-vector-value? make-access-type make-container-cursor-type make-container-cursor-value make-container-storage make-container-vector-type make-container-vector-value make-record-type make-record-value record-field-location)
           (only (tr7-ada env) define-object! define-proc! define-type! lookup-type mirror-package! register-package-frame!)
           (only (tr7-ada simple-packages) mark-tagged-type!)
           (only (tr7-ada runtime-values) copy-value value-equal?)
-          (only (tr7-ada container-support) container-arg-expr container-broad-params container-call-location container-callback-procedure container-check-capacity! container-default-value container-eval-expr container-eval-lvalue container-info container-info-cursor-type container-info-element-access-type container-info-element-type container-info-vector-type container-items container-named-expr container-positional-exprs container-reference-type container-registry-info-for-type container-registry-register! container-vector-expr make-container-reference map-set-out!)
+          (only (tr7-ada container-support) container-arg-expr container-broad-params container-call-location container-callback-procedure container-check-capacity! container-default-value container-eval-expr container-eval-lvalue container-info container-info-cursor-type container-info-element-access-type container-info-element-type container-info-vector-type container-items container-length container-named-expr container-positional-exprs container-reference-type container-registry-info-for-type container-registry-register! container-vector-expr make-container-reference map-set-out!)
           )
   (begin
 
@@ -33,10 +33,29 @@
 
 (define *tree-package-registry* '())
 (define *tree-ref-tampered* '())
+;; Per-storage cached alive-node count (alist storage -> count or #f).
+(define *tree-alive-counts* '())
 
 (define (reset-tree-state!)
   (set! *tree-package-registry* '())
-  (set! *tree-ref-tampered* '()))
+  (set! *tree-ref-tampered* '())
+  (set! *tree-alive-counts* '()))
+
+(define (tree-alive-count-cached storage)
+  (let ((entry (assq storage *tree-alive-counts*)))
+    (and entry (cdr entry))))
+
+(define (tree-set-alive-count! storage count)
+  (let ((entry (assq storage *tree-alive-counts*)))
+    (if entry
+        (set-cdr! entry count)
+        (set! *tree-alive-counts*
+              (cons (cons storage count) *tree-alive-counts*)))))
+
+(define (tree-note-alive-delta! storage delta)
+  (let ((count (tree-alive-count-cached storage)))
+    (when count
+      (tree-set-alive-count! storage (+ count delta)))))
 
 (define (register-tree-package! name info)
   (set! *tree-package-registry*
@@ -91,12 +110,47 @@
 (define (tree-node-set-parent! node parent)
   (location-set! (record-field-location node 'parent) parent))
 
-(define (tree-node-children node)
+(define (tree-children-state node)
   (let ((value (location-get (record-field-location node 'children))))
-    (if (list? value) value '())))
+    (if (and (pair? value) (eq? (car value) 'tree-children))
+        value
+        (list 'tree-children (if (list? value) value '()) '()))))
+
+(define (tree-node-children node)
+  ;; Children are kept as a front list plus a reversed back list so that
+  ;; appending a child is O(1); reads materialize the logical order.
+  (let ((state (tree-children-state node)))
+    (let ((front (cadr state))
+          (back (caddr state)))
+      (if (null? back)
+          front
+          (append front (reverse back))))))
 
 (define (tree-node-set-children! node children)
-  (location-set! (record-field-location node 'children) children))
+  (location-set! (record-field-location node 'children)
+                 (list 'tree-children children '())))
+
+(define (tree-node-append-child! node id)
+  (let* ((state (tree-children-state node))
+         (new-state (list 'tree-children
+                          (cadr state)
+                          (cons id (caddr state)))))
+    (location-set! (record-field-location node 'children) new-state)))
+
+(define (tree-node-prepend-child! node id)
+  (let* ((state (tree-children-state node))
+         (new-state (list 'tree-children
+                          (cons id (cadr state))
+                          (caddr state))))
+    (location-set! (record-field-location node 'children) new-state)))
+
+(define (tree-node-children-empty? node)
+  (let ((state (tree-children-state node)))
+    (and (null? (cadr state)) (null? (caddr state)))))
+
+(define (tree-node-child-count node)
+  (let ((state (tree-children-state node)))
+    (+ (length (cadr state)) (length (caddr state)))))
 
 (define (tree-make-node-simple info value parent children alive?)
   (make-record-value
@@ -113,7 +167,7 @@
 
 (define (tree-node-at vec id)
   (let ((items (tree-items vec)))
-    (and (exact-integer? id) (>= id 0) (< id (vector-length items))
+    (and (exact-integer? id) (>= id 0) (< id (container-length vec))
          (vector-ref items id))))
 
 (define (tree-alive-node-at vec id)
@@ -138,8 +192,8 @@
        (exact-integer? (container-cursor-index cursor))
        (>= (container-cursor-index cursor) 0)
        (< (container-cursor-index cursor)
-          (vector-length (container-storage-items
-                          (container-cursor-storage cursor))))
+          (container-storage-length
+           (container-cursor-storage cursor)))
        (let* ((items (container-storage-items (container-cursor-storage cursor)))
               (node (vector-ref items (container-cursor-index cursor))))
          (and (tree-node-alive? node) node))))
@@ -201,13 +255,15 @@
     (list tree parent (tree-node-from-cursor parent info))))
 
 (define (tree-ensure-initialized! vec info)
-  (when (= (vector-length (tree-items vec)) 0)
-    (container-storage-set-items!
-     (container-vector-storage vec)
-     (vector (tree-make-node-simple
-              info (container-default-value
-                    (container-info-element-type info))
-              -1 '() #t)))))
+  (when (= (container-length vec) 0)
+    (let ((storage (container-vector-storage vec)))
+      (container-storage-set-items!
+       storage
+       (vector (tree-make-node-simple
+                info (container-default-value
+                      (container-info-element-type info))
+                -1 '() #t)))
+      (tree-set-alive-count! storage 1))))
 
 (define (tree-initialize-container! vec)
   (let ((info (and (container-vector-value? vec)
@@ -216,33 +272,46 @@
   vec)
 
 (define (tree-alive-count vec)
-  (let* ((items (tree-items vec))
-         (n (vector-length items)))
-    (let loop ((i 0) (count 0))
-      (if (>= i n)
-          count
-          (loop (+ i 1)
-                (if (tree-node-alive? (vector-ref items i))
-                    (+ count 1)
-                    count))))))
+  (let* ((storage (container-vector-storage vec))
+         (cached (tree-alive-count-cached storage)))
+    (if cached
+        cached
+        (let* ((items (container-storage-items storage))
+               (n (container-storage-length storage)))
+          (let loop ((i 0) (count 0))
+            (if (>= i n)
+                (begin (tree-set-alive-count! storage count) count)
+                (loop (+ i 1)
+                      (if (tree-node-alive? (vector-ref items i))
+                          (+ count 1)
+                          count))))))))
 
 (define (tree-check-capacity-total! vec total)
-  (container-check-capacity! vec (max 0 (- total 1))))
+  (when (container-vector-type-bounded? (container-vector-value-type vec))
+    (container-check-capacity! vec (max 0 (- total 1)))))
 
 (define (tree-check-capacity! vec additional)
-  (tree-check-capacity-total! vec (+ (tree-alive-count vec) additional)))
+  (when (container-vector-type-bounded? (container-vector-value-type vec))
+    (tree-check-capacity-total! vec (+ (tree-alive-count vec) additional))))
 
 (define (tree-append-node! vec info value parent-id)
-  (let* ((items (tree-items vec))
-         (id (vector-length items))
-         (node (tree-make-node-simple info value parent-id '() #t))
-         (new-items (make-vector (+ id 1))))
-    (let loop ((i 0))
-      (when (< i id)
-        (vector-set! new-items i (vector-ref items i))
-        (loop (+ i 1))))
-    (vector-set! new-items id node)
-    (container-storage-set-items! (container-vector-storage vec) new-items)
+  (let* ((storage (container-vector-storage vec))
+         (items (container-storage-items storage))
+         (id (container-storage-length storage))
+         (node (tree-make-node-simple info value parent-id '() #t)))
+    (if (>= id (vector-length items))
+        (let* ((capacity (vector-length items))
+               (new-capacity (max (+ id 1) 4
+                                  (if (= capacity 0) 1 (* capacity 2))))
+               (new-items (make-vector new-capacity)))
+          (vector-copy! new-items 0 items 0 id)
+          (vector-set! new-items id node)
+          (container-storage-set-items-and-length!
+           storage new-items (+ id 1)))
+        (begin
+          (vector-set! items id node)
+          (container-storage-set-length! storage (+ id 1))))
+    (tree-note-alive-delta! storage 1)
     id))
 
 (define (tree-forest-preorder vec ids)
@@ -294,10 +363,7 @@
           (else (loop (cdr cs) (cons (car cs) acc))))))
 
 (define (tree-forest-node-count vec ids)
-  (let loop ((is ids) (total 0))
-    (if (null? is)
-        total
-        (loop (cdr is) (+ total (length (tree-preorder vec (car is))))))))
+  (length (tree-forest-preorder vec ids)))
 
 (define (tree-node-contained? vec ancestor-id node-id)
   (let loop ((id node-id))
@@ -331,7 +397,7 @@
 (define (tree-op-is-empty args info env)
   (let* ((vec (tree-container-value args info env))
          (root (tree-root vec)))
-    (or (not root) (null? (tree-node-children root)))))
+    (or (not root) (tree-node-children-empty? root))))
 
 (define (tree-op-clear args info env)
   (let* ((vec (tree-container-value args info env))
@@ -342,6 +408,7 @@
               info (container-default-value
                     (container-info-element-type info))
               -1 '() #t)))
+    (tree-set-alive-count! storage 1)
     (container-storage-set-tampered! storage #f)
     (tree-clear-ref-tampered! storage)
     #f))
@@ -372,11 +439,10 @@
     (tree-check-tampering! vec)
     (tree-check-capacity! vec 1)
     (let* ((node-id (tree-append-node! vec info item parent-id))
-           (parent (tree-alive-node-at vec parent-id))
-           (children (tree-node-children parent)))
-      (tree-node-set-children!
-       parent (if prepend? (cons node-id children)
-                  (append children (list node-id)))))
+           (parent (tree-alive-node-at vec parent-id)))
+      (if prepend?
+          (tree-node-prepend-child! parent node-id)
+          (tree-node-append-child! parent node-id)))
     #f))
 
 (define (tree-op-insert-child args info env)
@@ -413,7 +479,7 @@
 (define (tree-op-child-count args info env)
   (let* ((resolved (tree-resolve-parent args info env))
          (node (caddr resolved)))
-    (length (tree-node-children node))))
+    (tree-node-child-count node)))
 
 (define (tree-op-first-child args info env last?)
   (let* ((resolved (tree-resolve-parent args info env))
@@ -442,7 +508,7 @@
 (define (tree-op-is-leaf args info env)
   (let* ((cursor (tree-cursor-value args 'position info env))
          (node (tree-node-from-cursor cursor info)))
-    (null? (tree-node-children node))))
+    (tree-node-children-empty? node)))
 
 (define (tree-op-parent args info env)
   (let* ((cursor (tree-cursor-value args 'position info env))
@@ -698,11 +764,7 @@
            (parent (tree-alive-node-at vec parent-id)))
       (tree-node-set-children!
        parent (tree-list-remove-id (tree-node-children parent) id)))
-    (for-each
-     (lambda (nid)
-       (let ((n (tree-alive-node-at vec nid)))
-         (when n (tree-node-set-alive! n #f))))
-     (tree-preorder vec id))
+    (tree-mark-dead-subtree! vec id)
     #f))
 
 (define (tree-op-delete-leaf args info env)
@@ -729,11 +791,16 @@
                             (if (or (>= k n) (null? ds))
                                 (reverse acc)
                                 (loop (+ k 1) (cdr ds) (cons (car ds) acc))))))
-            (for-each
-             (lambda (did)
-               (let ((dn (tree-alive-node-at vec did)))
-                 (when dn (tree-node-set-alive! dn #f))))
-             deleted)
+            (let ((removed 0))
+              (for-each
+               (lambda (did)
+                 (let ((dn (tree-alive-node-at vec did)))
+                   (when dn
+                     (tree-node-set-alive! dn #f)
+                     (set! removed (+ removed 1)))))
+               deleted)
+              (tree-note-alive-delta! (container-vector-storage vec)
+                                      (- removed)))
             (let loop ((cs children) (acc '()))
               (if (null? cs)
                   (tree-node-set-children! parent (reverse acc))
@@ -779,11 +846,14 @@
     #f))
 
 (define (tree-mark-dead-subtree! vec id)
-  (for-each
-   (lambda (nid)
-     (let ((n (tree-alive-node-at vec nid)))
-       (when n (tree-node-set-alive! n #f))))
-   (tree-preorder vec id)))
+  (let ((ids (tree-preorder vec id)))
+    (tree-note-alive-delta! (container-vector-storage vec)
+                            (- (length ids)))
+    (for-each
+     (lambda (nid)
+       (let ((n (tree-alive-node-at vec nid)))
+         (when n (tree-node-set-alive! n #f))))
+     ids)))
 
 (define (tree-op-splice-children args info env)
   (let* ((resolved (tree-resolve-parent args info env))
@@ -922,6 +992,8 @@
     (container-storage-set-items!
      (container-vector-storage target)
      (container-items copied))
+    (tree-set-alive-count! (container-vector-storage target)
+                           (tree-alive-count copied))
     (tree-clear-ref-tampered! (container-vector-storage target))
     (when move?
       (let* ((storage (container-vector-storage source)))
@@ -931,6 +1003,7 @@
                   info (container-default-value
                         (container-info-element-type info))
                   -1 '() #t)))
+        (tree-set-alive-count! storage 1)
         (container-storage-set-tampered! storage #f)
         (tree-clear-ref-tampered! storage)))
     #f))
@@ -984,6 +1057,7 @@
              (copied (copy-value new)))
         (tree-check-capacity-total! old (tree-alive-count copied))
         (container-storage-set-items! storage (container-items copied))
+        (tree-set-alive-count! storage (tree-alive-count copied))
         (container-storage-set-tampered! storage #f)
         (tree-clear-ref-tampered! storage)
         old)

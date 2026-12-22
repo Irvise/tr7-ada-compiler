@@ -39,7 +39,8 @@
           list-op-splice
           list-op-swap
           list-op-swap-links
-          list-package-info)
+          list-package-info
+          reset-list-state!)
   (import
           (scheme base)
           (scheme char)
@@ -55,6 +56,9 @@
   (begin
 
 (define *list-package-registry* '())
+
+(define (reset-list-state!)
+  (set! *list-package-registry* '()))
 
 (define (register-list-package! name info)
   (set! *list-package-registry*

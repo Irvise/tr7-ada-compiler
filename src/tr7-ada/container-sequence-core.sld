@@ -62,14 +62,14 @@
           (only (tr7-ada util) ada-internal-error)
           (only (tr7-ada state) *statement-call*)
           (only (tr7-ada values) exact-integer-value? location-mutable? location-set! make-cell raise-constraint!)
-          (only (tr7-ada types) array-value-elems array-value? container-cursor-index container-cursor-storage container-cursor-value-type container-cursor-value? container-storage-capacity container-storage-items container-storage-set-items! container-storage-set-tampered! container-storage-tampered? container-vector-storage container-vector-type-bounded? container-vector-type-capacity container-vector-type? container-vector-value-type container-vector-value? make-container-cursor-value make-container-storage make-container-vector-value)
+          (only (tr7-ada types) array-value-elems array-value? container-cursor-index container-cursor-storage container-cursor-value-type container-cursor-value? container-storage-capacity container-storage-items container-storage-length container-storage-set-items! container-storage-set-tampered! container-storage-tampered? container-vector-storage container-vector-type-bounded? container-vector-type-capacity container-vector-type? container-vector-value-type container-vector-value? make-container-cursor-value make-container-storage make-container-vector-value)
           (only (tr7-ada runtime-values) copy-value value-equal?)
           (only (tr7-ada container-support) container-arg-expr container-call-location container-callback-procedure container-check-capacity! container-check-tampering! container-default-value container-element-location container-ensure-capacity! container-eval-expr container-eval-expr-typed container-eval-lvalue container-info-cursor-type container-info-element-access-type container-info-element-type container-info-first-index container-info-kind container-info-no-index container-info-vector-type container-items container-key-offset container-length container-named-expr container-no-element container-positional-exprs container-reference-type container-set-items! container-sort-less? container-specialize-bounded container-vector-expr make-container-reference raise-capacity-error!)
           )
   (begin
 
-(define (container-copy-items items)
-  (let* ((n (vector-length items))
+(define (container-copy-items items . maybe-count)
+  (let* ((n (if (pair? maybe-count) (car maybe-count) (vector-length items)))
          (copy (make-vector n)))
     (let loop ((i 0))
       (when (< i n)
@@ -82,7 +82,7 @@
 
 (define (container-value-at vec offset info)
   (let* ((items (container-items vec))
-         (n (vector-length items)))
+         (n (container-length vec)))
     (if (or (< offset 0) (>= offset n))
         (raise-constraint! "vector index out of range")
         (copy-value (vector-ref items offset)))))
@@ -209,7 +209,7 @@
 
 (define (container-find-offset vec item info reverse?)
   (let* ((items (container-items vec))
-         (n (vector-length items)))
+         (n (container-length vec)))
     (let loop ((i (if reverse? (- n 1) 0)))
       (cond ((or (< i 0) (>= i n)) -1)
             ((container-item-equal? (vector-ref items i) item) i)
@@ -450,8 +450,8 @@
                    (container-cursor-storage cursor)
                    (>= (container-cursor-index cursor) 0)
                    (< (+ (container-cursor-index cursor) 1)
-                      (vector-length (container-storage-items
-                                      (container-cursor-storage cursor)))))
+                      (container-storage-length
+                       (container-cursor-storage cursor))))
               (make-container-cursor-value
                (container-info-cursor-type info)
                (container-cursor-storage cursor)
@@ -486,8 +486,8 @@
          (container-cursor-storage cursor)
          (>= (container-cursor-index cursor) 0)
          (< (container-cursor-index cursor)
-            (vector-length (container-storage-items
-                            (container-cursor-storage cursor)))))))
+            (container-storage-length
+             (container-cursor-storage cursor))))))
 
 (define (container-op-reverse-elements args info env)
   (let* ((vec (container-vector-expr args env))
@@ -561,7 +561,7 @@
             (else (copy-value source)))))
     (if (and bounded? capacity (container-vector-value? source-items))
         (let* ((items (container-items source-items))
-               (n (vector-length items)))
+               (n (container-length source-items)))
           (when (> n capacity)
             (raise-capacity-error! "Copy length exceeds capacity"))
           (make-container-vector-value
@@ -918,7 +918,7 @@
   (define (append-values value acc)
     (if (container-vector-value? value)
         (let* ((src (container-items value))
-               (n (vector-length src)))
+               (n (container-length value)))
           (let loop ((i 0) (acc acc))
             (if (>= i n) acc
                 (loop (+ i 1)
