@@ -73,7 +73,7 @@
     ((and (string? a) (string? b)) (string=? a b))
     (else (eq? a b))))
 
-(define (make-text-file) (vector 'text-file #f 0 #f 0 "" 'file "" 0 0 0 1 1 1))
+(define (make-text-file) (vector 'text-file #f 0 #f 0 '() 'file "" 0 0 0 1 1 1))
 
 (define (text-file? v)
   (and (vector? v) (eq? (vector-ref v 0) 'text-file)))
@@ -86,7 +86,14 @@
 
 (define (text-file-position v) (vector-ref v 4))
 
-(define (text-file-buffer v) (vector-ref v 5))
+(define (text-file-buffer v)
+  (let ((pieces (vector-ref v 5)))
+    (if (null? pieces)
+        ""
+        (let ((port (open-output-string)))
+          (for-each (lambda (piece) (write-string piece port))
+                    (reverse pieces))
+          (get-output-string port)))))
 
 (define (text-file-kind v)
   (if (>= (vector-length v) 7) (vector-ref v 6) 'file))
@@ -136,17 +143,42 @@
 
 (define (text-file-set-position! v pos) (vector-set! v 4 pos))
 
-(define (text-file-set-buffer! v text) (vector-set! v 5 text))
+(define (text-file-set-buffer! v text)
+  (vector-set! v 5 (if (> (string-length text) 0) (list text) '())))
+
+(define (text-file-buffer-append! v text)
+  (when (> (string-length text) 0)
+    (vector-set! v 5 (cons text (vector-ref v 5)))))
 
 (define (text-file-lines name)
   (let ((entry (assoc name *text-files*)))
-    (and entry (cdr entry))))
+    (and entry (car (cdr entry)))))
 
 (define (text-file-set-lines! name lines)
   (let ((entry (assoc name *text-files*)))
     (if entry
-        (set-cdr! entry lines)
-        (set! *text-files* (cons (cons name lines) *text-files*)))))
+        (begin
+          (set-car! (cdr entry) lines)
+          (set-cdr! (cdr entry) (and (pair? lines) (last-pair lines))))
+        (set! *text-files*
+              (cons (cons name
+                          (cons lines (and (pair? lines) (last-pair lines))))
+                    *text-files*)))))
+
+(define (last-pair xs)
+  (if (null? (cdr xs)) xs (last-pair (cdr xs))))
+
+(define (text-file-append-line! name line)
+  (let ((entry (assoc name *text-files*)))
+    (if entry
+        (let ((record (cdr entry))
+              (cell (list line)))
+          (if (null? (car record))
+              (begin (set-car! record cell)
+                     (set-cdr! record cell))
+              (begin (set-cdr! (cdr record) cell)
+                     (set-cdr! record cell))))
+        (text-file-set-lines! name (list line)))))
 
 (define (text-io-raise-mode-error! message)
   (raise (list 'ada-exception
@@ -173,18 +205,25 @@
     ((standard-output) (display text) #f)
     ((standard-error) (display text (current-error-port)) #f)
     (else
-     (let ((limit (text-file-line-length file)))
-       (let loop ((i 0))
-         (when (< i (string-length text))
-           (when (and (> limit 0)
-                      (> (text-file-col file) limit))
-             (text-file-new-line! file))
-           (text-file-set-buffer!
-            file
-            (string-append (text-file-buffer file)
-                           (string (string-ref text i))))
-           (text-file-set-col! file (+ (text-file-col file) 1))
-           (loop (+ i 1))))))))
+     (let ((limit (text-file-line-length file))
+           (n (string-length text)))
+       (if (<= limit 0)
+           (begin
+             (text-file-buffer-append! file text)
+             (text-file-set-col! file (+ (text-file-col file) n)))
+           (let loop ((i 0) (start 0))
+             (cond
+               ((>= i n)
+                (when (< start n)
+                  (text-file-buffer-append! file (substring text start n))))
+               ((> (text-file-col file) limit)
+                (when (< start i)
+                  (text-file-buffer-append! file (substring text start i)))
+                (text-file-new-line! file)
+                (loop i i))
+               (else
+                (text-file-set-col! file (+ (text-file-col file) 1))
+                (loop (+ i 1) start)))))))))
 
 (define (text-file-new-line! file)
   (text-file-require-output-mode! file "New_Line")
@@ -192,10 +231,8 @@
     ((standard-output) (newline) #f)
     ((standard-error) (newline (current-error-port)) #f)
     (else
-     (let* ((name (text-file-name file))
-            (lines (or (text-file-lines name) '())))
-       (text-file-set-lines! name
-                             (append lines (list (text-file-buffer file))))
+     (let ((name (text-file-name file)))
+       (text-file-append-line! name (text-file-buffer file))
        (text-file-set-buffer! file "")
        (text-file-set-line! file (+ (text-file-line file) 1))
        (text-file-set-col! file 1)))))

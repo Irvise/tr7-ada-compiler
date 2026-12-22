@@ -37,10 +37,14 @@
 (define (string-join strings separator)
   (if (null? strings)
       ""
-      (let loop ((acc (car strings)) (rest (cdr strings)))
-        (if (null? rest)
-            acc
-            (loop (string-append acc separator (car rest)) (cdr rest))))))
+      (let ((port (open-output-string)))
+        (write-string (car strings) port)
+        (let loop ((rest (cdr strings)))
+          (unless (null? rest)
+            (write-string separator port)
+            (write-string (car rest) port)
+            (loop (cdr rest))))
+        (get-output-string port))))
 
 (define (remove-underscores s)
   (let loop ((chars (string->list s)) (acc '()))

@@ -37,9 +37,12 @@
                             "bounded string too long")))))))
 
 (define (bounded-replicate-text count text)
-  (let loop ((i 0) (result ""))
-    (if (>= i count) result
-        (loop (+ i 1) (string-append result text)))))
+  (let ((port (open-output-string)))
+    (let loop ((i 0))
+      (when (< i count)
+        (write-string text port)
+        (loop (+ i 1))))
+    (get-output-string port)))
 
 (define (bounded-trim-sets text left-set right-set)
   (let ((n (string-length text)))

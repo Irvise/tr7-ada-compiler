@@ -1209,9 +1209,12 @@
     (if (not text)
         (ada-internal-error "* requires numbers")
         (let ((result
-               (let loop ((i 0) (acc ""))
-                 (if (>= i count) acc
-                     (loop (+ i 1) (string-append acc text))))))
+               (let ((port (open-output-string)))
+                 (let loop ((i 0))
+                   (when (< i count)
+                     (write-string text port)
+                     (loop (+ i 1))))
+                 (get-output-string port))))
           (if (bounded-value? value)
               (make-bounded-value
                (bounded-max value)

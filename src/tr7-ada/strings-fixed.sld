@@ -299,10 +299,12 @@
                 (let ((count (car args)) (item (cadr args)))
                   (if (char? item)
                       (make-string count item)
-                      (let loop ((i 0) (result ""))
-                        (if (>= i count)
-                            result
-                            (loop (+ i 1) (string-append result item))))))))
+                      (let ((port (open-output-string)))
+                        (let loop ((i 0))
+                          (when (< i count)
+                            (write-string item port)
+                            (loop (+ i 1))))
+                        (get-output-string port))))))
      (list fixed-frame))
     (define-proc!
      'trim

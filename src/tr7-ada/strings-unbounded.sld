@@ -457,10 +457,12 @@
                                    ((char? item) (string item))
                                    (else item))))
                   (make-unbounded
-                   (let loop ((i 0) (result ""))
-                     (if (>= i count)
-                         result
-                         (loop (+ i 1) (string-append result text))))))))
+                   (let ((port (open-output-string)))
+                     (let loop ((i 0))
+                       (when (< i count)
+                         (write-string text port)
+                         (loop (+ i 1))))
+                     (get-output-string port))))))
      (list frame))
     (let ((wide-frame (make-frame)))
       (for-each

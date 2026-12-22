@@ -23,9 +23,9 @@
           )
   (begin
 (define (utf8-encode-string text)
-  (let loop ((i 0) (acc ""))
+  (let loop ((i 0) (port (open-output-string)))
     (cond
-      ((>= i (string-length text)) acc)
+      ((>= i (string-length text)) (get-output-string port))
       (else
        (let* ((code (char->integer (string-ref text i)))
               (bytes
@@ -44,7 +44,8 @@
                           (integer->char (+ #x80 (quotient (modulo code 262144) 4096)))
                           (integer->char (+ #x80 (quotient (modulo code 4096) 64)))
                           (integer->char (+ #x80 (modulo code 64))))))))
-         (loop (+ i 1) (string-append acc bytes)))))))
+         (write-string bytes port)
+         (loop (+ i 1) port))))))
 
 (define (utf8-decode-string text allow-wide?)
   (let loop ((i 0) (chars '()))
@@ -96,16 +97,17 @@
                  (loop (+ i 4) (cons (integer->char code) chars))))))))))
 
 (define (utf16-encode-string text little)
-  (let loop ((i 0) (acc ""))
+  (let loop ((i 0) (port (open-output-string)))
     (if (>= i (string-length text))
-        acc
+        (get-output-string port)
         (let* ((code (char->integer (string-ref text i)))
                (hi (quotient code 256))
                (lo (modulo code 256))
                (bytes (if little
                           (string (integer->char lo) (integer->char hi))
                           (string (integer->char hi) (integer->char lo)))))
-          (loop (+ i 1) (string-append acc bytes))))))
+          (write-string bytes port)
+          (loop (+ i 1) port)))))
 
 (define (utf16-decode-string text little allow-wide?)
   (if (not (= (modulo (string-length text) 2) 0))
