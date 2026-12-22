@@ -119,6 +119,8 @@
 (define (tree-node-children node)
   ;; Children are kept as a front list plus a reversed back list so that
   ;; appending a child is O(1); reads materialize the logical order.
+  ;; The result is shared with the node state and must be treated as
+  ;; read-only; use the tree-node-*-child! mutators instead.
   (let ((state (tree-children-state node)))
     (let ((front (cadr state))
           (back (caddr state)))
@@ -413,28 +415,22 @@
     (tree-clear-ref-tampered! storage)
     #f))
 
-(define (tree-new-item-pair args info env)
+(define (tree-new-item-pair args info env position)
   (let ((named (container-named-expr args 'new_item)))
     (if named
         (cons named (container-eval-expr named env))
-        (let loop ((ps (reverse (container-positional-exprs args))))
-          (if (null? ps)
+        (let ((ps (container-positional-exprs args)))
+          (if (> (length ps) position)
+              (let ((expr (list-ref ps position)))
+                (cons expr (container-eval-expr expr env)))
               (cons #f (container-default-value
-                        (container-info-element-type info)))
-              (let* ((expr (car ps))
-                     (value (guard (e (#t 'skip))
-                              (container-eval-expr expr env))))
-                (if (or (eq? value 'skip)
-                        (container-vector-value? value)
-                        (container-cursor-value? value))
-                    (loop (cdr ps))
-                    (cons expr value))))))))
+                        (container-info-element-type info))))))))
 
 (define (tree-op-append-child args info env prepend?)
   (let* ((resolved (tree-resolve-parent args info env))
          (vec (car resolved))
          (parent-id (container-cursor-index (cadr resolved)))
-         (item-pair (tree-new-item-pair args info env))
+         (item-pair (tree-new-item-pair args info env 2))
          (item (cdr item-pair)))
     (tree-check-tampering! vec)
     (tree-check-capacity! vec 1)
@@ -453,7 +449,7 @@
          (before-id (tree-before-id args parent-id info env vec))
          (count-expr (container-named-expr args 'count))
          (count (max 0 (if count-expr (container-eval-expr count-expr env) 1)))
-         (item-pair (tree-new-item-pair args info env))
+         (item-pair (tree-new-item-pair args info env 3))
          (item (cdr item-pair))
          (pos-expr (container-named-expr args 'position)))
     (tree-check-tampering! vec)

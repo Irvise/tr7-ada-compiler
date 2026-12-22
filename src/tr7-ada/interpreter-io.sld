@@ -16,7 +16,7 @@
           (only (tr7-ada state) *current-input-file* *data-error* *strings-length-error*)
           (only (tr7-ada values) builtin-data exact-integer-value? find-raw-entry location-get location-set! location-type make-bounded-value predefined-exception type-name)
           (only (tr7-ada types) ada-image ada-integer-base-image pad-output-left scalar-high scalar-low scalar-type?)
-          (only (tr7-ada text-io) input-offset-for-line numeric-target-value parse-numeric-string-token render-floating-image text-file-input-char text-file-kind text-file-lines text-file-mode text-file-name text-file-position text-file-set-input-offset! text-file-set-position! text-file-sync-position! text-file? text-input-number text-io-read-line!)
+          (only (tr7-ada text-io) input-offset-for-line numeric-target-value parse-numeric-string-token render-floating-image text-file-input-char text-file-kind text-file-lines-view text-file-mode text-file-name text-file-position text-file-set-input-offset! text-file-set-position! text-file-sync-position! text-file? text-input-number text-io-read-line!)
           (only (tr7-ada strings) make-unbounded string-lower-bound)
           (only (tr7-ada package-runtime) assoc-arg-expr assoc-value-expr calendar-split-named-arg-expr evaluate-raw-args find-raw-entry io-frame-default numeric-param write-put-target!)
           (only (tr7-ada evaluator-lvalues) eval-lvalue)
@@ -261,7 +261,7 @@
               (raise (list 'ada-exception
                            (predefined-exception 'mode_error)
                            "Get_Line requires a file of mode In_File"))))
-         (lines (or (text-file-lines (text-file-name file)) '()))
+         (lines (or (text-file-lines-view (text-file-name file)) '()))
          (position (text-file-position file))
          (line (if (< position (length lines))
                    (list-ref lines position) ""))

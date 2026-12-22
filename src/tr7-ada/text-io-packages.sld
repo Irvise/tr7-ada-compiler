@@ -12,7 +12,7 @@
           (only (tr7-ada values) builtin exact-integer-value? location-get make-cell make-exception-object max-integer predefined-exception)
           (only (tr7-ada types) enum-value-index make-enum-type make-enum-value make-scalar-type value->string-for-output)
           (only (tr7-ada env) define-object! define-proc! define-type! lookup-object lookup-type make-frame mirror-package! register-package-frame!)
-          (only (tr7-ada text-io-model) host-file-lines host-write-text-file join-lines make-text-file text-file-buffer text-file-col text-file-flush! text-file-input-char text-file-input-offset text-file-input-text text-file-kind text-file-line text-file-line-length text-file-lines text-file-mode text-file-name text-file-new-line! text-file-open? text-file-page text-file-page-length text-file-position text-file-put! text-file-require-input-mode! text-file-set-buffer! text-file-set-col! text-file-set-input-offset! text-file-set-input-text! text-file-set-kind! text-file-set-line! text-file-set-line-length! text-file-set-lines! text-file-set-mode! text-file-set-name! text-file-set-open! text-file-set-page! text-file-set-page-length! text-file-set-position! text-file-sync-position! text-file? text-io-new-line-args text-io-output-text! text-io-value-equal?)
+          (only (tr7-ada text-io-model) host-file-lines host-write-text-file join-lines make-text-file text-file-buffer text-file-col text-file-flush! text-file-input-char text-file-input-offset text-file-input-text text-file-kind text-file-line text-file-line-length text-file-lines text-file-lines-view text-file-mode text-file-name text-file-new-line! text-file-open? text-file-page text-file-page-length text-file-position text-file-put! text-file-require-input-mode! text-file-set-buffer! text-file-set-col! text-file-set-input-offset! text-file-set-input-text! text-file-set-kind! text-file-set-line! text-file-set-line-length! text-file-set-lines! text-file-set-mode! text-file-set-name! text-file-set-open! text-file-set-page! text-file-set-page-length! text-file-set-position! text-file-sync-position! text-file? text-io-new-line-args text-io-output-text! text-io-value-equal?)
           )
   (begin
 
@@ -314,7 +314,7 @@
                   (text-file-require-input-mode! file "End_Of_File")
                   (if (and (text-file? file)
                            (eq? (text-file-kind file) 'file))
-                      (let ((lines (or (text-file-lines
+                      (let ((lines (or (text-file-lines-view
                                         (text-file-name file))
                                        '()))
                             (text (text-file-input-text file)))
@@ -400,7 +400,7 @@
                     (when (> (string-length (text-file-buffer file)) 0)
                       (text-file-new-line! file))
                     (let* ((name (text-file-name file))
-                           (lines (or (text-file-lines name) '())))
+                           (lines (or (text-file-lines-view name) '())))
                       (text-file-set-lines!
                        name (append lines (list (string (integer->char 12))))))
                     (text-file-set-page! file (+ (text-file-page file) 1))
@@ -415,7 +415,7 @@
               (lambda (args)
                 (let* ((file (car args))
                        (name (text-file-name file))
-                       (lines (or (text-file-lines name) '()))
+                       (lines (or (text-file-lines-view name) '()))
                        (len (length lines)))
                   (if (eq? (text-file-kind file) 'file)
                       (let loop ((i (text-file-position file)))
@@ -438,7 +438,7 @@
      (builtin "ada.text_io.end_of_page"
               (lambda (args)
                 (let* ((file (car args))
-                       (lines (or (text-file-lines
+                       (lines (or (text-file-lines-view
                                    (text-file-name file))
                                   '()))
                        (pos (text-file-position file)))

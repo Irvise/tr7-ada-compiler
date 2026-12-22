@@ -186,6 +186,7 @@
   (import
           (scheme base)
           (scheme char)
+          (scheme write)
           (only (tr7-ada util) ada-internal-error cadddr caddr cddddr display-to-string string-ci=?)
           (only (tr7-ada state) *constrained-record-types*)
           (only (tr7-ada exact-numbers) exact-rational->flonum exact-rational?)

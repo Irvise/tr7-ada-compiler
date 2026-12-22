@@ -17,6 +17,7 @@
           text-file-line
           text-file-line-length
           text-file-lines
+          text-file-lines-view
           text-file-mode
           text-file-name
           text-file-new-line!
@@ -151,6 +152,18 @@
     (vector-set! v 5 (cons text (vector-ref v 5)))))
 
 (define (text-file-lines name)
+  ;; Snapshot of the file's lines.  Callers may retain or mutate the result
+  ;; without affecting the file model; use text-file-lines-view for the
+  ;; shared read-only view.
+  (let ((entry (assoc name *text-files*)))
+    (and entry
+         (let ((lines (car (cdr entry))))
+           (if (pair? lines) (append lines '()) lines)))))
+
+(define (text-file-lines-view name)
+  ;; Live view of the file's lines, shared with the file model.  It must be
+  ;; treated as read-only and not retained across writes: New_Line extends it
+  ;; in place.  Internal hot paths use this to stay linear.
   (let ((entry (assoc name *text-files*)))
     (and entry (car (cdr entry)))))
 
@@ -286,7 +299,7 @@
              (not (= (text-file-mode file) 0)))
     (host-write-text-file
      (text-file-name file)
-     (or (text-file-lines (text-file-name file)) '())
+     (or (text-file-lines-view (text-file-name file)) '())
      (text-file-buffer file))))
 
 (define (text-io-output-text! file text)
@@ -364,7 +377,7 @@
                 ((char=? ch #\newline)
                  (list->string (reverse chars)))
                 (else (loop (cons ch chars))))))
-      (let* ((lines (or (text-file-lines (text-file-name file)) '()))
+      (let* ((lines (or (text-file-lines-view (text-file-name file)) '()))
              (position (text-file-position file)))
         (when (>= position (length lines))
           (raise (list 'ada-exception

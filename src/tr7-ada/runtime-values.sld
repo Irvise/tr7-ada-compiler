@@ -24,7 +24,7 @@
   (import
           (scheme base)
           (scheme char)
-          (only (tr7-ada util) ada-internal-error caddr string-ci=?)
+          (only (tr7-ada util) ada-internal-error caddr)
           (only (tr7-ada state) *type-interfaces*)
           (only (tr7-ada exact-numbers) exact-rational? numeric-compare)
           (only (tr7-ada values) any boolean-value? bounded-as-text bounded-max bounded-text bounded-value? exact-integer-value? exception-object? flonum-value? location-get location-identity location-mutable? location-type make-bounded-value make-cell number-value? procedure-value? raise-constraint! type-name type-tag)
@@ -427,7 +427,7 @@
               (eq? (type-name (container-cursor-value-type a))
                    (type-name (container-cursor-value-type b))))))
     ((and (tag-value? a) (tag-value? b))
-     (string-ci=? (tag-value-name a) (tag-value-name b)))
+     (string=? (tag-value-name a) (tag-value-name b)))
     ((and (record-value? a) (record-value? b))
      (let loop ((fa (record-value-fields a)))
        (cond

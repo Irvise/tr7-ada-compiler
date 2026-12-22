@@ -50,6 +50,7 @@
     container-call-location
     container-broad-params
     map-set-out!
+    container-set-inout!
     container-sort-less?
     container-reference-value?
     container-reference-location
@@ -65,6 +66,7 @@
           (only (tr7-ada values) exact-integer-value? location-get location-mutable? location-set! make-cell make-location predefined-exception raise-constraint! raise-program-error! type-name)
           (only (tr7-ada types) access-value-cell access-value? container-cursor-index container-cursor-storage container-cursor-value? container-storage-capacity container-storage-items container-storage-length container-storage-set-capacity! container-storage-set-items! container-storage-set-tampered! container-storage-tampered? container-vector-storage container-vector-type-bounded? container-vector-type-capacity container-vector-type-element container-vector-type-eq container-vector-type-first container-vector-type-index container-vector-type? container-vector-value-type container-vector-value? make-access-value make-container-cursor-value make-container-vector-type make-record-value null-access? record-field-location record-value-type record-value?)
           (only (tr7-ada runtime-values) compare-values copy-value value-equal?)
+          (only (tr7-ada state) *statement-call*)
           (only (tr7-ada hooks) hook-installed? hook-invoke hook-set! make-hook)
           )
   (begin
@@ -98,14 +100,28 @@
   (hook-set! *container-eval-expr-typed-hook* eval-expr-typed)
   (hook-set! *container-current-task-hook* current-task))
 
+(define (call-without-statement-context thunk)
+  ;; An argument expression is never itself a procedure-call statement, even
+  ;; when it is evaluated while executing one.
+  (let ((saved *statement-call*)
+        (result #f))
+    (dynamic-wind
+      (lambda () (set! *statement-call* #f))
+      (lambda () (set! result (thunk)))
+      (lambda () (set! *statement-call* saved)))
+    result))
+
 (define (container-eval-expr expr env)
-  (hook-invoke *container-eval-expr-hook* expr env))
+  (call-without-statement-context
+   (lambda () (hook-invoke *container-eval-expr-hook* expr env))))
 
 (define (container-eval-expr-typed expr env type)
-  (hook-invoke *container-eval-expr-typed-hook* expr env type))
+  (call-without-statement-context
+   (lambda () (hook-invoke *container-eval-expr-typed-hook* expr env type))))
 
 (define (container-eval-lvalue expr env)
-  (hook-invoke *container-eval-lvalue-hook* expr env))
+  (call-without-statement-context
+   (lambda () (hook-invoke *container-eval-lvalue-hook* expr env))))
 
 (define (container-default-value type)
   (hook-invoke *container-default-value-hook* type))
@@ -202,7 +218,17 @@
              (container-registry-info-type-name (cdr entry))))
         (when (and old-type-name
                    (not (eq? old-type-name new-type-name)))
-          (hash-table-delete! index old-type-name))))
+          ;; Another entry may still use the old type name; only drop the
+          ;; index entry when this was the last reference to it.
+          (unless (let loop ((es entries))
+                    (cond ((null? es) #f)
+                          ((eq? (car es) entry) (loop (cdr es)))
+                          ((eq? (container-registry-info-type-name
+                                 (cdar es))
+                                old-type-name)
+                           #t)
+                          (else (loop (cdr es)))))
+            (hash-table-delete! index old-type-name)))))
     (if entry
         (set-cdr! entry info)
         (vector-set! registry 1 (cons (cons name info) entries)))
@@ -365,6 +391,30 @@
     (let ((loc (container-eval-lvalue expr env)))
       (when (and loc (location-mutable? loc))
         (location-set! loc value)))))
+
+(define (container-eval-inout-lvalue expr env)
+  ;; Evaluate EXPR as an lvalue.  A non-variable target is reported by the
+  ;; evaluator as an ada-error; return #f for that.  An Ada exception raised
+  ;; while evaluating the actual itself is a genuine user error and propagates.
+  (guard (e ((and (pair? e) (eq? (car e) 'ada-error)) #f))
+    (container-eval-lvalue expr env)))
+
+(define (container-set-inout! expr env value)
+  ;; Assign VALUE to the in-out actual EXPR.  A statement call to a container
+  ;; procedure requires a variable actual (RM 6.4.1), so an immutable actual
+  ;; (a constant cursor) is rejected instead of being silently ignored.
+  ;; Function-form calls pass a value, not a variable, and only write when
+  ;; EXPR denotes a mutable object.
+  (when expr
+    (let ((loc (container-eval-inout-lvalue expr env)))
+      ;; Only a procedure-call statement has an in out actual. Function-form
+      ;; calls pass a value and must not write back to their argument.
+      (cond ((and *statement-call* loc (location-mutable? loc))
+             (location-set! loc value))
+            (*statement-call*
+             (raise-program-error!
+              "actual for in out parameter must be a variable"))
+            (else #f)))))
 
 
 (define (container-sort-less? comparator a b)
