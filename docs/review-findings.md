@@ -20,7 +20,7 @@ can resume from this file.
 | R-005 | `use type` checking has table and name-kind errors | High | FIXED |
 | R-006 | `(tr7-ada numerics)` fails to import under Guile | Critical | FIXED |
 | R-007 | Guile smoke harness races, leaks files, and skips suites | Medium | FIXED |
-| R-008 | Map mutations shift O(n); hashed lookup is O(log n) | Medium | PARTIAL |
+| R-008 | Map mutations still shift O(n) | Medium | PARTIAL |
 | R-009 | Tree operations copy storage and traversals quadratically | Medium | FIXED |
 | R-010 | Queue enqueue/wake paths append quadratically | Medium | FIXED |
 | R-011 | Container state is not reset between interpreter runs | Medium | FIXED |
@@ -437,10 +437,10 @@ Fixes were made as small commits on `main`:
 ### Remaining work (R-008)
 
 `a495d71` introduced live-length storage and removed the full-vector copies.
-Maps are still a sorted array: lookup is O(log n), insert/delete shift O(n)
-elements, and hashed-map lookup is binary search by hash plus a bucket scan
-rather than O(1). Priority-queue dequeue also remains an O(n) scan. A balanced
-tree or maintained hash index would complete these.
+Hashed-map lookup now uses a maintained hash index and priority-queue dequeue
+uses a binary heap. Maps are still a sorted array, so insert/delete shift O(n)
+elements. A balanced tree or gap buffer with logical-index mapping would
+complete this.
 
 ## Verification log
 
@@ -577,9 +577,10 @@ Performance observations from the same pass (beyond R-008/R-009/R-010):
 Addressed in `a495d71`, `b0ff931`, `5d03c9a`, `25a83af`, `4bbb4c4`:
 
 - Maps no longer copy the whole entry vector on insert/delete; they shift in
-  place with amortized backing growth (`container-maps.sld`). Sorting-array
-  shift remains O(n) per mutation, and hashed lookup remains binary search
-  plus bucket scan (PARTIAL).
+  place with amortized backing growth (`container-maps.sld`). Hashed lookup
+  now uses a maintained hash index (O(1) expected), and priority queues use a
+  binary heap (O(log n)). Sorting-array shift remains O(n) per mutation
+  (PARTIAL).
 - Tree capacity no longer rescans all nodes per insert, child append is O(1),
   and `tree-forest-node-count` is linear (`container-trees.sld`).
 - Queue FIFO enqueue/dequeue is O(1) amortized; priority dequeue still scans

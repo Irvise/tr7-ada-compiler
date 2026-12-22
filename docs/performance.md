@@ -80,3 +80,32 @@ collection.
 - Add a benchmark driver that reports wall time, live cell count, and GC count
   separately from process RSS so allocations are distinguished from TR7 arena
   high-water growth.
+
+## 2026-12-22 verification of the integration round
+
+Compared `3197651` (before the live-length container, string/Text_IO,
+parser/checker accumulation and frame-update work) with `3ceeb9d` on the same
+host, using separate git worktrees and the same `build/tr7i`. Values are wall
+time after a warm-up run; TR7 is the median of 3 runs, Guile hello is the
+median of 10 runs (a 3-run sample was noisy).
+
+| Workload | TR7 before | TR7 after | Guile before | Guile after |
+| -------- | ---------: | --------: | -----------: | ----------: |
+| `examples/hello.adb` | 0.562 s | 0.479 s | 0.121 s | 0.103 s |
+| Container stress (maps/trees/queues, 200 items) | 0.942 s | 0.829 s | 0.256 s | 0.259 s |
+| Text_IO write (10,000 lines) | 1.300 s | 0.984 s | 0.444 s | 0.294 s |
+| `--check` on ACATS CxA3005 + support | 0.229 s | 0.225 s | 0.080 s | 0.078 s |
+
+Text_IO writing improved most (about 24% on TR7, 34% on Guile); container
+stress improved about 12% on TR7 and was within noise on Guile; the front-end
+check is dominated by process startup.
+
+Two measurements after the container data-structure changes (TR7, median of 3
+runs, same host binary):
+
+- Priority queue: 1,500 enqueues plus 1,500 dequeues took 2.008 s before and
+  0.968 s after the binary heap, roughly 2x faster.
+- Hashed map: 1,500 inserts plus 100,000 lookups took 69.325 s before and
+  22.759 s after the maintained hash index, roughly 3x faster. Wall time includes host startup, and
+the container workload is a small synthetic driver, so these are directional
+measurements rather than a full benchmark suite.
