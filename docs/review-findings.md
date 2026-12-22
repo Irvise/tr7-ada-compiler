@@ -464,35 +464,38 @@ complete this.
 
 Scope: all changes from 2026-12-15 to 2026-12-22 at `3197651`. All four suites
 were green at review time, so these are latent gaps rather than active suite
-failures. Entries not covered by the performance/documentation integration
-round remain `OPEN`.
+failures. All entries are now fixed or carry a documented partial status.
 
 | ID | Area | Severity | Status |
 | -- | ---- | -------- | ------ |
-| R-024 | Tree argument evaluation swallows user exceptions | High | OPEN |
-| R-025 | `Ada.Tags.External_Tag` function ignores representation clauses | High | OPEN |
+| R-024 | Tree argument evaluation swallows user exceptions | High | FIXED |
+| R-025 | `Ada.Tags.External_Tag` function ignores representation clauses | High | FIXED |
 | R-026 | Per-run state retained in registries and tasking globals | High | FIXED |
-| R-027 | `assq` used with integer keys | Medium | PARTIAL |
-| R-028 | `display` used without importing `(scheme write)` | Medium | OPEN |
+| R-027 | `assq` used with integer keys | Medium | FIXED |
+| R-028 | `display` used without importing `(scheme write)` | Medium | FIXED |
 | R-029 | `Wide_Character` surrogate positions are host-dependent | Medium | FIXED (documented) |
-| R-030 | `concat-arrays` loses enum/boolean index bounds | Medium | OPEN |
-| R-031 | Container `Next` silently ignores non-variable actuals | Medium | OPEN |
-| R-032 | `use type` checked against global instead of lexical visibility | Medium | OPEN |
-| R-033 | `case` selector checks miss private composite and call results | Medium | OPEN |
-| R-034 | Private-view handling in the checker is context-insensitive | High | OPEN |
-| R-035 | `run-scope-pass!` cannot see its own export additions | Medium | OPEN |
-| R-036 | Guile smoke harness checks exit status only | Medium | OPEN |
-| R-037 | ACATS Guile mode has no per-test timeout | Medium | OPEN |
-| R-038 | `text-file-lines` returns the live lines list | Low | OPEN |
-| R-039 | `append-reverse` duplicated in five modules | Low | OPEN |
-| R-040 | `define-in-frame!` assumes namespace < 3 | Low | OPEN |
-| R-041 | Container registry index can drop a valid type name | Low | OPEN |
-| R-042 | `tree-node-children` exposes internal child state | Low | OPEN |
+| R-030 | `concat-arrays` loses enum/boolean index bounds | Medium | FIXED |
+| R-031 | Container `Next` silently ignores non-variable actuals | Medium | PARTIAL |
+| R-032 | `use type` checked against global instead of lexical visibility | Medium | FIXED |
+| R-033 | `case` selector checks miss private composite and call results | Medium | FIXED |
+| R-034 | Private-view handling in the checker is context-insensitive | High | FIXED |
+| R-035 | `run-scope-pass!` cannot see its own export additions | Medium | FIXED |
+| R-036 | Guile smoke harness checks exit status only | Medium | FIXED |
+| R-037 | ACATS Guile mode has no per-test timeout | Medium | FIXED |
+| R-038 | `text-file-lines` returns the live lines list | Low | FIXED |
+| R-039 | `append-reverse` duplicated in five modules | Low | FIXED |
+| R-040 | `define-in-frame!` assumes namespace < 3 | Low | FIXED |
+| R-041 | Container registry index can drop a valid type name | Low | FIXED |
+| R-042 | `tree-node-children` exposes internal child state | Low | FIXED |
+| R-043 | Child unit does not see its parent package's private view | High | FIXED |
 
 - **R-024** `container-trees.sld:342-357`: positional arguments are evaluated
   under `(guard (e (#t 'skip)) ...)`, so a real `Constraint_Error` in
   `New_Item` is skipped. Verified: `Append_Child (T, R, 1 / Z)` reports no error
-  under tr7-ada; GNAT raises `Constraint_Error`.
+  under tr7-ada; GNAT raises `Constraint_Error`. Fixed by selecting
+  `New_Item` from its formal position (2 for Append/Prepend_Child, 3 for
+  Insert_Child) instead of probing values; the repro now raises
+  `Constraint_Error` and Cxai007 still passes.
 - **R-025** `packages-tasking-meta.sld:226-232,253-271,336-342`: the
   `Ada.Tags.External_Tag` function returns the internal type name instead of
   the `'External_Tag` representation. Verified: GNAT prints `Foo`, tr7-ada
@@ -517,14 +520,20 @@ round remain `OPEN`.
   `advance-dimension-bound` already handles those cases.
 - **R-031** `container-lists.sld:250-252` (and the analogous sequence/tree
   code) catches lvalue errors and writes only when mutable. Verified:
-  `Next (C)` with a constant cursor is accepted; GNAT rejects it.
+  `Next (C)` with a constant cursor was accepted; GNAT rejects it. Now list and
+  sequence statement calls reject immutable actuals, and argument evaluation
+  clears the statement context so nested function calls do not write back.
+  Tree sibling operations keep the old conservative behavior (PARTIAL).
 - **R-032** `use type T;` outside a local `T`'s scope is accepted,
   `use type Ada.Text_IO.Field;` is accepted without `with Ada.Text_IO;`, and
   `use type Ada.Text_IO;` (a package) is accepted; GNAT rejects all three.
   `package-visible?` treats all known/predefined names as globally visible.
-- **R-033** `case` on a private type whose full view is an array passes, as
-  does `case F is` where `F` returns `Float`; GNAT rejects both. Category `#f`
-  is treated as unknown and bypasses the discreteness check.
+- **R-033** `case` on a private type whose full view is an array passed, as
+  did `case F is` where `F` returns `Float`; GNAT rejects both. Fixed by
+  categorizing function-call results (including parameterized calls and
+  generic formal subprograms), while object indexing/slicing is treated
+  separately (`String` index -> `Character`, slice -> `String`). Category
+  `#f` remains "unknown" and is permissive.
 
 - **R-034** `checks-scope-core.sld:572-582,629-660`: private-view handling
   is context-insensitive. Verified false rejection: with
@@ -571,6 +580,15 @@ round remain `OPEN`.
   `tree-node-children` returns the stored front list directly. A caller
   mutating it would corrupt the tree state. Document it as read-only or
   return a copy.
+
+- **R-043** `checks-scope-core.sld` (`select-type-category`): a child unit
+  body is walked with only its own package name on the private-view stack.
+  Verified: `package body P.Q is X : P.T := 1; end P.Q;` where `P.T`'s full
+  view is `range 1 .. 10` is rejected with `incompatible expression type for
+  object 'x' (expected private, found integer)`, while GNAT accepts it (a
+  child unit has visibility on its parent's private part). Fix: treat an
+  enclosing private view of `P.Q` as exposing `P` (ancestor containment),
+  verified in a tree copy; a regression package test was added.
 
 Performance observations from the same pass (beyond R-008/R-009/R-010):
 
