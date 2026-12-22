@@ -405,8 +405,12 @@
                (controlled-tree-operation! 'adjust type target env))
              'normal))))
     ((call-stmt)
+     ;; Install a fresh statement-call context.  The first procedure call that
+     ;; runs under it claims it; calls nested inside that call (arguments,
+     ;; callbacks, defaults) run with no statement context, so only the
+     ;; outermost call performs in-out write-back.
      (let ((saved *statement-call*))
-       (set! *statement-call* #t)
+       (set! *statement-call* (cons #f 'statement-call))
        (guard (e (#t (set! *statement-call* saved) (raise e)))
          (eval-expr (cadr stmt) env)
          (set! *statement-call* saved)

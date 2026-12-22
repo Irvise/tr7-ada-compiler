@@ -1112,7 +1112,35 @@
            ((eq? (car assoc) 'named) (eval-expr (caddr assoc) env))
            (else (ada-internal-error (string-append "invalid argument association " (display-to-string assoc))))))
        args))
-(define (eval-procedure-call proc args env)
+;; Statement-call context.  A call statement installs a fresh context pair
+;; (claimed . statement-call); the first procedure call executed under it
+;; claims it, and calls nested inside that call run with no statement context
+;; so that only the outermost call performs in-out write-back.  Forwarding
+;; steps of the same call (overload selection) keep the context.
+(define (statement-call-context? value)
+  (and (pair? value) (eq? (cdr value) 'statement-call)))
+(define (call-with-statement-context forwarded? thunk)
+  (let ((context *statement-call*)
+        (result #f))
+    (cond
+      ((not (statement-call-context? context)) (thunk))
+      (forwarded? (thunk))
+      ((car context)
+       ;; Already claimed: this call is nested inside the statement call.
+       (dynamic-wind
+         (lambda () (set! *statement-call* #f))
+         (lambda () (set! result (thunk)))
+         (lambda () (set! *statement-call* context)))
+       result)
+      (else
+       ;; Outermost call of the call statement: claim the context for it.
+       (set-car! context #t)
+       (dynamic-wind
+         (lambda () #f)
+         (lambda () (set! result (thunk)))
+         (lambda () (set-car! context #f)))
+       result))))
+(define (eval-procedure-call-core proc args env)
   (cond
     ((builtin? proc)
      (let ((saved-statement-call *statement-call*)
@@ -1245,7 +1273,7 @@
                  (else #f)))
          (eval-procedure-call
           (choose-builtin-overload (overload-set-procs proc) args env)
-          args env)
+          args env #t)
      (let* ((first-proc
              (let loop ((ps (overload-set-procs proc)))
                (cond ((null? ps) #f)
@@ -1273,7 +1301,7 @@
                           ((procedure-value? (car ps))
                            (loop (cdr ps) (cons (car ps) acc)))
                           (else (loop (cdr ps) acc))))))))
-       (eval-procedure-call (select-overload combined args env) args env))))
+       (eval-procedure-call (select-overload combined args env) args env #t))))
     ((procedure-value? proc)
      (let* ((name (procedure-name proc))
             (all (if (and (pair? args)
@@ -1293,16 +1321,13 @@
                  proc
                  (select-overload
                   (make-overload-set (cons proc others)) args env))))
-       (let ((saved-statement-call *statement-call*)
-             (container-op?
-              (and (pair? (procedure-body chosen))
-                   (eq? (car (procedure-body chosen)) 'container-op))))
-         (unless container-op?
-           (set! *statement-call* #f))
-         (let ((result (call-closure chosen args env)))
-           (set! *statement-call* saved-statement-call)
-           result))))
+       (call-closure chosen args env)))
     (else (ada-internal-error "attempt to call a non-procedure"))))
+
+(define (eval-procedure-call proc args env . forwarded)
+  (call-with-statement-context
+   (and (pair? forwarded) (car forwarded))
+   (lambda () (eval-procedure-call-core proc args env))))
 
 
 ;; Install internal upward hooks between the facade core and family modules.

@@ -19,13 +19,12 @@
           (scheme base)
           (scheme char)
           (only (tr7-ada util) caddr)
-          (only (tr7-ada state) *statement-call*)
-          (only (tr7-ada values) any location-get location-mutable? location-set! make-cell make-procedure procedure-value? raise-constraint! raise-program-error! type-name)
+          (only (tr7-ada values) any location-get location-set! make-cell make-procedure procedure-value? raise-constraint! raise-program-error! type-name)
           (only (tr7-ada types) access-value? container-cursor-index container-cursor-storage container-cursor-value-type container-cursor-value? container-storage-items container-storage-length container-storage-set-items-and-length! container-storage-set-items! container-storage-set-length! container-storage-set-tampered! container-storage-tampered? container-storage? container-vector-storage container-vector-type-bounded? container-vector-value-type container-vector-value? make-access-type make-container-cursor-type make-container-cursor-value make-container-storage make-container-vector-type make-container-vector-value make-record-type make-record-value record-field-location)
           (only (tr7-ada env) define-object! define-proc! define-type! lookup-type mirror-package! register-package-frame!)
           (only (tr7-ada simple-packages) mark-tagged-type!)
           (only (tr7-ada runtime-values) copy-value value-equal?)
-          (only (tr7-ada container-support) container-arg-expr container-broad-params container-call-location container-callback-procedure container-check-capacity! container-default-value container-eval-expr container-eval-lvalue container-info container-info-cursor-type container-info-element-access-type container-info-element-type container-info-vector-type container-items container-length container-named-expr container-positional-exprs container-reference-type container-registry-info-for-type container-registry-register! container-vector-expr make-container-reference map-set-out!)
+          (only (tr7-ada container-support) container-arg-expr container-broad-params container-call-location container-callback-procedure container-check-capacity! container-default-value container-eval-expr container-info container-info-cursor-type container-info-element-access-type container-info-element-type container-info-vector-type container-items container-length container-named-expr container-positional-exprs container-reference-type container-registry-info-for-type container-registry-register! container-set-inout! container-vector-expr make-container-reference map-set-out!)
           )
   (begin
 
@@ -534,11 +533,8 @@
                           (< next-pos (length children)))
                      (tree-cursor-at vec (list-ref children next-pos) info)
                      (tree-no-element info))))
-    (when (and pair *statement-call*)
-      (let ((loc (guard (e (#t #f))
-                   (container-eval-lvalue (car pair) env))))
-        (when (and loc (location-mutable? loc))
-          (location-set! loc result))))
+    (when pair
+      (container-set-inout! (car pair) env result))
     result))
 
 (define (tree-op-element args info env)

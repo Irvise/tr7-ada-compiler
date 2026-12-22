@@ -100,28 +100,14 @@
   (hook-set! *container-eval-expr-typed-hook* eval-expr-typed)
   (hook-set! *container-current-task-hook* current-task))
 
-(define (call-without-statement-context thunk)
-  ;; An argument expression is never itself a procedure-call statement, even
-  ;; when it is evaluated while executing one.
-  (let ((saved *statement-call*)
-        (result #f))
-    (dynamic-wind
-      (lambda () (set! *statement-call* #f))
-      (lambda () (set! result (thunk)))
-      (lambda () (set! *statement-call* saved)))
-    result))
-
 (define (container-eval-expr expr env)
-  (call-without-statement-context
-   (lambda () (hook-invoke *container-eval-expr-hook* expr env))))
+  (hook-invoke *container-eval-expr-hook* expr env))
 
 (define (container-eval-expr-typed expr env type)
-  (call-without-statement-context
-   (lambda () (hook-invoke *container-eval-expr-typed-hook* expr env type))))
+  (hook-invoke *container-eval-expr-typed-hook* expr env type))
 
 (define (container-eval-lvalue expr env)
-  (call-without-statement-context
-   (lambda () (hook-invoke *container-eval-lvalue-hook* expr env))))
+  (hook-invoke *container-eval-lvalue-hook* expr env))
 
 (define (container-default-value type)
   (hook-invoke *container-default-value-hook* type))
@@ -400,21 +386,17 @@
     (container-eval-lvalue expr env)))
 
 (define (container-set-inout! expr env value)
-  ;; Assign VALUE to the in-out actual EXPR.  A statement call to a container
-  ;; procedure requires a variable actual (RM 6.4.1), so an immutable actual
-  ;; (a constant cursor) is rejected instead of being silently ignored.
-  ;; Function-form calls pass a value, not a variable, and only write when
-  ;; EXPR denotes a mutable object.
-  (when expr
+  ;; Assign VALUE to the in-out actual EXPR.  Only a procedure-call statement
+  ;; has an in out actual (RM 6.4.1): a statement requires a variable, so an
+  ;; immutable actual (a constant cursor) is rejected rather than silently
+  ;; ignored.  A function-form call passes a value: it neither writes back nor
+  ;; re-evaluates the actual as an lvalue.
+  (when (and expr *statement-call*)
     (let ((loc (container-eval-inout-lvalue expr env)))
-      ;; Only a procedure-call statement has an in out actual. Function-form
-      ;; calls pass a value and must not write back to their argument.
-      (cond ((and *statement-call* loc (location-mutable? loc))
-             (location-set! loc value))
-            (*statement-call*
-             (raise-program-error!
-              "actual for in out parameter must be a variable"))
-            (else #f)))))
+      (if (and loc (location-mutable? loc))
+          (location-set! loc value)
+          (raise-program-error!
+           "actual for in out parameter must be a variable")))))
 
 
 (define (container-sort-less? comparator a b)
