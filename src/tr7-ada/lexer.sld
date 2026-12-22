@@ -101,17 +101,26 @@
             (begin (bump!) (loop))
             #f)))
 
+    (define (based-delimiter? c)
+      ;; Ada 83 allows ':' as an alternative to '#' in based literals.
+      (or (char=? c #\#)
+          (and (char=? c #\:)
+               (let ((n (char-at 1)))
+                 (or (digit-char? n) (char-alphabetic? n) (char=? n #\_))))))
+
     (define (read-number)
       (let ((start pos))
         (read-digits)
         (let ((int-part (slice start pos)))
           (cond
-            ;; Based literal: BASE#DIGITS[.DIGITS]#[Eexp]
-            ((and (not (at-end?)) (char=? (current) #\#))
-             (let ((base (string->number (remove-underscores int-part))))
+            ;; Based literal: BASE#DIGITS[.DIGITS]#[Eexp], with ':' also
+            ;; allowed as the delimiter in Ada 83.
+            ((and (not (at-end?)) (based-delimiter? (current)))
+             (let ((base (string->number (remove-underscores int-part)))
+                   (delim (current)))
                (if (or (not base) (< base 2) (> base 16))
                    (ada-error "invalid base in based literal" line column))
-               (bump!) ; '#'
+               (bump!) ; delimiter
                (let ((dig-start pos))
                  (let loop ()
                    (if (and (not (at-end?))
@@ -137,8 +146,8 @@
                        (when (= fs pos)
                          (ada-error "invalid fractional digits in based literal"
                                     line column))))
-                   (unless (and (not (at-end?)) (char=? (current) #\#))
-                     (ada-error "missing '#' in based literal" line column))
+                   (unless (and (not (at-end?)) (char=? (current) delim))
+                     (ada-error "missing based-literal delimiter" line column))
                    (bump!)
                    (let ((negative-exp? #f))
                      (when (and (not (at-end?))
@@ -157,6 +166,12 @@
                        (ada-error "negative exponent not allowed for integer literal"
                                   line column))
                      (let* ((raw (slice start pos))
+                            (raw (if (char=? delim #\:)
+                                     (list->string
+                                      (map (lambda (c)
+                                             (if (char=? c #\:) #\# c))
+                                           (string->list raw)))
+                                     raw))
                             (value
                              (guard (e (#t (ada-error "invalid based literal"
                                                       line column)))
@@ -205,18 +220,20 @@
                                       line column)))))))))))
 
     (define (read-string-literal)
-      ;; Opening quote has not been consumed yet.
-      (bump!)
-      (let ((chars '()) (start-line line) (start-col column))
+      ;; Opening string bracket has not been consumed yet.  Ada 83 allows
+      ;; either '"' or '%' as the bracket, with a doubled bracket escaping it.
+      (let ((delim (current))
+            (chars '()) (start-line line) (start-col column))
+        (bump!)
         (let loop ()
           (if (at-end?)
               (ada-error "unterminated string literal" start-line start-col)
               (let ((c (current)))
                 (cond
-                  ((char=? c #\")
+                  ((char=? c delim)
                    (bump!)
-                   (if (and (not (at-end?)) (char=? (current) #\"))
-                       (begin (bump!) (set! chars (cons #\" chars)) (loop))
+                   (if (and (not (at-end?)) (char=? (current) delim))
+                       (begin (bump!) (set! chars (cons delim chars)) (loop))
                        (make-token 'string
                                    (list->string (reverse chars))
                                    start-line start-col)))
@@ -296,7 +313,7 @@
                  (make-token (if (ada-keyword? id) 'keyword 'ident)
                              id l c)))
               ((digit-char? ch) (read-number))
-              ((char=? ch #\") (read-string-literal))
+              ((or (char=? ch #\") (char=? ch #\%)) (read-string-literal))
               ((char=? ch #\') (read-apostrophe previous))
               (else (read-operator))))))
 
