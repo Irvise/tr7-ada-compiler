@@ -20,7 +20,7 @@ can resume from this file.
 | R-005 | `use type` checking has table and name-kind errors | High | FIXED |
 | R-006 | `(tr7-ada numerics)` fails to import under Guile | Critical | FIXED |
 | R-007 | Guile smoke harness races, leaks files, and skips suites | Medium | FIXED |
-| R-008 | Map operations are quadratic; hashed lookup is linear | Medium | PARTIAL |
+| R-008 | Map mutations shift O(n); hashed lookup is O(log n) | Medium | PARTIAL |
 | R-009 | Tree operations copy storage and traversals quadratically | Medium | FIXED |
 | R-010 | Queue enqueue/wake paths append quadratically | Medium | FIXED |
 | R-011 | Container state is not reset between interpreter runs | Medium | FIXED |
@@ -464,8 +464,8 @@ tree or maintained hash index would complete these.
 
 Scope: all changes from 2026-12-15 to 2026-12-22 at `3197651`. All four suites
 were green at review time, so these are latent gaps rather than active suite
-failures. Correctness entries are `OPEN`; the performance entries are being
-addressed separately.
+failures. Entries not covered by the performance/documentation integration
+round remain `OPEN`.
 
 | ID | Area | Severity | Status |
 | -- | ---- | -------- | ------ |
@@ -479,6 +479,15 @@ addressed separately.
 | R-031 | Container `Next` silently ignores non-variable actuals | Medium | OPEN |
 | R-032 | `use type` checked against global instead of lexical visibility | Medium | OPEN |
 | R-033 | `case` selector checks miss private composite and call results | Medium | OPEN |
+| R-034 | Private-view handling in the checker is context-insensitive | High | OPEN |
+| R-035 | `run-scope-pass!` cannot see its own export additions | Medium | OPEN |
+| R-036 | Guile smoke harness checks exit status only | Medium | OPEN |
+| R-037 | ACATS Guile mode has no per-test timeout | Medium | OPEN |
+| R-038 | `text-file-lines` returns the live lines list | Low | OPEN |
+| R-039 | `append-reverse` duplicated in five modules | Low | OPEN |
+| R-040 | `define-in-frame!` assumes namespace < 3 | Low | OPEN |
+| R-041 | Container registry index can drop a valid type name | Low | OPEN |
+| R-042 | `tree-node-children` exposes internal child state | Low | OPEN |
 
 - **R-024** `container-trees.sld:342-357`: positional arguments are evaluated
   under `(guard (e (#t 'skip)) ...)`, so a real `Constraint_Error` in
@@ -509,13 +518,59 @@ addressed separately.
 - **R-031** `container-lists.sld:250-252` (and the analogous sequence/tree
   code) catches lvalue errors and writes only when mutable. Verified:
   `Next (C)` with a constant cursor is accepted; GNAT rejects it.
-- **R-032** `use type T;` outside a local `T`'s scope is accepted, and
-  `use type Ada.Text_IO.Field;` is accepted without `with Ada.Text_IO;`;
-  GNAT rejects both. `package-visible?` treats all known/predefined names as
-  globally visible.
+- **R-032** `use type T;` outside a local `T`'s scope is accepted,
+  `use type Ada.Text_IO.Field;` is accepted without `with Ada.Text_IO;`, and
+  `use type Ada.Text_IO;` (a package) is accepted; GNAT rejects all three.
+  `package-visible?` treats all known/predefined names as globally visible.
 - **R-033** `case` on a private type whose full view is an array passes, as
   does `case F is` where `F` returns `Float`; GNAT rejects both. Category `#f`
   is treated as unknown and bypasses the discreteness check.
+
+- **R-034** `checks-scope-core.sld:572-582,629-660`: private-view handling
+  is context-insensitive. Verified false rejection: with
+  `type T is private; subtype S is T;` in a package spec and `T` completed
+  in the private part, `V : S := 1;` in the package body is rejected by
+  tr7-ada while GNAT accepts it. Verified false acceptance: `X : T := 1;`
+  in the package's public part is accepted because the full-view table
+  already contains the private-part completion, while GNAT rejects it. Track
+  view visibility at the use site and recompute subtype categories after the
+  full view is known.
+- **R-035** `checks-scope.sld:227-247`: `exports` is local, but
+  `find-package-exports-by-name` reads the module-global `*package-exports*`,
+  which is only updated after the loop. Chained instantiations/renames
+  (`Q1 is new G; Q2 renames Q1; Q3 renames Q2;`) cannot resolve the earlier
+  additions. Currently masked by permissive fallbacks. Pass `exports`
+  explicitly or update the global incrementally.
+- **R-036** `tools/run-guile-smoke.sh`: a test passes when its exit status is
+  zero; stdout is never compared with the expected GNAT/TR7 result. A test
+  printing incorrect output would still be reported as passing. Compare the
+  captured output or diff both hosts.
+- **R-037** `tools/run-acats.sh`: the `--guile` mode has no per-test timeout.
+  A hanging test can block the suite indefinitely; during this work a hang
+  only ended when the OOM killer terminated it. Add a configurable timeout
+  and report it separately from a wrong result.
+- **R-038** `text-io-model.sld:153,171-186`: `text-file-lines` now returns the
+  live line list, which `New_Line` extends in place. A retained snapshot
+  would observe later appends. Current callers do not retain it; return a
+  copy or document the restriction. `text-file-buffer` is O(pieces) per call
+  and should not be used per character.
+- **R-039** `append-reverse` is defined identically in
+  `checks-scope-core.sld:83`, `parser-declaration-core.sld:24`,
+  `parser-declaration-generics.sld:19`, `parser-declaration-types.sld:25`
+  and `parser-unit.sld:16`. Move it to a shared list helper in
+  `(tr7-ada util)`.
+- **R-040** `env.sld:273-277`: `define-in-frame!` unconditionally reads
+  `(vector-ref frame (+ 4 namespace))`; the old `frame-set-slot!` guarded
+  `index < 3`. All current callers use namespaces 0-2, but a future call
+  with 3 would be out of range. Guard or assert.
+- **R-041** `container-support.sld:192-211`: when an entry's type name
+  changes, the old type name is deleted from the hash index even if another
+  entry still uses it. Type names are currently unique per package instance;
+  reference counting or an index rebuild would make this robust.
+- **R-042** `container-trees.sld:119-124`: when the back child list is empty,
+  `tree-node-children` returns the stored front list directly. A caller
+  mutating it would corrupt the tree state. Document it as read-only or
+  return a copy.
 
 Performance observations from the same pass (beyond R-008/R-009/R-010):
 
