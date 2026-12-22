@@ -76,6 +76,7 @@
     subprogram-instance-origin
     record-subprogram-origin!
     reset-subprogram-origins!
+    reset-runtime-registries!
     *generic-subprogram-formals*
     *task-waits*
     *task-pending-calls*
@@ -234,6 +235,15 @@
 
     (define (reset-subprogram-origins!)
       (set! *subprogram-instance-origins* '()))
+
+    (define (reset-runtime-registries!)
+      ;; Registries and caches that hold objects from one interpreted program.
+      (set! *primitive-procedures* '())
+      (set! *derived-procedures* '())
+      (set! *identity-mapping-templates* '())
+      (set! *current-task* #f)
+      (set! *task-return* #f)
+      (set! *current-task-entry* #f))
 
     (define (reset-object-identity!)
       (set! *object-address-counter* 0)
