@@ -24,11 +24,20 @@ Latest result:
 332 passed, 0 failed, 0 skipped
 ```
 
+Latest Guile smoke result (differential corpus through Guile):
+
+```
+332 passed, 0 failed, 0 hung
+```
+
 Latest full curated ACATS rerun (TR7 and Guile):
 
 ```
 1113 passed, 0 failed, 0 skipped
 ```
+
+ACATS also runs through Guile via `make acats-guile`, so the same pure-R7RS
+source is exercised on a second host.
 
 Covered by the differential suite:
 

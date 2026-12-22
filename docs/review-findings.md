@@ -21,8 +21,8 @@ can resume from this file.
 | R-006 | `(tr7-ada numerics)` fails to import under Guile | Critical | FIXED |
 | R-007 | Guile smoke harness races, leaks files, and skips suites | Medium | FIXED |
 | R-008 | Map operations are quadratic; hashed lookup is linear | Medium | PARTIAL |
-| R-009 | Tree operations copy storage and traversals quadratically | Medium | PARTIAL |
-| R-010 | Queue enqueue/wake paths append quadratically | Medium | PARTIAL |
+| R-009 | Tree operations copy storage and traversals quadratically | Medium | FIXED |
+| R-010 | Queue enqueue/wake paths append quadratically | Medium | FIXED |
 | R-011 | Container state is not reset between interpreter runs | Medium | FIXED |
 | R-012 | Checker global state is not reset and grows linearly | Medium | FIXED |
 | R-013 | Status, compiler, and known-issue docs are stale | Medium | FIXED |
@@ -434,21 +434,13 @@ Fixes were made as small commits on `main`:
 | R-022 | `3b97fb0` | Pair-wise AST traversal instead of `for-each` on possibly dotted lists. Verified with ACATS CxA3005/CxA3007 under Guile. |
 | R-023 | `17daf88` | Guard unrepresentable code points in mapping domain/range scans. Verified with ACATS CxA4025 under Guile. |
 
-### Remaining work (R-008, R-009, R-010)
+### Remaining work (R-008)
 
-The remaining cost is the array/list storage model shared by all container
-families:
-
-- Every map/set insert or delete allocates and copies the full storage vector.
-- Tree appends copy the node vector and child lists.
-- Queue enqueue and indexed removal rebuild lists.
-
-A safe fix needs a storage representation with a live length and spare
-capacity (fill pointer or chunked vector) plus updates to every consumer of
-`container-items` (maps, sets, keys, trees, `runtime-values`, the containers
-facade). That touches all container families and should be done as its own
-change with the full differential and ACATS suites; it was intentionally not
-mixed into the correctness fixes above.
+`a495d71` introduced live-length storage and removed the full-vector copies.
+Maps are still a sorted array: lookup is O(log n), insert/delete shift O(n)
+elements, and hashed-map lookup is binary search by hash plus a bucket scan
+rather than O(1). Priority-queue dequeue also remains an O(n) scan. A balanced
+tree or maintained hash index would complete these.
 
 ## Verification log
 
@@ -461,3 +453,94 @@ mixed into the correctness fixes above.
   `4f10ce7`): `1113 passed, 0 failed, 0 skipped`.
 - Final source commits: `2e6db8d` (index resolution/scoring), `1f696cd`
   (static categories), `f678489` (subtype-chain test).
+- Performance/documentation integration round: `a495d71` (container live
+  lengths and hot paths), `b0ff931` (parser/checker accumulation), `5d03c9a`
+  (string/Text_IO accumulation), `25a83af` (frame updates and trace cap),
+  `4bbb4c4` (runtime registry resets). Re-verified after those commits:
+  differential `332`, Guile smoke `332`, ACATS `1113` on TR7 and `1113`
+  through Guile, all with zero failures or skips.
+
+## Second review pass (2026-12-22)
+
+Scope: all changes from 2026-12-15 to 2026-12-22 at `3197651`. All four suites
+were green at review time, so these are latent gaps rather than active suite
+failures. Correctness entries are `OPEN`; the performance entries are being
+addressed separately.
+
+| ID | Area | Severity | Status |
+| -- | ---- | -------- | ------ |
+| R-024 | Tree argument evaluation swallows user exceptions | High | OPEN |
+| R-025 | `Ada.Tags.External_Tag` function ignores representation clauses | High | OPEN |
+| R-026 | Per-run state retained in registries and tasking globals | High | FIXED |
+| R-027 | `assq` used with integer keys | Medium | PARTIAL |
+| R-028 | `display` used without importing `(scheme write)` | Medium | OPEN |
+| R-029 | `Wide_Character` surrogate positions are host-dependent | Medium | FIXED (documented) |
+| R-030 | `concat-arrays` loses enum/boolean index bounds | Medium | OPEN |
+| R-031 | Container `Next` silently ignores non-variable actuals | Medium | OPEN |
+| R-032 | `use type` checked against global instead of lexical visibility | Medium | OPEN |
+| R-033 | `case` selector checks miss private composite and call results | Medium | OPEN |
+
+- **R-024** `container-trees.sld:342-357`: positional arguments are evaluated
+  under `(guard (e (#t 'skip)) ...)`, so a real `Constraint_Error` in
+  `New_Item` is skipped. Verified: `Append_Child (T, R, 1 / Z)` reports no error
+  under tr7-ada; GNAT raises `Constraint_Error`.
+- **R-025** `packages-tasking-meta.sld:226-232,253-271,336-342`: the
+  `Ada.Tags.External_Tag` function returns the internal type name instead of
+  the `'External_Tag` representation. Verified: GNAT prints `Foo`, tr7-ada
+  prints `TAGEQ2.T1`. Tag `=`/`/=` use `string-ci=?`; external tags are
+  case-sensitive.
+- **R-026** `interpret-units` does not reset `*primitive-procedures*` or
+  `*derived-procedures*`, the list/vector container registries, or
+  `*current-task*`/`*task-return*`/`*current-task-entry*`. Verified in one
+  Guile process: two runs grew primitives `7 → 14` and derived procedures
+  `3 → 6`.
+- **R-027** `env.sld:94-105` looks up integer namespace keys with `assq`;
+  `strings-core.sld:262-280` caches identity templates with `(assq size ...)`.
+  R7RS leaves `eq?` on numbers unspecified; use `assv` or a hash table.
+- **R-028** `types.sld:781-790` uses `display`, but `types.sld` does not import
+  `(scheme write)`; a fresh Guile import warns `possibly unbound variable
+  display`.
+- **R-029** `Wide_Character'Val (55296)` succeeds on TR7 but raises under
+  Guile, whose `integer->char` rejects surrogates. Host-character limitation;
+  document it.
+- **R-030** `evaluator-operators.sld:1188-1190`: the concat upper bound falls
+  back to the integer `total` when the index low bound is an enum or boolean.
+  `advance-dimension-bound` already handles those cases.
+- **R-031** `container-lists.sld:250-252` (and the analogous sequence/tree
+  code) catches lvalue errors and writes only when mutable. Verified:
+  `Next (C)` with a constant cursor is accepted; GNAT rejects it.
+- **R-032** `use type T;` outside a local `T`'s scope is accepted, and
+  `use type Ada.Text_IO.Field;` is accepted without `with Ada.Text_IO;`;
+  GNAT rejects both. `package-visible?` treats all known/predefined names as
+  globally visible.
+- **R-033** `case` on a private type whose full view is an array passes, as
+  does `case F is` where `F` returns `Float`; GNAT rejects both. Category `#f`
+  is treated as unknown and bypasses the discreteness check.
+
+Performance observations from the same pass (beyond R-008/R-009/R-010):
+
+Addressed in `a495d71`, `b0ff931`, `5d03c9a`, `25a83af`, `4bbb4c4`:
+
+- Maps no longer copy the whole entry vector on insert/delete; they shift in
+  place with amortized backing growth (`container-maps.sld`). Sorting-array
+  shift remains O(n) per mutation, and hashed lookup remains binary search
+  plus bucket scan (PARTIAL).
+- Tree capacity no longer rescans all nodes per insert, child append is O(1),
+  and `tree-forest-node-count` is linear (`container-trees.sld`).
+- Queue FIFO enqueue/dequeue is O(1) amortized; priority dequeue still scans
+  (`container-queues.sld`).
+- Parser and checker accumulators were converted to cons/reverse or segment
+  concatenation (`parser-*.sld`, `checks-scope-core.sld`).
+- `define-in-frame!` no longer rebuilds the slot list for new names and keeps
+  the frame hash index up to date (`env.sld`).
+- Repeated `string-append` accumulators were replaced with output string
+  ports (`utf-encoding.sld`, `strings-fixed.sld`, `strings-unbounded.sld`,
+  `formatting-bounded.sld`, `evaluator-operators.sld`, `util.sld`).
+- Text_IO buffers use piece lists and O(1) line appends
+  (`text-io-model.sld`).
+- `trace-line` indentation is capped (`interpreter-support.sld`).
+- The unused `left-keys`/`left-keys-vec` computation was removed while
+  updating set live lengths.
+- Container registries are hash-indexed and all family registries reset per
+  run; runtime registries and tasking continuation globals also reset
+  (`state.sld`, `interpreter.sld`).

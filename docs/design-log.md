@@ -298,3 +298,22 @@ Completed a second low-risk extraction/cleanup pass:
 - Verification: full differential suite 314 passed, zero failures or skips;
   curated ACATS suite 1,113 passed, zero failures or skips; Guile front-end
   smoke check (`--check examples/hello.adb`) passed.
+
+
+## 2026-12-19/22 -- numerics and parser declaration family splits
+
+- Split `numerics.sld` into a facade over `numerics-random.sld`,
+  `numerics-elementary.sld` and `numerics-complex.sld`. The facade re-exports
+  the complete prior helper/installer surface, so predefined Numerics package
+  installation and evaluator callers are unchanged.
+- Split `parser-declarations.sld` into a facade over
+  `parser-declaration-core.sld`, `parser-declaration-types.sld`,
+  `parser-declaration-generics.sld` and `parser-declaration-tasking.sld`.
+  The facade keeps the public declaration entry points and installs the
+  statement-parser hooks, so `parser-unit.sld` and the statement parser see no
+  interface change.
+- Facades preserve the public surface and hook wiring; family modules depend
+  inward and do not import the facade.
+- Verification (2026-12-22): 332 differential tests passed; 1,113 curated
+  ACATS tests passed on both TR7 and Guile; Guile smoke corpus 332 passed,
+  0 failed, 0 hung.

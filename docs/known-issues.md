@@ -37,6 +37,14 @@ authoritative feature matrix is `docs/compiler.md`.
 - `Character` covers all 256 positions with Ada's non-graphic names and
   `'Value` round-tripping; graphic values above 127 are still emitted as TR7
   UTF-8 characters while GNAT emits Latin-1 bytes for `Character'Image`.
+- Host character representation differs between hosts: Guile's
+  `integer->char` rejects surrogate code points, so values such as
+  `Wide_Character'Val (55296)` cannot be represented under Guile (TR7 accepts
+  them); wide-character scans skip positions the host cannot represent.
+- Source files are read as bytes and mapped to Latin-1 characters rather than
+  decoded as UTF-8, so UTF-8 source text is not interpreted as UTF-8. This
+  keeps non-UTF-8 ACATS sources readable, but non-ASCII literals and comments
+  are not decoded.
 - `'Address`, `'Size`, `'Alignment`, `'Position`, `'First_Bit` and
   `'Last_Bit` are approximations, not a complete target layout. Representation
   attribute clauses and `pragma Pack` are parsed and influence Size/Alignment/
@@ -219,6 +227,9 @@ authoritative feature matrix is `docs/compiler.md`.
   byte-for-byte. Scalar and complex elementary functions delegate to host
   floating-point math operations, with Ada-compatible argument checks and
   named-parameter defaults.
+- `Ada.Tags.External_Tag` returns the internal type name instead of the
+  type's `'External_Tag` representation, and tag equality/inequality compare
+  names case-insensitively, so external tag encodings do not match GNAT's.
 - Extensions to `return` values, aggregates and numeric conversions can be
   more permissive than GNAT (for example mixed integer/float arithmetic).
 - Runtime errors that are not a range/index/division check are reported as

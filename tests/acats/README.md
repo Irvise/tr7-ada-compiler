@@ -16,12 +16,16 @@ ACAA baseline is linked from `docs/references.md`.
 `tools/run-acats.sh` copies the recognised source/support files (`.ada`,
 `.a`, `.ads`, `.adb`, `.am` plus `Report` and the foundation packages used by
 the passing set) for a test prefix into a temporary directory and runs
-`tr7-ada` on them. It does not use GNAT to execute the
-test; GNAT may be used separately to confirm expected behaviour.
+`tr7-ada` on them. Pass `--guile` to run the same tests through Guile instead;
+Guile is a second host for this pure-R7RS source, and no TR7 build is needed in
+that mode (`GUILE` selects the Guile executable). It does not use GNAT to
+execute the test; GNAT may be used separately to confirm expected behaviour.
 
 ```sh
 make acats                       # run tests/acats/passing.txt
+make acats-guile                 # run tests/acats/passing.txt through Guile
 tools/run-acats.sh c32001a       # run one test prefix
+tools/run-acats.sh --guile c32001a  # run one test prefix through Guile
 ACATS_DIR=/path/to/acats tools/run-acats.sh c3a0010
 ```
 

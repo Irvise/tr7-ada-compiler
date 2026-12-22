@@ -29,8 +29,16 @@ The pipeline lives in standard Scheme libraries under `src/tr7-ada/`:
 - `parser-expr.sld` -- expressions, aggregates and type specifications
 - `parser-statements.sld` -- statements, exception handlers, accept/select
   statements, using hooks for declaration-block parsing
-- `parser-declarations.sld` -- declarations, subprograms, generic/task/
-  protected units and package units
+- `parser-declarations.sld` -- declarations facade preserving the public
+  declaration entry points and statement-parser hook wiring, over:
+  - `parser-declaration-core.sld` -- declaration orchestration, subprogram/
+    object/pragma declarations and package units
+  - `parser-declaration-types.sld` -- type/subtype declarations,
+    representation clauses, aspects, discriminants and record fields
+  - `parser-declaration-generics.sld` -- generic formal/actual declarations,
+    parameter lists and generic object declarations
+  - `parser-declaration-tasking.sld` -- task/protected units, entries and
+    protected operation/entry bodies
 - `parser-unit.sld` -- compilation-unit and source entry points (facade)
 - `parser.sld` -- public parser facade
 - `state.sld` -- mutable per-run runtime state shared by interpreter modules
@@ -74,8 +82,14 @@ The pipeline lives in standard Scheme libraries under `src/tr7-ada/`:
     `Environment_Variables`
   - `packages-tasking-meta.sld` -- `Synchronous_Task_Control`,
     `Dynamic_Priorities`, `Exceptions`, `Task_Identification`, `Tags`
-- `numerics.sld` -- random, elementary and complex numeric helpers and
-  predefined Numerics package installation
+- `numerics.sld` -- numerics facade preserving the public helper/installer
+  exports, composed from family libraries:
+  - `numerics-random.sld` -- random generators/states and
+    `Ada.Numerics.Float_Random`/`Discrete_Random` installation
+  - `numerics-elementary.sld` -- `Ada.Numerics` constants, elementary-function
+    helpers and package installation
+  - `numerics-complex.sld` -- complex/imaginary types and values, complex
+    arithmetic/elementary helpers and package installation
 - `text-io.sld` -- Text_IO facade preserving the public helper/installer exports
   - `text-io-model.sld` -- host-backed file model, buffers, line/character
     input and token/number parsing
