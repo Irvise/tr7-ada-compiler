@@ -14,6 +14,7 @@
           (only (tr7-ada types) access-type-designated access-type? make-access-type make-private-type record-value-set-constrained! record-value?)
           (only (tr7-ada env) apply-use-clauses! define-in-frame! define-object! define-proc! define-type! expand-package-alias find-package-frame frame-lookup-entry import-package! lookup-proc lookup-type make-frame mirror-package! package-parent-name package-scope-env register-package-frame! remove-qualified-bindings! symbol-last-suffix)
           (only (tr7-ada numerics) install-complex-types-package! install-discrete-random-package!)
+          (only (tr7-ada element-io) install-element-io-package!)
           (only (tr7-ada text-io) install-numeric-io-package!)
           (only (tr7-ada utf-encoding) utf-filter)
           (only (tr7-ada strings) equal-case-insensitive less-case-insensitive)
@@ -872,6 +873,21 @@
                 (result-type
                  (resolve-discrete-random-actual actual-specs env)))
            (install-discrete-random-package! name result-type frame env)))
+        ((or (eq? resolved 'direct_io)
+             (eq? resolved 'sequential_io)
+             (eq? (symbol-last-suffix resolved) 'direct_io)
+             (eq? (symbol-last-suffix resolved) 'sequential_io))
+         (let* ((frame (make-frame))
+                (suffix (or (symbol-last-suffix resolved) resolved))
+                (element-spec (container-actual-spec actual-specs 'element_type 0))
+                (element-type (resolve-type-spec
+                               (generic-type-actual-spec element-spec) env)))
+           (install-element-io-package!
+            name
+            (if (eq? suffix 'direct_io) 'direct 'sequential)
+            element-type frame env)
+           (register-package-frame! name frame)
+           (mirror-package! name frame env)))
         ((memq (or (symbol-last-suffix resolved) resolved)
                '(enumeration_io integer_io modular_io float_io fixed_io decimal_io))
          (let* ((frame (make-frame))
