@@ -453,6 +453,11 @@ complete this.
   `4f10ce7`): `1113 passed, 0 failed, 0 skipped`.
 - Final source commits: `2e6db8d` (index resolution/scoring), `1f696cd`
   (static categories), `f678489` (subtype-chain test).
+- Checker/container/R7RS integration: `b3bd274`, `9407359`, `30eca83`,
+  `9087de6`, `5f614c2`; precise statement context: `a1ac96a`.
+  Re-verified after `a1ac96a`: differential `334`, Guile smoke `334`,
+  ACATS `1113` on TR7 and `1113` through Guile, all with zero failures,
+  skips or timeouts.
 - Performance/documentation integration round: `a495d71` (container live
   lengths and hot paths), `b0ff931` (parser/checker accumulation), `5d03c9a`
   (string/Text_IO accumulation), `25a83af` (frame updates and trace cap),
@@ -475,7 +480,7 @@ failures. All entries are now fixed or carry a documented partial status.
 | R-028 | `display` used without importing `(scheme write)` | Medium | FIXED |
 | R-029 | `Wide_Character` surrogate positions are host-dependent | Medium | FIXED (documented) |
 | R-030 | `concat-arrays` loses enum/boolean index bounds | Medium | FIXED |
-| R-031 | Container `Next` silently ignores non-variable actuals | Medium | PARTIAL |
+| R-031 | Container `Next` silently ignores non-variable actuals | Medium | FIXED |
 | R-032 | `use type` checked against global instead of lexical visibility | Medium | FIXED |
 | R-033 | `case` selector checks miss private composite and call results | Medium | FIXED |
 | R-034 | Private-view handling in the checker is context-insensitive | High | FIXED |
@@ -520,10 +525,10 @@ failures. All entries are now fixed or carry a documented partial status.
   `advance-dimension-bound` already handles those cases.
 - **R-031** `container-lists.sld:250-252` (and the analogous sequence/tree
   code) catches lvalue errors and writes only when mutable. Verified:
-  `Next (C)` with a constant cursor was accepted; GNAT rejects it. Now list and
-  sequence statement calls reject immutable actuals, and argument evaluation
-  clears the statement context so nested function calls do not write back.
-  Tree sibling operations keep the old conservative behavior (PARTIAL).
+  `Next (C)` with a constant cursor was accepted; GNAT rejects it. Statement
+  context is now a one-shot claim token: only the outermost call of a call
+  statement performs in-out write-back, and nested argument/default/callback
+  calls do not. List, sequence and tree sibling operations all use it.
 - **R-032** `use type T;` outside a local `T`'s scope is accepted,
   `use type Ada.Text_IO.Field;` is accepted without `with Ada.Text_IO;`, and
   `use type Ada.Text_IO;` (a package) is accepted; GNAT rejects all three.
