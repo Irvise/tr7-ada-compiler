@@ -15,6 +15,12 @@
           )
   (begin
 
+;; (append (reverse rev-head) tail) without copying TAIL.
+(define (append-reverse rev-head tail)
+  (if (null? rev-head)
+      tail
+      (append-reverse (cdr rev-head) (cons (car rev-head) tail))))
+
 (define (parse-parameter-list)
   (expect-value! "(")
   (if (peek-value? ")")
@@ -39,10 +45,10 @@
               (cond
                 ((peek-value? ";")
                  (advance-token!)
-                 (loop (append (reverse params) acc)))
+                 (loop (append-reverse params acc)))
                 ((peek-value? ")")
                  (advance-token!)
-                 (reverse (append (reverse params) acc)))
+                 (reverse (append-reverse params acc)))
                 (else (parse-error "expected ';' or ')' in parameter list")))))))))
 
 (define (selected-name-follow-token)

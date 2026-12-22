@@ -20,6 +20,12 @@
           )
   (begin
 
+;; (append (reverse rev-head) tail) without copying TAIL.
+(define (append-reverse rev-head tail)
+  (if (null? rev-head)
+      tail
+      (append-reverse (cdr rev-head) (cons (car rev-head) tail))))
+
 (define *parse-task-unit-hook* (make-hook "parser-declarations parse-task-unit"))
 (define (parse-task-unit . args) (apply hook-invoke *parse-task-unit-hook* args))
 (define *parse-protected-unit-hook* (make-hook "parser-declarations parse-protected-unit"))
@@ -229,7 +235,7 @@
                                       (list clause-kind name))
                                     (reverse (cons n names)))))
                           (loop-formals
-                           (append (reverse clauses) formals)))))))))
+                           (append-reverse clauses formals)))))))))
            ((peek-ident?)
             (loop-formals (cons (parse-generic-object-declaration) formals)))
            ((or (peek-keyword? 'procedure) (peek-keyword? 'function))

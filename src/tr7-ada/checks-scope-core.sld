@@ -79,6 +79,19 @@
           )
   (begin
 
+;; (append (reverse rev-head) tail) without copying TAIL.
+(define (append-reverse rev-head tail)
+  (if (null? rev-head)
+      tail
+      (append-reverse (cdr rev-head) (cons (car rev-head) tail))))
+
+;; Join SEGMENTS, which hold their pieces newest-first, into one list.
+(define (concat-segments segments)
+  (let loop ((segs (reverse segments)) (acc '()))
+    (if (null? segs)
+        acc
+        (loop (cdr segs) (append (car segs) acc)))))
+
 (define *known-package-names* '())
 
 (define *predefined-package-names*
@@ -513,16 +526,16 @@
       '()))
 
 (define (collect-decl-list-value-types decls)
-  (let loop ((ds decls) (acc '()))
+  (let loop ((ds decls) (segments '()))
     (cond
-      ((null? ds) acc)
+      ((null? ds) (concat-segments segments))
       ((and (pair? (car ds)) (eq? (caar ds) 'private-part))
        (loop (cdr ds)
-             (append (collect-decl-list-value-types (cadr (car ds)))
-                     acc)))
+             (cons (collect-decl-list-value-types (cadr (car ds)))
+                   segments)))
       (else
        (loop (cdr ds)
-             (append (decl-direct-value-types (car ds)) acc))))))
+             (cons (decl-direct-value-types (car ds)) segments))))))
 
 (define (parameter-value-types params)
   (let loop ((ps params) (acc '()))
@@ -825,47 +838,52 @@
         (else '()))))
 
 (define (collect-decl-list-names decls)
-  (let loop ((ds decls) (vals '()) (types '()))
+  (let loop ((ds decls) (val-segments '()) (type-segments '()))
     (cond
-      ((null? ds) (cons vals types))
+      ((null? ds)
+       (cons (concat-segments val-segments)
+             (concat-segments type-segments)))
       ((and (pair? (car ds)) (eq? (caar ds) 'private-part))
        (let ((sub (collect-decl-list-names (cadr (car ds)))))
          (loop (cdr ds)
-               (append (car sub) vals)
-               (append (cdr sub) types))))
+               (cons (car sub) val-segments)
+               (cons (cdr sub) type-segments))))
       (else
        (loop (cdr ds)
-             (append (decl-direct-value-names (car ds)) vals)
-             (append (decl-direct-type-names (car ds)) types))))))
+             (cons (decl-direct-value-names (car ds)) val-segments)
+             (cons (decl-direct-type-names (car ds)) type-segments))))))
 
 (define (collect-private-subprogram-names decls)
-  (let loop ((ds decls) (vals '()))
+  (let loop ((ds decls) (segments '()))
     (cond
-      ((null? ds) vals)
-      ((not (pair? (car ds))) (loop (cdr ds) vals))
+      ((null? ds) (concat-segments segments))
+      ((not (pair? (car ds))) (loop (cdr ds) segments))
       ((eq? (caar ds) 'private-part)
-       (loop (cdr ds) (append (collect-private-subprogram-names
-                               (cadr (car ds))) vals)))
+       (loop (cdr ds) (cons (collect-private-subprogram-names
+                             (cadr (car ds)))
+                           segments)))
       ((memq (caar ds)
              '(subprogram subprogram-forward subprogram-rename
                subprogram-instantiation entry-decl generic-subprogram-decl))
        (loop (cdr ds)
-             (append (decl-direct-value-names (car ds)) vals)))
-      (else (loop (cdr ds) vals)))))
+             (cons (decl-direct-value-names (car ds)) segments)))
+      (else (loop (cdr ds) segments)))))
 
 (define (collect-decl-list-public-names decls)
-  (let loop ((ds decls) (vals '()) (types '()))
+  (let loop ((ds decls) (val-segments '()) (type-segments '()))
     (cond
-      ((null? ds) (cons vals types))
+      ((null? ds)
+       (cons (concat-segments val-segments)
+             (concat-segments type-segments)))
       ((and (pair? (car ds)) (eq? (caar ds) 'private-part))
        (loop (cdr ds)
-             (append (collect-private-subprogram-names (cadr (car ds)))
-                     vals)
-             types))
+             (cons (collect-private-subprogram-names (cadr (car ds)))
+                   val-segments)
+             type-segments))
       (else
        (loop (cdr ds)
-             (append (decl-direct-value-names (car ds)) vals)
-             (append (decl-direct-type-names (car ds)) types))))))
+             (cons (decl-direct-value-names (car ds)) val-segments)
+             (cons (decl-direct-type-names (car ds)) type-segments))))))
 
 (define (collect-package-exports-mode tree public? acc)
   (cond
@@ -965,10 +983,10 @@
                  ((and (pair? (car ds))
                        (eq? (caar ds) 'private-part))
                   (loop (cdr ds)
-                        (append (reverse (map cadr
-                                              (decl-use-clauses
-                                               (cadr (car ds)))))
-                                us)))
+                        (append-reverse (map cadr
+                                             (decl-use-clauses
+                                              (cadr (car ds))))
+                                        us)))
                  ((and (pair? (car ds))
                        (eq? (caar ds) 'use-clause))
                   (loop (cdr ds) (cons (cadr (car ds)) us)))
@@ -1019,20 +1037,27 @@
       (collect-package-derived-parents (cdr tree) acc)))))
 
 (define (scope-package-exports-transitive-with scope name lookup)
-  (let loop ((names (list name)) (seen '()) (vals '()) (types '()))
+  (let loop ((names (list name)) (seen '())
+             (val-segments '()) (type-segments '()))
     (if (null? names)
-        (cons vals types)
+        (cons (concat-segments val-segments)
+              (concat-segments type-segments))
         (let ((n (car names)))
           (if (or (not (symbol? n)) (memq n seen))
-              (loop (cdr names) seen vals types)
+              (loop (cdr names) seen val-segments type-segments)
               (let* ((exports (lookup scope n))
                      (parents (let ((entry (assq n *package-derived-parents*)))
                                 (and entry (cdr entry))))
-                     (vals (if exports (append (car exports) vals) vals))
-                     (types (if exports (append (cdr exports) types) types))
+                     (val-segments (if exports
+                                       (cons (car exports) val-segments)
+                                       val-segments))
+                     (type-segments (if exports
+                                        (cons (cdr exports) type-segments)
+                                        type-segments))
                      (more (append (if (list? parents) parents '())
                                    (cdr names))))
-                (loop more (cons n seen) vals types)))))))
+                (loop more (cons n seen)
+                      val-segments type-segments)))))))
 
 (define (scope-package-exports-transitive scope name)
   (scope-package-exports-transitive-with scope name scope-lookup-package))
@@ -1082,7 +1107,7 @@
       ((not (pair? (car ds))) (loop (cdr ds) acc))
       ((eq? (caar ds) 'private-part)
        (let ((sub (decl-use-clauses (cadr (car ds)))))
-         (loop (cdr ds) (append (reverse sub) acc))))
+         (loop (cdr ds) (append-reverse sub acc))))
       ((memq (caar ds) '(use-clause use-type-clause use-all-type-clause))
        (loop (cdr ds) (cons (car ds) acc)))
       (else (loop (cdr ds) acc)))))

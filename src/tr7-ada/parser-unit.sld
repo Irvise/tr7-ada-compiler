@@ -12,6 +12,12 @@
           )
   (begin
 
+;; (append (reverse rev-head) tail) without copying TAIL.
+(define (append-reverse rev-head tail)
+  (if (null? rev-head)
+      tail
+      (append-reverse (cdr rev-head) (cons (car rev-head) tail))))
+
 (define (parse-context-clauses)
   (let loop ((acc '()))
     (cond
@@ -23,9 +29,9 @@
                (names (cons (list 'with-clause name) entries))
                (begin
                  (expect-value! ";")
-                 (loop (append (reverse (cons (list 'with-clause name)
-                                              entries))
-                               acc)))))))
+                 (loop (append-reverse
+                        (cons (list 'with-clause name) entries)
+                        acc)))))))
       ((peek-keyword? 'use)
        (advance-token!)
        (let loop-names ((names '()))
@@ -35,9 +41,8 @@
                (begin
                  (expect-value! ";")
                  (let ((all (reverse (cons name names))))
-                   (loop (append
-                          (reverse
-                           (map (lambda (n) (list 'use-clause n)) all))
+                   (loop (append-reverse
+                          (map (lambda (n) (list 'use-clause n)) all)
                           acc))))))))
       ((peek-keyword? 'pragma)
        (advance-token!)

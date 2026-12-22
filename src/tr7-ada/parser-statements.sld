@@ -223,24 +223,25 @@
   (expect-keyword! 'if)
   (let* ((cond1 (parse-expression))
          (then1 (begin (expect-keyword! 'then) (parse-statements '(elsif else end)))))
+    ;; BRANCHES is accumulated in reverse and restored before returning.
     (let loop ((branches (list (list cond1 then1))) (else-body '()))
       (cond
         ((accept-keyword! 'elsif)
          (let ((c (parse-expression)))
            (expect-keyword! 'then)
-           (loop (append branches (list (list c (parse-statements '(elsif else end)))))
+           (loop (cons (list c (parse-statements '(elsif else end))) branches)
                  else-body)))
         ((accept-keyword! 'else)
          (let ((b (parse-statements '(end))))
            (expect-keyword! 'end)
            (expect-keyword! 'if)
            (expect-value! ";")
-           (list 'if branches b)))
+           (list 'if (reverse branches) b)))
         (else
          (expect-keyword! 'end)
          (expect-keyword! 'if)
          (expect-value! ";")
-         (list 'if branches else-body))))))
+         (list 'if (reverse branches) else-body))))))
 
 (define (parse-case-statement)
   (expect-keyword! 'case)

@@ -21,6 +21,12 @@
           )
   (begin
 
+;; (append (reverse rev-head) tail) without copying TAIL.
+(define (append-reverse rev-head tail)
+  (if (null? rev-head)
+      tail
+      (append-reverse (cdr rev-head) (cons (car rev-head) tail))))
+
 (define (parse-aspect-specification)
   (expect-keyword! 'with)
   (let loop ()
@@ -44,10 +50,10 @@
           (cond
             ((peek-value? ";")
              (advance-token!)
-             (loop (append acc items)))
+             (loop (append-reverse items acc)))
             ((peek-value? ")")
              (advance-token!)
-             (append acc items))
+             (reverse (append-reverse items acc)))
             (else (parse-error "expected ';' or ')' in discriminant list"))))))))
 
 (define (parse-progenitors)
@@ -290,6 +296,7 @@
         (list 'type-decl name def aspects)))))))
 
 (define (parse-field-declarations stops)
+  ;; ACC holds the fields in reverse; restore their order on return.
   (let loop ((acc '()))
     (cond
       ((and (peek-keyword? 'null)
@@ -299,7 +306,7 @@
        (loop acc))
       ((or (eq? (token-kind (peek-token)) 'eof)
            (statement-end? stops))
-       acc)
+       (reverse acc))
       (else
         (let ((names (let nloop ((ns (list (expect-ident!))))
                        (if (peek-value? ",")
@@ -310,8 +317,9 @@
           (let* ((type (parse-type-spec))
                 (default (if (accept-value! ":=") (parse-expression) #f)))
             (expect-value! ";")
-            (loop (append acc
-                          (map (lambda (n) (list n type default)) names)))))))))
+            (loop (append-reverse
+                   (map (lambda (n) (list n type default)) names)
+                   acc))))))))
 
 (define (parse-variant-part)
   (expect-keyword! 'case)
@@ -330,15 +338,17 @@
             (list discriminant (reverse alts)))))))
 
 (define (parse-record-fields)
+  ;; FIELDS is accumulated in reverse and restored before returning.
   (let loop ((fields '()) (variant #f))
     (cond
-      ((peek-keyword? 'end) (list fields variant))
+      ((peek-keyword? 'end) (list (reverse fields) variant))
       ((peek-keyword? 'null)
        (advance-token!) (expect-value! ";") (loop fields variant))
       ((peek-keyword? 'case)
        (loop fields (parse-variant-part)))
       (else
-       (loop (append fields (parse-field-declarations '(case end))) variant)))))
+       (loop (append-reverse (parse-field-declarations '(case end)) fields)
+             variant)))))
 
 (define (parse-subtype-declaration)
   (expect-keyword! 'subtype)
