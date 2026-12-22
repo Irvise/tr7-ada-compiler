@@ -81,7 +81,7 @@
           (only (tr7-ada evaluator-lvalues) eval-lvalue)
           (only (tr7-ada evaluator-defaults) call-with-shared-aggregate-choice-cache default-value eval-aggregate infer-array-dimensions)
           (only (tr7-ada evaluator-operators) aggregate-expression? aggregate-type-for arith-add arith-div arith-mod arith-mul arith-pow arith-rem arith-sub binary-modular-modulus binary-operands boolean-array-map boolean-array? concat-values equality-type-names equality-value-dynamic-type eval-binary eval-unary infer-expression-type modulus-for-type predefined-equality?)
-          (only (tr7-ada evaluator-calls) call-closure)
+          (only (tr7-ada evaluator-calls) call-closure set-call-standard-operator-hook!)
           (only (tr7-ada evaluator-expression-aggregates) box-expression? eval-delta-aggregate eval-extension-aggregate eval-fixed-binary fixed-scalar-type? set-evaluator-expression-aggregates-hooks!)
           (only (tr7-ada evaluator-expression-bounds) array-canonical-offsets bound-in-index-subtype? check-null-string-index-bounds! coerce-allocator-array-result constrained-access-subtype? dim-null-range? validate-array-dim-bounds!)
           (only (tr7-ada evaluator-builtins) choose-builtin-overload eval-named-builtin-entries execute-bounded-find-token execute-find-token execute-unbounded-find-token set-evaluator-builtins-hooks!)
@@ -1332,6 +1332,7 @@
 
 ;; Install internal upward hooks between the facade core and family modules.
 (set-evaluator-overloads-hooks! eval-expr)
+(set-call-standard-operator-hook! eval-standard-operator)
 (set-evaluator-expression-aggregates-hooks! eval-expr eval-expr-typed)
 (set-evaluator-membership-hooks! eval-expr eval-expr-typed)
 (set-evaluator-expression-indexing-hooks! eval-expr)

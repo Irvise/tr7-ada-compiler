@@ -7,7 +7,7 @@
           generic-type-actual-spec operator-primitive-type
           perform-argument-copy-outs! primitive-override-type
           resolve-generic-actual-subprogram
-          resolve-generic-formal-package-actual resolve-params
+          resolve-formal-subprogram-actual resolve-generic-formal-package-actual resolve-params set-call-standard-operator-hook! task-entry-actual-procedure enum-literal-actual-procedure operator-actual-procedure
           subprogram-instance subprogram-instance-from-formals
           set-evaluator-calls-hooks!)
   (import
@@ -17,10 +17,10 @@
           (scheme file)
           (scheme inexact)
           (srfi 69)
-          (only (tr7-ada util) ada-internal-error cadddr caddr cddddr display-to-string)
+          (only (tr7-ada util) ada-internal-error cadddr caddr cddddr display-to-string package-parent-name)
           (only (tr7-ada state) *assignment-target-location* *call-stack* *current-task* *generic-formal-type-names* *invoke-mapping-function* *package-frames* *return-type* *tagged-type-parents* *trace?* record-subprogram-origin!)
           (only (tr7-ada values) builtin-function builtin? current-accessibility-level location-accessibility location-get location-identity location-set! location-type make-cell make-location make-overload-set make-procedure mark-primitive! overload-set-procs overload-set? procedure-body procedure-decls procedure-env procedure-forward? procedure-name procedure-params procedure-primitive? procedure-return procedure-value? raise-constraint! raise-program-error! register-derived-procedure! set-accessibility-level! type-name)
-          (only (tr7-ada types) access-type-designated access-type-null-excluding? access-type? access-value-cell access-value? array-type-dims array-type? array-value-dims array-value? dim-unbounded? enum-type? enum-value-type enum-value? make-access-type null-access null-access? record-type? record-value-set-constrained! record-value? scalar-type? task-value-done? task-value?)
+          (only (tr7-ada types) access-type-designated access-type-null-excluding? access-type? access-value-cell access-value? array-type-dims array-type? array-value-dims array-value? dim-unbounded? enum-type? enum-value-type enum-value? make-access-type null-access null-access? record-type? record-value-set-constrained! record-value? scalar-type? task-value-done? task-value? task-type? task-type-entries task-value-type enum-literals make-enum-value)
           (only (tr7-ada env) define-object! define-proc! define-type! expand-package-alias find-package-frame frame-slot hidden-name? import-package! lookup-object lookup-proc lookup-proc-local lookup-type make-frame mirror-package! procedure-hidden? procedure-profile-matches? procedure-same-profile? register-package-frame! symbol-last-suffix)
           (only (tr7-ada runtime-values) coerce-record-assignment controlled-contains? copy-value interfaces-of require-type type-accepts? value-equal?)
           (only (tr7-ada controlled) controlled-tree-operation! finalize-controlled-in-frame!)
@@ -45,6 +45,7 @@
 (define *eval-expr-typed-hook* (make-hook "evaluator-calls eval-expr-typed"))
 (define *eval-name-hook* (make-hook "evaluator-calls eval-name"))
 (define *eval-procedure-call-hook* (make-hook "evaluator-calls eval-procedure-call"))
+(define *call-standard-operator-hook* (make-hook "evaluator-calls standard operator"))
 (define *exec-declarations-hook* (make-hook "evaluator-calls exec-declarations"))
 (define *execute-body-hook* (make-hook "evaluator-calls execute-body"))
 (define *extend-env-hook* (make-hook "evaluator-calls extend-env"))
@@ -61,7 +62,7 @@
 (define (activate-tasks-in-frame! frame) (hook-invoke *activate-tasks-in-frame!-hook* frame))
 (define (all-procedures-named name env) (hook-invoke *all-procedures-named-hook* name env))
 (define (call-protected-operation obj op-name arg-asts caller-env) (hook-invoke *call-protected-operation-hook* obj op-name arg-asts caller-env))
-(define (call-task-entry task entry-name index args caller-env) (hook-invoke *call-task-entry-hook* task entry-name index args caller-env))
+(define (call-task-entry . args) (apply hook-invoke *call-task-entry-hook* args))
 (define (coerce-array-assignment type value env) (hook-invoke *coerce-array-assignment-hook* type value env))
 (define (derived-procedure? proc) (hook-invoke *derived-procedure?-hook* proc))
 (define (eval-expr expr env) (hook-invoke *eval-expr-hook* expr env))
@@ -80,6 +81,9 @@
 (define (terminate-tasks-in-frame! frame) (hook-invoke *terminate-tasks-in-frame!-hook* frame))
 (define (trace-line label name depth) (hook-invoke *trace-line-hook* label name depth))
 (define (yield-current-task! . args) (apply hook-invoke *yield-current-task!-hook* args))
+
+(define (set-call-standard-operator-hook! proc)
+  (hook-set! *call-standard-operator-hook* proc))
 
 (define (set-evaluator-calls-hooks! activate-tasks-in-frame! all-procedures-named call-protected-operation call-task-entry coerce-array-assignment derived-procedure? eval-expr eval-expr-typed eval-name eval-procedure-call exec-declarations execute-body extend-env package-instance-origin prefixed-view-bound-procedure record-package-origin! register-string-bound-for-type! resolve-package-template-target resume-task-now! terminate-tasks-in-frame! trace-line yield-current-task!)
   (hook-set! *activate-tasks-in-frame!-hook* activate-tasks-in-frame!)
@@ -158,7 +162,12 @@
                    (not actual-ret))))
          (and params-match? ret-match?))))
 (define (resolve-generic-actual-subprogram expr env)
-  (let* ((name (generic-actual-subprogram-name expr))
+  (let* ((raw-name (generic-actual-subprogram-name expr))
+         ;; An operator symbol such as "+" is a valid generic actual.
+         (name (or raw-name
+                   (and (pair? expr) (eq? (car expr) 'string)
+                        (string? (cadr expr))
+                        (string->symbol (string-downcase (cadr expr))))))
          (suffix (and name (symbol-last-suffix name)))
          (prefixed (and name
                         (prefixed-view-bound-procedure name env))))
@@ -175,9 +184,92 @@
                 actual-name '() (enum-value-type value) '()
                 (list (list 'return (list 'name actual-name)))
                 env)))
-        (ada-internal-error
-         (string-append "generic subprogram actual not found: "
-                        (if name (symbol->string name) "<invalid>"))))))
+        #f)))
+(define (operator-actual-procedure expr formal env)
+  ;; An operator symbol actual gets a procedure with the formal profile that
+  ;; dispatches through the standard operator path.
+  (let* ((text (and (pair? expr) (eq? (car expr) 'string)
+                    (string? (cadr expr))
+                    (string-downcase (cadr expr))))
+         (op (and text (string->symbol text))))
+    (and op
+         (>= (length formal) 5)
+         (let* ((params (resolve-params (list-ref formal 3) env))
+                (ret (let ((r (car (cddddr formal))))
+                       (and r (resolve-type-spec r env)))))
+           (make-procedure
+            op params ret '()
+            (list 'rename (list 'standard-operator op))
+            env)))))
+
+(define (enum-literal-actual-procedure expr formal env)
+  ;; Resolve an enumeration literal (name or character literal) against the
+  ;; formal function's return type.
+  (let* ((name (generic-actual-subprogram-name expr))
+         (literal (or name
+                      (and (pair? expr) (eq? (car expr) 'char)
+                           (cadr expr))))
+         (ret-spec (and formal (>= (length formal) 5)
+                        (car (cddddr formal))))
+         (type (and ret-spec
+                    (guard (e (#t #f)) (resolve-type-spec ret-spec env)))))
+    (and literal type (enum-type? type)
+         (let loop ((literals (enum-literals type)) (index 0))
+           (cond ((null? literals) #f)
+                 ((equal? (car literals) literal)
+                  (let* ((env2 (extend-env env))
+                         (tmp (string->symbol "$enum_literal")))
+                    (define-object!
+                     tmp (make-cell type #f (make-enum-value type index)) env2)
+                    (make-procedure
+                     (or name 'enum_literal) '() type '()
+                     (list (list 'return (list 'name tmp))) env2)))
+                 (else (loop (cdr literals) (+ index 1))))))))
+
+(define (task-entry-actual-procedure expr formal env . lookup-env-arg)
+  ;; Resolve TK.E as a generic actual using the formal's profile, so the
+  ;; entry overload is chosen by the formal rather than by argument values.
+  (let* ((lookup-env (if (pair? lookup-env-arg) (car lookup-env-arg) env))
+         (name (generic-actual-subprogram-name expr))
+         (prefix (and name (package-parent-name name)))
+         (suffix (and name (symbol-last-suffix name)))
+         (location (and prefix (lookup-object prefix lookup-env)))
+         (task (and location (task-value-from-value (location-get location))))
+         (type (and task (task-value-type task)))
+         (entries (and type (task-type? type) (task-type-entries type)))
+         (present?
+          (let loop ((es (if (list? entries) entries '())))
+            (cond ((null? es) #f)
+                  ((and (pair? (car es))
+                        (eq? (car (car es)) 'entry-decl)
+                        (eq? (cadr (car es)) suffix))
+                   #t)
+                  (else (loop (cdr es)))))))
+    (and present?
+         (>= (length formal) 5)
+         (let* ((params (resolve-params (list-ref formal 3) env))
+                (ret (let ((r (car (cddddr formal))))
+                       (and r (resolve-type-spec r env)))))
+           (make-procedure
+            name params ret '()
+            (list 'rename
+                  (list 'task-entry-rename-profile
+                        prefix suffix
+                        (list (map caddr params) ret)))
+            env)))))
+
+(define (resolve-formal-subprogram-actual expr formal actual-env formal-env)
+  ;; Try the value-based actuals first; a standard operator is the fallback
+  ;; when no visible user-defined operator matches the formal profile.
+  (or (select-formal-subprogram-actual
+       (enum-literal-actual-procedure expr formal formal-env) formal formal-env)
+      (select-formal-subprogram-actual
+       (task-entry-actual-procedure expr formal formal-env actual-env) formal formal-env)
+      (select-formal-subprogram-actual
+       (resolve-generic-actual-subprogram expr actual-env) formal formal-env)
+      (select-formal-subprogram-actual
+       (operator-actual-procedure expr formal formal-env) formal formal-env)))
+
 (define (select-formal-subprogram-actual proc formal env)
   (cond
     ((builtin? proc) proc)
@@ -376,7 +468,18 @@
                               (default (list 'name default))
                               (else (ada-internal-error
                                      "missing generic subprogram actual"))))
-                      (raw-proc (resolve-generic-actual-subprogram expr env))
+                      (raw-proc
+                       (or (resolve-formal-subprogram-actual
+                            expr formal env clone-env)
+                           (ada-internal-error
+                            (string-append
+                            "generic actual subprogram not found: "
+                            (let ((n (and (pair? expr)
+                                          (memq (car expr) '(name select))
+                                          (dotted-name expr))))
+                              (cond ((and n (symbol? n)) (symbol->string n))
+                                    ((pair? expr) (symbol->string (car expr)))
+                                    (else "atom")))))))
                       (proc (or (select-formal-subprogram-actual
                                  raw-proc formal clone-env)
                                 (ada-internal-error
@@ -730,7 +833,13 @@
                 (else (loop (cdr ps) (+ i 1)))))))
          ((eq? (car assoc) 'pos)
           (if (>= positional n)
-              (ada-internal-error "too many arguments"))
+              (ada-internal-error
+                (string-append
+                 "too many arguments: "
+                 (if (symbol? (procedure-name proc))
+                     (symbol->string (procedure-name proc)) "?")
+                 " got " (number->string (length arg-asts))
+                 " expected " (number->string n))))
           (vector-set! slots positional (cadr assoc))
           (set! positional (+ positional 1)))
          (else (ada-internal-error (string-append "invalid argument association " (display-to-string assoc))))))
@@ -919,6 +1028,17 @@
       (let ((target (cadr (procedure-body proc))))
         (cond
           ((and (pair? target)
+                (eq? (car target) 'task-entry-rename-profile))
+           (let* ((location (lookup-object (cadr target) caller-env))
+                  (task-value (and location (location-get location)))
+                  (task (and (task-value? task-value)
+                             (task-value-from-value task-value))))
+             (if (not task)
+                 (ada-internal-error "task entry rename target not found")
+                 (call-task-entry task (caddr target) #f
+                                  arg-asts caller-env
+                                  (cadddr target)))))
+          ((and (pair? target)
                 (eq? (car target) 'task-entry-rename-current))
            (let ((task (and *current-task*
                             (task-value-from-value *current-task*))))
@@ -936,6 +1056,9 @@
                  (ada-internal-error "task entry rename target not found")
                  (call-task-entry task (caddr target) #f
                                   arg-asts caller-env))))
+          ((and (pair? target) (eq? (car target) 'standard-operator))
+           (hook-invoke *call-standard-operator-hook*
+                        (cadr target) arg-asts caller-env))
           ((and (pair? target) (eq? (car target) 'operator))
            (let ((op (cadr target)))
              (cond

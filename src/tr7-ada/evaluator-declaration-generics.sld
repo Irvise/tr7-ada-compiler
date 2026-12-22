@@ -27,7 +27,7 @@
           (only (tr7-ada hooks) hook-invoke hook-set! make-hook)
           (only (tr7-ada evaluator-types) fresh-anonymous-type-name resolve-type-spec)
           (only (tr7-ada evaluator-lvalues) eval-lvalue)
-          (only (tr7-ada evaluator-calls) bounded-length-actual formal-subprogram-profile-matches? generic-type-actual-spec resolve-generic-actual-subprogram resolve-generic-formal-package-actual subprogram-instance subprogram-instance-from-formals)
+          (only (tr7-ada evaluator-calls) bounded-length-actual formal-subprogram-profile-matches? generic-type-actual-spec resolve-generic-actual-subprogram resolve-generic-formal-package-actual subprogram-instance resolve-formal-subprogram-actual subprogram-instance-from-formals)
           (only (tr7-ada evaluator-statements) execute-body)
           (only (tr7-ada evaluator-expressions) eval-expr eval-expr-typed eval-procedure-call)
           )
@@ -924,8 +924,18 @@
                                 env)))
             ((subprogram)
              (let* ((expr (generic-actual-expression actual-spec))
-                    (proc (resolve-generic-actual-subprogram expr env))
                     (profile-env (cons formal-frame env))
+                    (proc (or (resolve-formal-subprogram-actual
+                               expr formal env profile-env)
+                              (ada-internal-error
+                               (string-append
+                            "generic actual subprogram not found: "
+                            (let ((n (and (pair? expr)
+                                          (memq (car expr) '(name select))
+                                          (dotted-name expr))))
+                              (cond ((and n (symbol? n)) (symbol->string n))
+                                    ((pair? expr) (symbol->string (car expr)))
+                                    (else "atom")))))))
                     (matches?
                      (if (overload-set? proc)
                          (any (lambda (candidate)

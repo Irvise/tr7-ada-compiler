@@ -30,9 +30,9 @@
           (srfi 69)
           (only (tr7-ada util) ada-internal-error cadddr caddr remove-eq)
           (only (tr7-ada state) *activated-tasks* *call-stack* *current-task* *current-task-entry* *deferred-task-activations* *package-frames* *protected-ceilings* *return-type* *suspended-tasks* *task-bodies* *task-completing* *task-owner-frames* *task-pending-calls* *task-return* *task-type-priorities* *task-waits*)
-          (only (tr7-ada values) any location-force-set! location-get location-mutable? location-type make-location make-procedure overload-set-procs overload-set? predefined-exception procedure-body procedure-decls procedure-env procedure-name procedure-params procedure-return procedure-value? raise-constraint! raise-program-error! type-name)
-          (only (tr7-ada types) access-value? dereference-access protected-value-frame protected-value-type protected-value? record-type? task-type-entries task-type? task-value-done? task-value-frame task-value-priority task-value-resume task-value-set-done! task-value-set-frame! task-value-set-resume! task-value-set-waiting! task-value-type task-value-waiting? task-value?)
-          (only (tr7-ada env) define-object! define-proc! find-package-frame frame-lookup-entry frame-slot lookup-proc lookup-type make-frame)
+          (only (tr7-ada values) location-type any location-force-set! location-get location-mutable? make-location make-procedure overload-set-procs overload-set? predefined-exception procedure-body procedure-decls procedure-env procedure-name procedure-params procedure-return procedure-value? raise-constraint! raise-program-error! type-name)
+          (only (tr7-ada types) access-value? dereference-access protected-value-frame protected-value-type protected-value? record-type? task-type-entries task-type? task-value-done? task-value-frame task-value-priority task-value-resume task-value-set-done! task-value-set-frame! task-value-set-resume! task-value-set-waiting! task-value-type task-value-waiting? task-value? scalar-type? enum-type? enum-base-name scalar-base)
+          (only (tr7-ada env) define-object! define-proc! find-package-frame frame-lookup-entry frame-slot lookup-object lookup-proc lookup-type make-frame)
           (only (tr7-ada simple-packages) current-active-priority set-active-priority!)
           (only (tr7-ada runtime-values) compare-values record-descendant-of?)
           (only (tr7-ada controlled) finalize-controlled-in-frame! set-controlled-hooks!)
@@ -57,14 +57,90 @@
   (hook-set! *exec-declarations-hook* exec-declarations)
   #t)
 
-(define (task-accept-matches? stmt env entry-name call-index)
+(define (arg-association-expr assoc)
+  (if (and (pair? assoc) (eq? (car assoc) 'named))
+      (caddr assoc)
+      (cadr assoc)))
+
+(define (expression-static-type expr env)
+  (cond ((and (pair? expr) (eq? (car expr) 'name))
+         (let ((loc (lookup-object (cadr expr) env)))
+           (and loc (location-type loc))))
+        ((and (pair? expr) (eq? (car expr) 'int)) (lookup-type 'integer env))
+        ((and (pair? expr) (eq? (car expr) 'real)) (lookup-type 'float env))
+        ((and (pair? expr) (eq? (car expr) 'char)) (lookup-type 'character env))
+        ((and (pair? expr) (eq? (car expr) 'attr)
+              (pair? (cadr expr)) (eq? (car (cadr expr)) 'name))
+         (lookup-type (cadr (cadr expr)) env))
+        ((and (pair? expr) (eq? (car expr) 'qualified)
+              (pair? (cadr expr)) (eq? (car (cadr expr)) 'name))
+         (lookup-type (cadr (cadr expr)) env))
+        (else #f)))
+
+(define (type-profile-compatible? formal actual)
+  (or (not formal) (not actual)
+      (eq? (type-name formal) (type-name actual))
+      (and (scalar-type? formal) (scalar-type? actual)
+           (eq? (scalar-base formal) (scalar-base actual)))
+      (and (enum-type? formal) (enum-type? actual)
+           (eq? (enum-base-name formal) (enum-base-name actual)))))
+
+(define (accept-profile-matches? stmt args caller-env task-env)
+  ;; A call may omit trailing parameters that have defaults.
+  (let loop ((params (list-ref stmt 3)) (actuals args))
+    (cond ((null? actuals)
+           (or (null? params)
+               (and (pair? params)
+                    (cadddr (car params))
+                    (loop (cdr params) actuals))))
+          ((null? params) #f)
+          (else
+           (let* ((param (car params))
+                  (mode (cadr param))
+                  (formal (guard (e (#t #f))
+                            (resolve-type-spec (caddr param) task-env)))
+                  (actual (and (not (eq? mode 'out))
+                               (guard (e (#t #f))
+                                 (expression-static-type
+                                  (arg-association-expr (car actuals))
+                                  caller-env)))))
+             (and (type-profile-compatible? formal actual)
+                  (loop (cdr params) (cdr actuals))))))))
+
+(define (accept-profile-tag-matches? stmt env profile)
+  ;; PROFILE is (PARAM-TYPES RETURN-TYPE) from the formal subprogram.
+  (let ((params (list-ref stmt 3)))
+    (and (= (length params) (length (car profile)))
+         (let loop ((ps params) (ts (car profile)))
+           (cond ((null? ps) #t)
+                 ((type-profile-compatible?
+                   (guard (e (#t #f))
+                     (resolve-type-spec (caddr (car ps)) env))
+                   (car ts))
+                  (loop (cdr ps) (cdr ts)))
+                 (else #f))))))
+
+(define (task-accept-matches? stmt env entry-name call-index ambiguous?)
   (let ((accept-name (list-ref stmt 1))
-        (accept-index (list-ref stmt 2)))
+        (accept-index (list-ref stmt 2))
+        (profile (and *current-task-entry*
+                      (>= (length *current-task-entry*) 6)
+                      (list-ref *current-task-entry* 5))))
     (and (eq? accept-name entry-name)
          (if accept-index
              (let ((value (eval-expr accept-index env)))
                (or (not call-index) (equal? value call-index)))
-             #t))))
+             (cond
+               (profile (accept-profile-tag-matches? stmt env profile))
+               ;; Only disambiguate overloads of the same entry name; a
+               ;; single accept keeps the historical name/index match.
+               (ambiguous?
+                (accept-profile-matches?
+                 stmt
+                 (if *current-task-entry* (caddr *current-task-entry*) '())
+                 (if *current-task-entry* (cadddr *current-task-entry*) env)
+                 env))
+               (else #t))))))
 (define (yield-current-task! . waiting-arg)
   (let ((waiting? (and (pair? waiting-arg) (car waiting-arg))))
     (call/cc
@@ -403,7 +479,7 @@
                         (compare-values index high >))
                 (raise-constraint!
                  "entry family index is out of range")))))))))
-(define (call-task-entry task entry-name index args caller-env)
+(define (call-task-entry task entry-name index args caller-env . profile-arg)
   (let* ((type (task-value-type task))
          (body-entry (task-body-entry-for-type type))
          (body-info (and body-entry (cdr body-entry)))
@@ -420,6 +496,7 @@
     (let ((saved-task *current-task*)
           (saved-entry *current-task-entry*)
           (saved-return *task-return*)
+          (profile (and (pair? profile-arg) (car profile-arg)))
           (caller-priority (current-active-priority)))
       (let ((result
              (call/cc
@@ -427,7 +504,7 @@
                 (set! *task-return* caller)
                 (set! *current-task* task)
                 (set! *current-task-entry*
-                      (list entry-name index args caller-env caller-priority))
+                      (list entry-name index args caller-env caller-priority profile))
                 (let ((resume (task-value-resume task)))
                   (task-value-set-waiting! task #f)
                   (if resume
@@ -457,7 +534,7 @@
                     task
                     (list entry-name index args caller-env resume-call
                           saved-task saved-entry saved-return
-                          caller-priority))
+                          caller-priority profile))
                    (set! *current-task* saved-task)
                    (set! *current-task-entry* saved-entry)
                    (set! *task-return* saved-return)
@@ -727,10 +804,20 @@
                ((null? as) #f)
                ((and (pair? (car as))
                      (eq? (car (car as)) 'accept-stmt))
-                (let ((alt (car as)))
+                (let* ((alt (car as))
+                       (ambiguous?
+                        (let count ((rest alts) (n 0))
+                          (cond ((null? rest) (> n 1))
+                                ((and (pair? (car rest))
+                                      (eq? (car (car rest)) 'accept-stmt)
+                                      (eq? (list-ref (car rest) 1)
+                                           (list-ref alt 1)))
+                                 (count (cdr rest) (+ n 1)))
+                                (else (count (cdr rest) n))))))
                   (if (or (and call-name
                                (task-accept-matches? alt env
-                                                     call-name call-index))
+                                                     call-name call-index
+                                                     ambiguous?))
                           (and (not call-name)
                                *current-task*
                                (pending-call-available?
