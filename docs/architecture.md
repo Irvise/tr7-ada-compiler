@@ -41,6 +41,8 @@ The pipeline lives in standard Scheme libraries under `src/tr7-ada/`:
     protected operation/entry bodies
 - `parser-unit.sld` -- compilation-unit and source entry points (facade)
 - `parser.sld` -- public parser facade
+- `character-names.sld` -- Latin-1 character-name table shared by the
+  runtime string packages and the static checker
 - `state.sld` -- mutable per-run runtime state shared by interpreter modules
 - `values.sld` -- core predicates, exception helpers, locations,
   procedure/builtin descriptors, overload sets and type-name accessors

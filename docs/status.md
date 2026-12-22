@@ -21,13 +21,13 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-332 passed, 0 failed, 0 skipped
+343 passed, 0 failed, 0 skipped
 ```
 
 Latest Guile smoke result (differential corpus through Guile):
 
 ```
-332 passed, 0 failed, 0 hung
+343 passed, 0 failed, 0 hung
 ```
 
 Latest full curated ACATS rerun (TR7 and Guile):

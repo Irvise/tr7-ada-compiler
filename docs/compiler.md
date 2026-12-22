@@ -875,6 +875,31 @@ documented below and in `docs/known-issues.md`.
 - The main subprogram may not have parameters, and exactly one main unit must
   be present.
 
+## Ada 83 compatibility
+
+Legacy Ada 83 forms supported in addition to the Ada 2022 subset above:
+
+- `!` as a synonym for `|` in choices: case alternatives, aggregate
+  associations, exception handlers, discriminant constraints and index
+  constraints.
+- Exception renaming (`E2 : exception renames E1;`), package/object renaming,
+  and subprogram renaming with operator-symbol targets
+  (`function Addi (X, Y : Integer) return Integer renames "+";`).
+- Expanded names through block labels (`DD.P1`) and package renames
+  (`AS.Maps.Character_Set`, where `AS` renames another package).
+- `Standard.ASCII` plus the Latin-1 character names, `System.Name`,
+  `System.System_Name`, `System.Memory_Size`, Text_IO `Mode`, `Name`, `Form`
+  and `Type_Set`, and unqualified `Integer_IO`.
+- Variant record aggregates with multi-choice alternatives
+  (`when E1 | E2 => ...`).
+- Separate task bodies (`task body T is separate;`) and separate bodies as
+  implicit declarations of their subprograms.
+
+The legacy ACATS `a*` suite is the compatibility check for these forms.
+Remaining known gaps include `Direct_IO`/`Sequential_IO`, renaming a
+subprogram inside its own body, some overloaded enumeration-literal generic
+actuals, and some expanded record lvalues in generic actual parameters.
+
 ## Not implemented
 
 - True separate compilation and library-file dependency management;
