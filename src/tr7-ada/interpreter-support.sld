@@ -40,8 +40,12 @@
 
 (define (call-stack) *call-stack*)
 
+(define trace-max-indent-depth 40)
+
 (define (trace-line label name depth)
-  (display (make-string (* 2 depth) #\space))
+  ;; Cap indentation: unbounded depth makes trace output quadratic in the
+  ;; recursion depth and can exhaust memory on a runaway call.
+  (display (make-string (* 2 (min depth trace-max-indent-depth)) #\space))
   (display label)
   (display " ")
   (display name)

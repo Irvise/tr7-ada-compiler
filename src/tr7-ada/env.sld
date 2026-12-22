@@ -65,12 +65,12 @@
     (if cached
         cached
         (let ((table (make-hash-table eq?)))
-          ;; Slot lists are newest-first; iterate oldest-first so the newest
-          ;; binding wins if a legacy duplicate name remains in the alist.
+          ;; Slot lists are newest-first, so the first entry seen for a name is
+          ;; the newest one; keep it if a legacy duplicate remains in the alist.
           (for-each (lambda (entry)
                       (unless (hash-table-exists? table (car entry))
                         (hash-table-set! table (car entry) entry)))
-                    (reverse slot))
+                    slot)
           (vector-set! frame (+ 4 namespace) table)
           table))))
 (define (frame-lookup-entry frame namespace name)
@@ -93,7 +93,7 @@
 
 (define (mark-hidden! frame namespace name)
   (let* ((hidden (vector-ref frame 3))
-         (entry (assq namespace hidden)))
+         (entry (assv namespace hidden)))
     (if entry
         (unless (memq name (cdr entry))
           (set-cdr! entry (cons name (cdr entry))))
@@ -101,7 +101,7 @@
                      (cons (cons namespace (list name)) hidden)))))
 
 (define (hidden-name? frame namespace name)
-  (let ((entry (assq namespace (vector-ref frame 3))))
+  (let ((entry (assv namespace (vector-ref frame 3))))
     (and entry (memq name (cdr entry)) #t)))
 
 
@@ -264,9 +264,16 @@
                 (loop (cdr pa) (cdr pb)))
                (else #f)))))
 
+(define (without-name name slot)
+  (let loop ((s slot) (acc '()))
+    (cond ((null? s) (reverse acc))
+          ((eq? (caar s) name) (loop (cdr s) acc))
+          (else (loop (cdr s) (cons (car s) acc))))))
+
 (define (define-in-frame! frame namespace name value)
   (let* ((slot (frame-slot frame namespace))
          (entry (assq name slot))
+         (index (vector-ref frame (+ 4 namespace)))
          (private-proc (and *private-scope* (= namespace 2))))
     (when (and *private-scope* (not entry))
       (mark-hidden! frame namespace name))
@@ -301,26 +308,24 @@
                             (loop (cdr ps) acc))
                            (else (loop (cdr ps) (cons (car ps) acc)))))
                        new-procs))
-               (combined (make-overload-set procs)))
-          (let ((new-slot
-                 (cons (cons name combined)
-                       (let loop ((s slot) (acc '()))
-                         (cond ((null? s) (reverse acc))
-                               ((eq? (caar s) name) (loop (cdr s) acc))
-                               (else (loop (cdr s) (cons (car s) acc))))))))
-            (frame-set-slot! frame namespace new-slot
-                             (vector-ref frame (+ 7 namespace))))
+               (combined (make-overload-set procs))
+               (new-entry (cons name combined)))
+          (vector-set! frame namespace
+                       (cons new-entry (without-name name slot)))
+          (when index
+            (hash-table-set! index name new-entry))
           combined)
-        (let ((new-slot
-               (cons (cons name value)
-                     (let loop ((s slot) (acc '()))
-                       (cond ((null? s) (reverse acc))
-                             ((eq? (caar s) name) (loop (cdr s) acc))
-                             (else (loop (cdr s) (cons (car s) acc))))))))
-          (frame-set-slot! frame namespace new-slot
-                           (if entry
-                               (vector-ref frame (+ 7 namespace))
-                               (+ 1 (vector-ref frame (+ 7 namespace)))))
+        (let ((new-entry (cons name value)))
+          ;; A brand-new name can be prepended; an existing one is replaced.
+          (vector-set! frame namespace
+                       (if entry
+                           (cons new-entry (without-name name slot))
+                           (cons new-entry slot)))
+          (unless entry
+            (vector-set! frame (+ 7 namespace)
+                         (+ 1 (vector-ref frame (+ 7 namespace)))))
+          (when index
+            (hash-table-set! index name new-entry))
           value))))
 
 (define (define-object! name location env)
