@@ -317,3 +317,15 @@ Completed a second low-risk extraction/cleanup pass:
 - Verification (2026-12-22): 332 differential tests passed; 1,113 curated
   ACATS tests passed on both TR7 and Guile; Guile smoke corpus 332 passed,
   0 failed, 0 hung.
+
+## 2026-12-23 -- Ada 83 legacy ACATS subset progress
+
+- Legacy Ada 83 ACATS `a*` subset: 70 of 71 tests pass. The remaining test
+  (a87b59a) exercises overloaded task-entry generic actuals.
+- Completed in this round: choice `!` separators, variant aggregate matching,
+  exception/operator/package renames, block-label expanded names,
+  `Standard.ASCII`, System/Text_IO predefined names, separate task bodies,
+  `Direct_IO`/`Sequential_IO`, and expanded record names in type marks,
+  lvalues and expressions.
+- The harness slot allocator now waits for any finished worker rather than the
+  oldest pid, removing head-of-line blocking on slow tests.

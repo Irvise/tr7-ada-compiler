@@ -899,8 +899,8 @@ Legacy Ada 83 forms supported in addition to the Ada 2022 subset above:
   operations.
 
 The legacy ACATS `a*` suite is the compatibility check for these forms
-(`make acats-ada83`). 70 of its 71 tests pass. The remaining known gap is overloaded task-entry
-generic actuals.
+(`make acats-ada83`). 70 of its 71 tests pass; the remaining known gap is
+overloaded task-entry generic actuals.
 
 ## Not implemented
 
