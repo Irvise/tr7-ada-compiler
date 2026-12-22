@@ -9,6 +9,10 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 ACATS_DIR=${ACATS_DIR:-$ROOT/third_party/acats}
 GUILE=${GUILE:-guile}
+# Per-test limit in seconds, shared by the TR7 and --guile runners;
+# TIMEOUT=0 disables it. A generous default keeps slow conformance tests
+# working while bounding a hang.
+TIMEOUT=${TIMEOUT:-300}
 RUNNER=tr7
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -27,6 +31,7 @@ if [ $# -eq 0 ]; then
 fi
 
 . "$ROOT/tools/common.sh"
+check_timeout "$TIMEOUT" "$(basename "$0")"
 if [ "$RUNNER" = tr7 ]; then
   require_tr7_host
 else
@@ -48,9 +53,10 @@ done
 
 run_compiler() {
   if [ "$RUNNER" = guile ]; then
-    "$GUILE" --r7rs -L "$ROOT/src" -s "$ROOT/src/ada-run.scm" "$@"
+    run_with_timeout "$TIMEOUT" "$GUILE" --r7rs -L "$ROOT/src" \
+      -s "$ROOT/src/ada-run.scm" "$@"
   else
-    "$ROOT/tools/tr7-ada" "$@"
+    run_with_timeout "$TIMEOUT" "$ROOT/tools/tr7-ada" "$@"
   fi
 }
 
@@ -108,8 +114,17 @@ run_acats_test() {
   fi
   files="$files $out/report.ads $out/report.adb"
 
+  rc=0
   # shellcheck disable=SC2086
-  if (cd "$out" && run_compiler $files >"$base.out" 2>&1); then
+  (cd "$out" && run_compiler $files >"$base.out" 2>&1) || rc=$?
+
+  if is_timeout_status "$rc"; then
+    {
+      echo "$test: TIMEOUT (limit ${TIMEOUT}s)"
+      sed -n '1,8p' "$base.out" | sed 's/^/  /'
+    } > "$TMP/res/$idx.out"
+    printf '%s\n' timeout > "$TMP/res/$idx.status"
+  elif [ "$rc" -eq 0 ]; then
     if grep -q '^FAILED' "$base.out"; then
       {
         echo "$test: FAIL (test reported FAILED)"
@@ -141,6 +156,7 @@ run_acats_test() {
 pass=0
 fail=0
 skip=0
+timedout=0
 idx=0
 for test in "$@"; do
   idx=$((idx + 1))
@@ -173,6 +189,10 @@ while [ "$i" -le "$total" ]; do
       fail=$((fail + 1))
       cat "$TMP/res/$i.out"
       ;;
+    timeout)
+      timedout=$((timedout + 1))
+      cat "$TMP/res/$i.out"
+      ;;
     *)
       fail=$((fail + 1))
       printf '%s: %s\n' "test-$i" "FAIL (runner error)"
@@ -182,5 +202,5 @@ while [ "$i" -le "$total" ]; do
 done
 
 echo
-echo "$pass passed, $fail failed, $skip skipped"
-[ "$fail" -eq 0 ] && [ "$skip" -eq 0 ]
+echo "$pass passed, $fail failed, $skip skipped, $timedout timed out"
+[ "$fail" -eq 0 ] && [ "$skip" -eq 0 ] && [ "$timedout" -eq 0 ]

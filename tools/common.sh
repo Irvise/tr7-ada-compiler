@@ -1,5 +1,41 @@
 # Shared job-runner helpers for the shell test harnesses.
-# Sourced by tools/run-tests.sh and tools/run-acats.sh.
+# Sourced by tools/run-tests.sh, tools/run-acats.sh and tools/run-guile-smoke.sh.
+
+# Exit code used by timeout(1) when the limit expired (128 + TERM), and the
+# SIGKILL variant (128 + KILL) some implementations return instead.
+is_timeout_status() {
+  case "${1:-}" in
+    124|137) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# check_timeout SECONDS NAME: fail early on a typo that would disable the limit.
+check_timeout() {
+  case "${1:-}" in
+    ''|*[!0-9]*)
+      echo "$2: timeout must be a non-negative integer, got '${1:-}'" >&2
+      exit 2
+      ;;
+  esac
+}
+
+# run_with_timeout SECONDS COMMAND [ARG...]: run under timeout(1) when the host
+# provides it. Zero or empty SECONDS disables the limit.
+run_with_timeout() {
+  rwt_seconds=$1
+  shift
+  case "$rwt_seconds" in
+    ''|0|*[!0-9]*) "$@" ;;
+    *)
+      if command -v timeout >/dev/null 2>&1; then
+        timeout "$rwt_seconds" "$@"
+      else
+        "$@"
+      fi
+      ;;
+  esac
+}
 
 require_tr7_host() {
   if [ ! -x "$ROOT/build/tr7i" ]; then

@@ -3,14 +3,19 @@
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 TR7ADA="$ROOT/tools/tr7-ada"
+# Per-command limit in seconds; TIMEOUT=0 disables it. Generous enough for a
+# GNAT build plus run, but bounded so a hanging test cannot block the suite.
+TIMEOUT=${TIMEOUT:-120}
 
 . "$ROOT/tools/common.sh"
 require_tr7_host
+check_timeout "$TIMEOUT" "$(basename "$0")"
 init_job_runner "$(basename "$0")" tr7-ada-tests
 
 pass=0
 fail=0
 skip=0
+timedout=0
 have_gnat=no
 command -v gnatmake >/dev/null 2>&1 && have_gnat=yes
 
@@ -40,7 +45,13 @@ parse_check_failed() {
   pc_work=$3
   pc_sdir=$4
   shift 4
-  if ! (cd "$pc_sdir" && "$TR7ADA" --check "$@" >"$pc_work/$pc_name.check" 2>&1); then
+  (cd "$pc_sdir" && run_with_timeout "$TIMEOUT" "$TR7ADA" --check "$@" >"$pc_work/$pc_name.check" 2>&1)
+  pc_status=$?
+  if is_timeout_status "$pc_status"; then
+    report_result "$pc_idx" "$pc_name" "TIMEOUT (check, ${TIMEOUT}s)" timeout "$pc_work/$pc_name.check"
+    return 0
+  fi
+  if [ "$pc_status" -ne 0 ]; then
     report_result "$pc_idx" "$pc_name" "FAIL (parse)" fail "$pc_work/$pc_name.check"
     return 0
   fi
@@ -59,11 +70,15 @@ run_single() {
   stdin_file="$srcdir/$name.stdin"
 
   if [ -f "$stdin_file" ]; then
-    (cd "$sdir" && "$TR7ADA" "$src" <"$stdin_file" >"$work/$name.scheme" 2>&1)
+    (cd "$sdir" && run_with_timeout "$TIMEOUT" "$TR7ADA" "$src" <"$stdin_file" >"$work/$name.scheme" 2>&1)
   else
-    (cd "$sdir" && "$TR7ADA" "$src" >"$work/$name.scheme" 2>&1)
+    (cd "$sdir" && run_with_timeout "$TIMEOUT" "$TR7ADA" "$src" >"$work/$name.scheme" 2>&1)
   fi
   scheme_status=$?
+  if is_timeout_status "$scheme_status"; then
+    report_result "$idx" "$name" "TIMEOUT (${TIMEOUT}s)" timeout "$work/$name.scheme"
+    return 0
+  fi
 
   if [ "$scheme_status" -ne 0 ]; then
     if parse_check_failed "$idx" "$name" "$work" "$sdir" "$src"; then
@@ -81,18 +96,28 @@ run_single() {
   fi
 
   cp "$src" "$gdir/"
-  if ! (cd "$gdir" && gnatmake -q -gnat2022 "$(basename "$src")" -o "$name.bin" \
-        >"$work/$name.ada-build" 2>&1); then
+  (cd "$gdir" && run_with_timeout "$TIMEOUT" gnatmake -q -gnat2022 "$(basename "$src")" \
+     -o "$name.bin" >"$work/$name.ada-build" 2>&1)
+  gnat_build_status=$?
+  if is_timeout_status "$gnat_build_status"; then
+    report_result "$idx" "$name" "TIMEOUT (GNAT build, ${TIMEOUT}s)" timeout "$work/$name.ada-build"
+    return 0
+  fi
+  if [ "$gnat_build_status" -ne 0 ]; then
     report_result "$idx" "$name" "SKIP (GNAT cannot build the test)" skip
     return 0
   fi
 
   if [ -f "$stdin_file" ]; then
-    (cd "$gdir" && "./$name.bin" <"$stdin_file" >"$work/$name.gnat" 2>&1)
+    (cd "$gdir" && run_with_timeout "$TIMEOUT" "./$name.bin" <"$stdin_file" >"$work/$name.gnat" 2>&1)
   else
-    (cd "$gdir" && "./$name.bin" >"$work/$name.gnat" 2>&1)
+    (cd "$gdir" && run_with_timeout "$TIMEOUT" "./$name.bin" >"$work/$name.gnat" 2>&1)
   fi
   gnat_status=$?
+  if is_timeout_status "$gnat_status"; then
+    report_result "$idx" "$name" "TIMEOUT (GNAT run, ${TIMEOUT}s)" timeout "$work/$name.gnat"
+    return 0
+  fi
 
   if [ "$scheme_status" -ne "$gnat_status" ]; then
     report_result "$idx" "$name" "FAIL (exit $scheme_status, GNAT $gnat_status)" fail
@@ -109,7 +134,11 @@ run_error() {
   name="err-$(basename "$src" .adb)"
   work="$TMP/jobs/$idx/$name"
   mkdir -p "$work/scheme"
-  if (cd "$work/scheme" && "$TR7ADA" "$src" >"$work/$name.out" 2>&1); then
+  (cd "$work/scheme" && run_with_timeout "$TIMEOUT" "$TR7ADA" "$src" >"$work/$name.out" 2>&1)
+  error_status=$?
+  if is_timeout_status "$error_status"; then
+    report_result "$idx" "$name" "TIMEOUT (${TIMEOUT}s)" timeout "$work/$name.out"
+  elif [ "$error_status" -eq 0 ]; then
     report_result "$idx" "$name" "FAIL (expected an error)" fail
   else
     report_result "$idx" "$name" "PASS" pass
@@ -134,8 +163,12 @@ run_package() {
     set -- "$@" "$f"
   done
 
-  (cd "$sdir" && "$TR7ADA" "$@" >"$work/$name.scheme" 2>&1)
+  (cd "$sdir" && run_with_timeout "$TIMEOUT" "$TR7ADA" "$@" >"$work/$name.scheme" 2>&1)
   scheme_status=$?
+  if is_timeout_status "$scheme_status"; then
+    report_result "$idx" "$name" "TIMEOUT (${TIMEOUT}s)" timeout "$work/$name.scheme"
+    return 0
+  fi
 
   if [ "$scheme_status" -ne 0 ]; then
     if parse_check_failed "$idx" "$name" "$work" "$sdir" "$@"; then
@@ -152,14 +185,24 @@ run_package() {
     return 0
   fi
 
-  if ! (cd "$gdir" && gnatmake -q -gnat2022 main.adb -o main.bin \
-        >"$work/$name.ada-build" 2>&1); then
+  (cd "$gdir" && run_with_timeout "$TIMEOUT" gnatmake -q -gnat2022 main.adb \
+     -o main.bin >"$work/$name.ada-build" 2>&1)
+  gnat_build_status=$?
+  if is_timeout_status "$gnat_build_status"; then
+    report_result "$idx" "$name" "TIMEOUT (GNAT build, ${TIMEOUT}s)" timeout "$work/$name.ada-build"
+    return 0
+  fi
+  if [ "$gnat_build_status" -ne 0 ]; then
     report_result "$idx" "$name" "SKIP (GNAT cannot build the test)" skip
     return 0
   fi
 
-  (cd "$gdir" && ./main.bin >"$work/$name.gnat" 2>&1)
+  (cd "$gdir" && run_with_timeout "$TIMEOUT" ./main.bin >"$work/$name.gnat" 2>&1)
   gnat_status=$?
+  if is_timeout_status "$gnat_status"; then
+    report_result "$idx" "$name" "TIMEOUT (GNAT run, ${TIMEOUT}s)" timeout "$work/$name.gnat"
+    return 0
+  fi
 
   if [ "$scheme_status" -ne "$gnat_status" ]; then
     report_result "$idx" "$name" "FAIL (exit $scheme_status, GNAT $gnat_status)" fail
@@ -223,6 +266,10 @@ while [ "$i" -le "$total" ]; do
       fail=$((fail + 1))
       cat "$TMP/res/$i.out"
       ;;
+    timeout)
+      timedout=$((timedout + 1))
+      cat "$TMP/res/$i.out"
+      ;;
     *)
       fail=$((fail + 1))
       printf '%-28s %s\n' "test-$i" "FAIL (runner error)"
@@ -231,5 +278,6 @@ while [ "$i" -le "$total" ]; do
   i=$((i + 1))
 done
 
-printf '\n%d passed, %d failed, %d skipped\n' "$pass" "$fail" "$skip"
-[ "$fail" -eq 0 ] && [ "$skip" -eq 0 ]
+printf '\n%d passed, %d failed, %d skipped, %d timed out\n' \
+  "$pass" "$fail" "$skip" "$timedout"
+[ "$fail" -eq 0 ] && [ "$skip" -eq 0 ] && [ "$timedout" -eq 0 ]

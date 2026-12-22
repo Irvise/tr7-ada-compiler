@@ -21,8 +21,14 @@ $(TR7I): $(TR7_DIR)/tr7.c $(TR7_DIR)/tr7.h $(TR7_DIR)/Makefile
 check-host: host
 	$(TR7I) -c '(display "tr7 host OK") (newline)'
 
-# The test runners read JOBS from the environment (also exported by make when
-# set on the command line) and default to a capped nproc-based worker count.
+# The test runners read these from the environment (also exported by make when
+# set on the command line, e.g. `make test JOBS=4 TIMEOUT=60`):
+#   JOBS=N             parallel workers (default: nproc capped at 8)
+#   TIMEOUT=seconds    per-test limit (120 for test, 300 for ACATS, 10 for
+#                      guile-smoke single tests; 0 disables)
+#   PACKAGE_TIMEOUT=seconds  guile-smoke limit for package tests (default 20)
+#   WARMUP_TIMEOUT=seconds   guile-smoke module cache warm-up limit (default 180)
+#   CHECK_OUTPUT=0     guile-smoke: skip the default TR7 stdout comparison
 test: host
 	tools/run-tests.sh
 

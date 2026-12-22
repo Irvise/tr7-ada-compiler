@@ -30,6 +30,27 @@ tools/tr7-ada --tokens file.adb # dump the token stream
 tools/tr7-ada --trace file.adb  # trace subprogram calls
 ```
 
+The test harnesses accept environment knobs (also usable on the `make`
+command line, e.g. `make test JOBS=4`):
+
+- `JOBS=N` - parallel workers for `make test`, `make acats` and
+  `make guile-smoke` (default: `nproc`, capped at 8).
+- `TIMEOUT=seconds` - per-test limit, using `timeout` when the host provides
+  it; `0` disables it. Defaults: 120 for the differential suite, 300 for
+  ACATS in both TR7 and `--guile` modes, and 10 for Guile smoke single-file
+  tests.
+- `PACKAGE_TIMEOUT=seconds` - Guile smoke limit for multi-unit package tests
+  (default 20).
+- `WARMUP_TIMEOUT=seconds` - Guile smoke limit for the one-time module cache
+  warm-up that keeps a cold checkout from tripping the per-test timeouts
+  (default 180).
+- `CHECK_OUTPUT=0` - Guile smoke only: skip the default stdout comparison
+  with the TR7 host (the comparison is also skipped automatically when
+  `build/tr7i` is absent).
+
+A timed-out test is reported separately from a failure (`TIMEOUT` instead of
+`FAIL`) and still makes the runner exit non-zero.
+
 Example:
 
 ```ada
