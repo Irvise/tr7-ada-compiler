@@ -18,7 +18,7 @@
           (scheme inexact)
           (srfi 69)
           (only (tr7-ada util) ada-internal-error cadddr caddr cddddr display-to-string)
-          (only (tr7-ada state) *assignment-target-location* *call-stack* *generic-formal-type-names* *invoke-mapping-function* *package-frames* *return-type* *tagged-type-parents* *trace?* record-subprogram-origin!)
+          (only (tr7-ada state) *assignment-target-location* *call-stack* *current-task* *generic-formal-type-names* *invoke-mapping-function* *package-frames* *return-type* *tagged-type-parents* *trace?* record-subprogram-origin!)
           (only (tr7-ada values) builtin-function builtin? current-accessibility-level location-accessibility location-get location-identity location-set! location-type make-cell make-location make-overload-set make-procedure mark-primitive! overload-set-procs overload-set? procedure-body procedure-decls procedure-env procedure-forward? procedure-name procedure-params procedure-primitive? procedure-return procedure-value? raise-constraint! raise-program-error! register-derived-procedure! set-accessibility-level! type-name)
           (only (tr7-ada types) access-type-designated access-type-null-excluding? access-type? access-value-cell access-value? array-type-dims array-type? array-value-dims array-value? dim-unbounded? enum-type? enum-value-type enum-value? make-access-type null-access null-access? record-type? record-value-set-constrained! record-value? scalar-type? task-value-done? task-value?)
           (only (tr7-ada env) define-object! define-proc! define-type! expand-package-alias find-package-frame frame-slot hidden-name? import-package! lookup-object lookup-proc lookup-proc-local lookup-type make-frame mirror-package! procedure-hidden? procedure-profile-matches? procedure-same-profile? register-package-frame! symbol-last-suffix)
@@ -918,6 +918,14 @@
            (eq? (car (procedure-body proc)) 'rename))
       (let ((target (cadr (procedure-body proc))))
         (cond
+          ((and (pair? target)
+                (eq? (car target) 'task-entry-rename-current))
+           (let ((task (and *current-task*
+                            (task-value-from-value *current-task*))))
+             (if (not task)
+                 (ada-internal-error "task entry rename target not found")
+                 (call-task-entry task (cadr target) #f
+                                  arg-asts caller-env))))
           ((and (pair? target)
                 (eq? (car target) 'task-entry-rename))
            (let* ((location (lookup-object (cadr target) caller-env))

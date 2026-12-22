@@ -10,7 +10,7 @@
           (scheme file)
           (scheme inexact)
           (srfi 69)
-          (only (tr7-ada util) ada-internal-error cadddr caddr display-to-string)
+          (only (tr7-ada util) ada-internal-error cadddr caddr display-to-string package-parent-name)
           (only (tr7-ada state) *assignment-rhs-expr* *tagged-type-parents*)
           (only (tr7-ada values) exact-integer-value? location-get location-identity location-mutable? location-set! location-type make-location overload-set-procs overload-set? procedure-return procedure-value? raise-constraint! symbol-append type-name)
           (only (tr7-ada types) access-type-designated access-type? access-value-cell access-value-type access-value? array-base-name array-element-type array-index-name array-type? array-value-dims array-value-elems array-value-high array-value-low array-value-total array-value-type array-value? class-wide-base class-wide-type? container-vector-value? dereference-access discrete-position enum-type? make-array-type-base make-array-value make-class-wide-type make-record-value-with-constrained make-string-type private-type? record-field-location record-fields record-type-constrained? record-type? record-value-fields record-value-set-tag! record-value-tag record-value? scalar-base scalar-type? string-type? task-type?)
@@ -364,11 +364,33 @@
                       (lambda () value)
                       (lambda (new-value) (set! value new-value)))))
     ((and (pair? expr) (eq? (car expr) 'name))
-     (let ((location (lookup-object (cadr expr) env)))
+     (let* ((name (cadr expr))
+            (location (lookup-object name env)))
        (or location
-           (ada-internal-error
-            (string-append "assignment to undeclared "
-                           (symbol->string (cadr expr)))))))
+           (let ((prefix (and (symbol? name) (package-parent-name name)))
+                 (suffix (and (symbol? name) (symbol-last-suffix name))))
+             (if (not (and prefix suffix))
+                 (ada-internal-error
+                  (string-append "assignment to undeclared "
+                                 (symbol->string name)))
+                 (let ((base-location (eval-lvalue (list 'name prefix) env)))
+                   (if (not base-location)
+                       (ada-internal-error
+                        (string-append "assignment to undeclared "
+                                       (symbol->string name)))
+                       (let ((base (location-get base-location)))
+                         (cond
+                           ((access-value? base)
+                            (let ((target (dereference-access base)))
+                              (if (record-value? target)
+                                  (record-field-location target suffix)
+                                  (ada-internal-error
+                                   "access target has no such component"))))
+                           ((record-value? base)
+                            (record-field-location base suffix))
+                           (else
+                            (ada-internal-error
+                             "component selection is not assignable")))))))))))
     ((and (pair? expr) (eq? (car expr) 'qualified))
      (let* ((mark (cadr expr))
             (type (eval-attribute-base mark env))

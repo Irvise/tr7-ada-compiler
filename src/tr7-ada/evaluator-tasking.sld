@@ -32,7 +32,7 @@
           (only (tr7-ada state) *activated-tasks* *call-stack* *current-task* *current-task-entry* *deferred-task-activations* *package-frames* *protected-ceilings* *return-type* *suspended-tasks* *task-bodies* *task-completing* *task-owner-frames* *task-pending-calls* *task-return* *task-type-priorities* *task-waits*)
           (only (tr7-ada values) any location-force-set! location-get location-mutable? location-type make-location make-procedure overload-set-procs overload-set? predefined-exception procedure-body procedure-decls procedure-env procedure-name procedure-params procedure-return procedure-value? raise-constraint! raise-program-error! type-name)
           (only (tr7-ada types) access-value? dereference-access protected-value-frame protected-value-type protected-value? record-type? task-type-entries task-type? task-value-done? task-value-frame task-value-priority task-value-resume task-value-set-done! task-value-set-frame! task-value-set-resume! task-value-set-waiting! task-value-type task-value-waiting? task-value?)
-          (only (tr7-ada env) define-object! define-proc! find-package-frame frame-lookup-entry frame-slot lookup-proc make-frame)
+          (only (tr7-ada env) define-object! define-proc! find-package-frame frame-lookup-entry frame-slot lookup-proc lookup-type make-frame)
           (only (tr7-ada simple-packages) current-active-priority set-active-priority!)
           (only (tr7-ada runtime-values) compare-values record-descendant-of?)
           (only (tr7-ada controlled) finalize-controlled-in-frame! set-controlled-hooks!)
@@ -40,7 +40,7 @@
           (only (tr7-ada names) dotted-name)
           (only (tr7-ada hooks) hook-invoke hook-set! make-hook)
           (only (tr7-ada evaluator-types) derived-type-parent install-task-discriminants! resolve-type-spec)
-          (only (tr7-ada evaluator-calls) bind-arguments! call-closure perform-argument-copy-outs!)
+          (only (tr7-ada evaluator-calls) bind-arguments! call-closure perform-argument-copy-outs! resolve-params)
           (only (tr7-ada evaluator-statements) execute-body execute-statements)
           (only (tr7-ada evaluator-expression-indexing) eval-positional-values)
           (only (tr7-ada evaluator-overloads) tagged-distance)
@@ -151,6 +151,45 @@
       (finalize-task-frame! task)))
   (unmark-task-completing! task)
   (task-value-set-done! task #t))
+(define (collect-rename-targets tree acc)
+  (cond ((not (pair? tree)) acc)
+        ((and (symbol? (car tree))
+              (eq? (car tree) 'subprogram-rename)
+              (>= (length tree) 6))
+         (collect-rename-targets (cdr tree) (cons (list-ref tree 5) acc)))
+        (else
+         (collect-rename-targets
+          (cdr tree)
+          (collect-rename-targets (car tree) acc)))))
+
+(define (install-task-entry-procedures! type decls body frame env)
+  ;; Inside a task body an entry name is a callable subprogram when it is
+  ;; renamed (PROCEDURE E1 RENAMES E;).  Bind only the renamed entries so a
+  ;; plain entry call keeps its normal task-entry resolution.
+  (let ((targets (collect-rename-targets (cons decls body) '()))
+        (entries (task-type-entries type)))
+    (for-each
+     (lambda (entry)
+       (when (and (pair? entry)
+                  (eq? (car entry) 'entry-decl)
+                  (symbol? (cadr entry))
+                  (memq (cadr entry) targets))
+         (let* ((name (cadr entry))
+                (family (caddr entry))
+                (params (resolve-params (cadddr entry) env))
+                (params (if family
+                            (cons (list 'index 'in
+                                        (lookup-type 'integer env) #f)
+                                  params)
+                            params))
+                (proc (make-procedure
+                       name params #f '()
+                       (list 'rename
+                             (list 'task-entry-rename-current name))
+                       env)))
+           (define-proc! name proc (list frame)))))
+     (if (list? entries) entries '()))))
+
 (define (start-task! task)
   (if (or (task-value-done? task) (task-value-resume task))
       task
@@ -179,6 +218,7 @@
                          (task-env (cons frame (vector-ref body-info 2))))
                     (task-value-set-frame! task frame)
                     (install-task-discriminants! type frame)
+                    (install-task-entry-procedures! type decls body frame task-env)
                     (set-active-priority! activation-active)
                     (exec-declarations decls task-env)
                     (when (assq (type-name type) *task-type-priorities*)

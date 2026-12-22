@@ -90,6 +90,8 @@
              (else (eval-procedure-call (choose-complete-procedure complete)
                                         '() env)))))
     (else proc)))
+(define *name-resolution-failed* (list 'name-resolution-failed))
+
 (define (eval-name name env)
   (let ((location (lookup-object name env)))
     (if location
@@ -100,10 +102,35 @@
               (let ((type (lookup-type name env)))
                 (if type
                     type
-                    (ada-internal-error
-                     (string-append "undeclared identifier "
-                                    (symbol->string name)
-                                    " in " (display-to-string *current-stmt*))))))))))
+                    ;; A dotted object name may denote a nested record
+                    ;; component (X.R.C) even though only X is bound.
+                    (let ((resolved
+                           (and (symbol? name)
+                                (symbol-last-suffix name)
+                                (let ((prefix (package-parent-name name))
+                                      (suffix (symbol-last-suffix name)))
+                                  (and prefix
+                                       (guard (e (#t *name-resolution-failed*))
+                                         (cons #t
+                                               (eval-select
+                                                (list 'select
+                                                      (list 'name prefix)
+                                                      suffix)
+                                                env))))))))
+                      (cond
+                        ((eq? resolved *name-resolution-failed*)
+                         (ada-internal-error
+                          (string-append
+                           "undeclared identifier "
+                           (symbol->string name)
+                           " in " (display-to-string *current-stmt*))))
+                        (resolved (cdr resolved))
+                        (else
+                         (ada-internal-error
+                          (string-append
+                           "undeclared identifier "
+                           (symbol->string name)
+                           " in " (display-to-string *current-stmt*)))))))))))))
 (define (prefixed-prefix-info prefix-value env . expr-arg)
   (cond
     ((container-vector-value? prefix-value)
