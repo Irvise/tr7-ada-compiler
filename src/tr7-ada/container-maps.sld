@@ -29,26 +29,20 @@
 
 (define *map-package-registry* '())
 
-(define *map-reference-tampered* '())
+(define *map-reference-tampered* (make-hash-table eq? hash-by-identity))
 
 (define (reset-map-state!)
   (set! *map-package-registry* '())
-  (set! *map-reference-tampered* '()))
+  (set! *map-reference-tampered* (make-hash-table eq? hash-by-identity)))
 
 (define (map-ref-tampered? storage)
-  (and (memq storage *map-reference-tampered*) #t))
+  (and (hash-table-ref/default *map-reference-tampered* storage #f) #t))
 
 (define (map-mark-ref-tampered! storage)
-  (unless (memq storage *map-reference-tampered*)
-    (set! *map-reference-tampered*
-          (cons storage *map-reference-tampered*))))
+  (hash-table-set! *map-reference-tampered* storage #t))
 
 (define (map-clear-ref-tampered! storage)
-  (set! *map-reference-tampered*
-        (let loop ((s *map-reference-tampered*) (acc '()))
-          (cond ((null? s) (reverse acc))
-                ((eq? (car s) storage) (loop (cdr s) acc))
-                (else (loop (cdr s) (cons (car s) acc)))))))
+  (hash-table-delete! *map-reference-tampered* storage))
 
 (define (map-check-tampering! vec)
   (when (or (container-storage-tampered?

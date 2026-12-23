@@ -7,6 +7,7 @@
   (import
           (scheme base)
           (scheme char)
+          (srfi 69)
           (only (tr7-ada util) ada-internal-error caddr string-suffix?)
           (only (tr7-ada values) location-get location-set! make-cell make-procedure raise-constraint! raise-program-error! type-name)
           (only (tr7-ada types) make-access-type make-record-type record-field-location record-value-type record-value?)
@@ -19,10 +20,10 @@
 
 ;;; Ada.Containers.Indefinite_Holders
 
-(define *holder-tampered* '())
+(define *holder-tampered* (make-hash-table eq? hash-by-identity))
 
 (define (reset-holder-state!)
-  (set! *holder-tampered* '()))
+  (set! *holder-tampered* (make-hash-table eq? hash-by-identity)))
 
 (define (holder-info-type info) (vector-ref info 1))
 (define (holder-info-element-type info) (vector-ref info 2))
@@ -31,25 +32,20 @@
 (define (holder-info-access-type info) (vector-ref info 5))
 
 (define (holder-mark-tampered! holder)
-  (unless (memq holder *holder-tampered*)
-    (set! *holder-tampered* (cons holder *holder-tampered*))))
+  (hash-table-set! *holder-tampered* holder #t))
 
 (define (holder-clear-tampered! holder)
-  (set! *holder-tampered*
-        (let loop ((hs *holder-tampered*) (acc '()))
-          (cond ((null? hs) (reverse acc))
-                ((eq? (car hs) holder) (loop (cdr hs) acc))
-                (else (loop (cdr hs) (cons (car hs) acc)))))))
+  (hash-table-delete! *holder-tampered* holder))
 
 (define (holder-check-tampered! holder)
-  (when (memq holder *holder-tampered*)
+  (when (hash-table-ref/default *holder-tampered* holder #f)
     (raise-program-error! "container tampering detected")))
 
 (define (container-check-assignment-tamper! value)
   (when (and (record-value? value)
              (let ((name (symbol->string (type-name (record-value-type value)))))
                (string-suffix? ".holder" name))
-             (memq value *holder-tampered*))
+             (hash-table-ref/default *holder-tampered* value #f))
     (raise-program-error! "container tampering detected")))
 
 (define (holder-arg args info env)

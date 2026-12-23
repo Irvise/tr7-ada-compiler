@@ -177,6 +177,7 @@
     container-entry-store-node-rank
     container-entry-store-ref
     container-entry-store-set!
+    reset-entry-store-state!
     container-entry-store->vector
     container-items-lower-bound
     container-items-ref
@@ -190,6 +191,7 @@
     container-storage-set-items!
     container-storage-set-items-and-length!
     container-storage-set-length!
+    container-storage-ensure-backing!
     container-storage-tampered?
     container-storage-set-tampered!
     make-container-cursor-type
@@ -811,14 +813,19 @@
 (define (container-entry-store-hash-remove! state hash node)
   (let* ((buckets (vector-ref state 1))
          (bucket (hash-table-ref/default buckets hash '())))
-    (hash-table-set! buckets hash
-                     (let loop ((nodes bucket) (kept '()))
-                       (cond ((null? nodes) (reverse kept))
-                             ((eq? (car nodes) node)
-                              (loop (cdr nodes) kept))
-                             (else
-                              (loop (cdr nodes)
-                                    (cons (car nodes) kept))))))))
+    (if (null? bucket)
+        #f
+        (let ((remaining
+               (let loop ((nodes bucket) (kept '()))
+                 (cond ((null? nodes) (reverse kept))
+                       ((eq? (car nodes) node)
+                        (loop (cdr nodes) kept))
+                       (else
+                        (loop (cdr nodes)
+                              (cons (car nodes) kept)))))))
+          (if (null? remaining)
+              (hash-table-delete! buckets hash)
+              (hash-table-set! buckets hash remaining))))))
 
 ;; Attach a hash index to a store: entry-hash maps an entry to its hash
 ;; value.  The index follows every later insert, delete, replacement and
@@ -899,16 +906,65 @@
     (when state
       (vector-set! state 1 (make-hash-table eqv?)))))
 
+(define (entry-tree-update-sizes! root)
+  (let loop ((work (if root (list (cons 'visit root)) '())))
+    (when (pair? work)
+      (let ((task (car work))
+            (rest (cdr work)))
+        (if (eq? (car task) 'visit)
+            (let* ((node (cdr task))
+                   (left (entry-node-left node))
+                   (right (entry-node-right node))
+                   (more (cons (cons 'update node) rest))
+                   (more (if right (cons (cons 'visit right) more) more))
+                   (more (if left (cons (cons 'visit left) more) more)))
+              (loop more))
+            (begin
+              (entry-node-update-size! (cdr task))
+              (loop rest)))))))
+
+(define (entry-tree-build-from-vector entries n)
+  ;; Linear-time Cartesian-tree build from entries in sorted order.  Stack
+  ;; nodes have increasing priority from bottom to top; each new node adopts
+  ;; the popped suffix as its left subtree.
+  (if (= n 0)
+      #f
+      (let loop ((i 0) (stack '()) (root #f))
+        (if (>= i n)
+            (begin
+              (entry-tree-update-sizes! root)
+              (when root (entry-node-set-parent! root #f))
+              root)
+            (let* ((node (make-entry-node (vector-ref entries i)
+                                          #f #f
+                                          (entry-store-next-priority!)))
+                   (prio (entry-node-priority node)))
+              (let pop ((st stack) (last #f))
+                (if (and (pair? st)
+                         (> (entry-node-priority (car st)) prio))
+                    (pop (cdr st) (car st))
+                    (begin
+                      (if last (entry-node-set-left! node last))
+                      (if (pair? st)
+                          (begin
+                            (entry-node-set-right! (car st) node)
+                            (loop (+ i 1) (cons node st) root))
+                          (begin
+                            (entry-node-set-parent! node #f)
+                            (loop (+ i 1) (cons node st) node)))))))))))
+
 (define (container-entry-store->vector store)
   (entry-tree->vector (vector-ref store 1) (vector-ref store 2)))
 
 (define (container-entry-store-from-vector items n)
   (let ((store (make-container-entry-store #f 0)))
-    (let loop ((i 0))
-      (when (< i n)
-        (container-entry-store-insert! store i (vector-ref items i))
-        (loop (+ i 1))))
+    (when (> n 0)
+      (vector-set! store 1 (entry-tree-build-from-vector items n))
+      (vector-set! store 2 n))
     store))
+
+(define (reset-entry-store-state!)
+  (set! *entry-store-priority-state* 12345))
 
 (define (container-entry-store-map store proc)
   (let* ((n (vector-ref store 2))
@@ -981,6 +1037,22 @@
 (define (container-storage-set-length! v n)
   (if (>= (vector-length v) 5)
       (vector-set! v 4 n)))
+(define (container-storage-ensure-backing! storage needed)
+  ;; Grow the backing vector geometrically while preserving live entries.
+  (let* ((items (container-storage-items storage))
+         (cap (if (vector? items) (vector-length items) 0))
+         (len (container-storage-length storage)))
+    (when (> needed cap)
+      (let* ((new-cap (max needed 4 (if (= cap 0) 1 (* cap 2))))
+             (new (make-vector new-cap #f)))
+        (let loop ((i 0))
+          (when (< i len)
+            (vector-set! new i (vector-ref items i))
+            (loop (+ i 1))))
+        (container-storage-set-items-and-length! storage new len)
+        (when (> new-cap (container-storage-capacity storage))
+          (container-storage-set-capacity! storage new-cap)))))
+  storage)
 (define (container-storage-tampered? v)
   (and (>= (vector-length v) 4) (vector-ref v 3)))
 (define (container-storage-set-tampered! v flag)

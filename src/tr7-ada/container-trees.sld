@@ -18,6 +18,7 @@
   (import
           (scheme base)
           (scheme char)
+          (srfi 69)
           (only (tr7-ada util) caddr)
           (only (tr7-ada values) any location-get location-set! make-cell make-procedure procedure-value? raise-constraint! raise-program-error! type-name)
           (only (tr7-ada types) access-value? container-cursor-index container-cursor-storage container-cursor-value-type container-cursor-value? container-storage-items container-storage-length container-storage-set-items-and-length! container-storage-set-items! container-storage-set-length! container-storage-set-tampered! container-storage-tampered? container-storage? container-vector-storage container-vector-type-bounded? container-vector-value-type container-vector-value? make-access-type make-container-cursor-type make-container-cursor-value make-container-storage make-container-vector-type make-container-vector-value make-record-type make-record-value record-field-location)
@@ -31,25 +32,20 @@
 ;;; Ada.Containers.Multiway_Trees support
 
 (define *tree-package-registry* '())
-(define *tree-ref-tampered* '())
-;; Per-storage cached alive-node count (alist storage -> count or #f).
-(define *tree-alive-counts* '())
+(define *tree-ref-tampered* (make-hash-table eq? hash-by-identity))
+;; Per-storage cached alive-node count (identity hash table).
+(define *tree-alive-counts* (make-hash-table eq? hash-by-identity))
 
 (define (reset-tree-state!)
   (set! *tree-package-registry* '())
-  (set! *tree-ref-tampered* '())
-  (set! *tree-alive-counts* '()))
+  (set! *tree-ref-tampered* (make-hash-table eq? hash-by-identity))
+  (set! *tree-alive-counts* (make-hash-table eq? hash-by-identity)))
 
 (define (tree-alive-count-cached storage)
-  (let ((entry (assq storage *tree-alive-counts*)))
-    (and entry (cdr entry))))
+  (hash-table-ref/default *tree-alive-counts* storage #f))
 
 (define (tree-set-alive-count! storage count)
-  (let ((entry (assq storage *tree-alive-counts*)))
-    (if entry
-        (set-cdr! entry count)
-        (set! *tree-alive-counts*
-              (cons (cons storage count) *tree-alive-counts*)))))
+  (hash-table-set! *tree-alive-counts* storage count))
 
 (define (tree-note-alive-delta! storage delta)
   (let ((count (tree-alive-count-cached storage)))
@@ -69,18 +65,13 @@
 (define (tree-info-node-type info) (list-ref info 9))
 
 (define (tree-ref-tampered? storage)
-  (and (memq storage *tree-ref-tampered*) #t))
+  (and (hash-table-ref/default *tree-ref-tampered* storage #f) #t))
 
 (define (tree-mark-ref-tampered! storage)
-  (unless (memq storage *tree-ref-tampered*)
-    (set! *tree-ref-tampered* (cons storage *tree-ref-tampered*))))
+  (hash-table-set! *tree-ref-tampered* storage #t))
 
 (define (tree-clear-ref-tampered! storage)
-  (set! *tree-ref-tampered*
-        (let loop ((s *tree-ref-tampered*) (acc '()))
-          (cond ((null? s) (reverse acc))
-                ((eq? (car s) storage) (loop (cdr s) acc))
-                (else (loop (cdr s) (cons (car s) acc)))))))
+  (hash-table-delete! *tree-ref-tampered* storage))
 
 (define (tree-check-tampering! vec)
   (when (or (container-storage-tampered?
