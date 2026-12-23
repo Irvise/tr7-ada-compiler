@@ -261,7 +261,7 @@
      'random-uniform)
     ((member name '("ada.integer_text_io.get" "integer_io.get"
                     "ada.float_text_io.get" "float_io.get"
-                    "fixed_io.get" "decimal_io.get" "modular_io.get"))
+                    "fixed_io.get" "decimal_io.get" "modular_io.get" "enumeration_io.get"))
      'get)
     ((member name '("integer_io.put" "modular_io.put" "float_io.put"
                     "fixed_io.put" "decimal_io.put"

@@ -14,33 +14,178 @@
           (srfi 69)
           (only (tr7-ada util) ada-internal-error cadddr caddr)
           (only (tr7-ada state) *current-input-file* *data-error* *strings-length-error*)
-          (only (tr7-ada values) builtin-data builtin-name exact-integer-value? find-raw-entry location-get location-set! location-type make-bounded-value predefined-exception type-name)
-          (only (tr7-ada types) ada-image ada-integer-base-image pad-output-left scalar-high scalar-low scalar-type?)
-          (only (tr7-ada text-io) input-offset-for-line numeric-target-value parse-numeric-string-token render-floating-image text-file-input-char text-file-kind text-file-lines-view text-file-mode text-file-name text-file-position text-file-set-input-offset! text-file-set-position! text-file-sync-position! text-file? text-input-number text-io-read-line!)
+          (only (tr7-ada values) builtin-data builtin-name exact-integer-value? find-raw-entry location-get location-set! location-type make-bounded-value max-integer predefined-exception raise-constraint! type-name type-tag)
+          (only (tr7-ada types) ada-image ada-integer-base-image enum-high enum-literals enum-low enum-type? enum-value-index enum-value? make-enum-value pad-output-left scalar-base scalar-high scalar-low scalar-type?)
+          (only (tr7-ada text-io) input-offset-for-line numeric-target-value parse-numeric-string-token render-floating-image text-file-input-char text-file-kind text-file-open? text-file-lines-view text-file-mode text-file-name text-file-position text-file-set-input-offset! text-file-set-position! text-file-sync-position! text-file? text-file-read-token text-file-unread-char text-input-number text-io-read-line!)
+          (only (tr7-ada numeric-support) asan-flonum)
           (only (tr7-ada strings) make-unbounded string-lower-bound)
           (only (tr7-ada package-runtime) assoc-arg-expr assoc-value-expr calendar-split-named-arg-expr evaluate-raw-args find-raw-entry io-frame-default numeric-param write-put-target!)
           (only (tr7-ada evaluator-lvalues) eval-lvalue)
           (only (tr7-ada evaluator-operators) infer-expression-type)
           (only (tr7-ada evaluator-expressions) eval-expr)
+          (only (tr7-ada runtime-values) compare-values)
           )
   (begin
 
 (define (numeric-get-target-value proc item-location value)
   (let* ((data (and proc (builtin-data proc)))
          (kind (and (pair? data) (cadr data)))
-         (type (location-type item-location)))
-    (if (and (eq? kind 'modular)
-             (scalar-type? type)
-             (or (not (exact-integer-value? value))
-                 (and (scalar-low type)
-                      (< value (scalar-low type)))
-                 (and (scalar-high type)
-                      (> value (scalar-high type)))))
-        (raise (list 'ada-exception *data-error*
-                     "modular input outside base range"))
-        (numeric-target-value item-location value))))
+         (inst-type (and (pair? data) (caddr data)))
+         (type (location-type item-location))
+         (converted (numeric-target-value item-location value)))
+    (define (out-of-range? check-type)
+      (and (scalar-type? check-type)
+           (let ((low (scalar-low check-type))
+                 (high (scalar-high check-type)))
+             (or (and low (compare-values converted low <))
+                 (and high (compare-values converted high >))))))
+    (when (out-of-range? inst-type)
+      (if (memq kind '(float fixed decimal modular))
+          (raise (list 'ada-exception *data-error*
+                       "numeric input outside target range"))
+          (raise-constraint! "numeric input outside instantiated type")))
+    (when (out-of-range? type)
+      (raise-constraint! "numeric input outside item subtype"))
+    converted))
+
+(define (enum-token-match token type)
+  (let ((text (string-downcase token)))
+    (let loop ((lits (enum-literals type)) (index 0))
+      (cond
+        ((null? lits) #f)
+        ((let ((lit (car lits)))
+           (and (symbol? lit)
+                (string=? text (string-downcase (symbol->string lit)))))
+         (make-enum-value type index))
+        (else (loop (cdr lits) (+ index 1)))))))
+
+(define (read-enumeration-token-rest file chars)
+  (let ((ch (text-file-input-char file)))
+    (cond
+      ((not ch) (cons 'ok (list->string (reverse chars))))
+      ((or (char-alphabetic? ch) (char-numeric? ch))
+       (read-enumeration-token-rest file (cons ch chars)))
+      ((char=? ch #\_)
+       (let ((after (text-file-input-char file)))
+         (cond
+           ((not after)
+            (cons 'ok (list->string (reverse (cons ch chars)))))
+           ((char-whitespace? after)
+            (text-file-unread-char file)
+            (cons 'ok (list->string (reverse (cons ch chars)))))
+           ((or (char-alphabetic? after) (char-numeric? after))
+            (read-enumeration-token-rest file (cons ch (cons after chars))))
+           (else
+            (text-file-unread-char file)
+            (cons 'ok (list->string (reverse (cons ch chars))))))))
+      (else
+       (text-file-unread-char file)
+       (cons 'ok (list->string (reverse chars)))))))
+
+(define (read-enumeration-token file)
+  ;; Returns (cons status token) with status 'ok, 'invalid, or 'eof.
+  (let skip ()
+    (let ((ch (text-file-input-char file)))
+      (cond
+        ((not ch) (cons 'eof ""))
+        ((char-whitespace? ch) (skip))
+        ((char-alphabetic? ch)
+         (read-enumeration-token-rest file (list ch)))
+        ((char=? ch #\')
+         (let loop ((chars (list ch)))
+           (let ((next (text-file-input-char file)))
+             (cond
+               ((not next)
+                (cons 'ok (list->string (reverse chars))))
+               ((char-whitespace? next)
+                (text-file-unread-char file)
+                (cons 'ok (list->string (reverse chars))))
+               (else (loop (cons next chars)))))))
+        (else
+         (text-file-unread-char file)
+         (cons 'invalid ""))))))
+
+(define (execute-enumeration-get proc args env)
+  (let* ((data (builtin-data proc))
+         (type (caddr data))
+         (raw-first (and (pair? args) (assoc-value-expr (car args))))
+         (first-value (and raw-first (eval-expr raw-first env)))
+         (explicit-file? (and first-value (text-file? first-value)))
+         (explicit-source? (and first-value (string? first-value)))
+         (item-expr (assoc-arg-expr args 'item
+                                    (cond (explicit-file? 1)
+                                          (explicit-source? 1)
+                                          (else 0))))
+         (item-location (eval-lvalue item-expr env))
+         (last-expr (and explicit-source?
+                         (assoc-arg-expr args 'last 2))))
+    (let* ((read-result
+            (cond
+              (explicit-source?
+               (let* ((text first-value)
+                      (len (string-length text))
+                      (start (let loop ((i 0))
+                               (cond ((>= i len) i)
+                                     ((char-whitespace? (string-ref text i))
+                                      (loop (+ i 1)))
+                                     (else i)))))
+                 (if (>= start len)
+                     (cons 'eof "")
+                     (let* ((end (let loop ((i start))
+                                   (cond ((>= i len) i)
+                                         ((char-whitespace? (string-ref text i)) i)
+                                         (else (loop (+ i 1))))))
+                            (tok (substring text start end)))
+                       (when last-expr
+                         (location-set! (eval-lvalue last-expr env)
+                                        (+ (string-lower-bound text) (- end 1))))
+                       (cons 'ok tok)))))
+              (else
+               (let* ((file (if explicit-file? first-value
+                                *current-input-file*)))
+                 (when (and (text-file? file) (not (text-file-open? file)))
+                   (raise (list 'ada-exception
+                                (predefined-exception 'status_error)
+                                "Get: file is not open")))
+                 (read-enumeration-token file)))))
+           (status (car read-result))
+           (token (cdr read-result))
+           (value (and (eq? status 'ok) (enum-token-match token type))))
+      (cond
+        ((eq? status 'eof)
+         (raise (list 'ada-exception
+                      (predefined-exception 'end_error)
+                      "Get: end of file")))
+        ((eq? status 'invalid)
+         (raise (list 'ada-exception *data-error*
+                      "invalid enumeration input")))
+        ((not value)
+         (raise (list 'ada-exception *data-error*
+                      "invalid enumeration input")))
+        (else
+         (let* ((inst-type type)
+                (item-type (location-type item-location))
+                (index (enum-value-index value)))
+           (when (and (enum-type? inst-type)
+                      (or (< index (enum-low inst-type))
+                          (> index (enum-high inst-type))))
+             (raise (list 'ada-exception *data-error*
+                          "enumeration input outside instantiated type")))
+           (when (and (enum-type? item-type)
+                      (or (< index (enum-low item-type))
+                          (> index (enum-high item-type))))
+             (raise-constraint! "enumeration input outside item subtype"))
+           (location-set! item-location value)
+           #f))))))
 
 (define (execute-numeric-get proc args env)
+  (let* ((data (and proc (builtin-data proc)))
+         (kind (and (pair? data) (cadr data))))
+    (if (eq? kind 'enumeration)
+        (execute-enumeration-get proc args env)
+        (execute-numeric-get-numeric proc args env))))
+
+(define (execute-numeric-get-numeric proc args env)
   (let* ((raw-first (and (pair? args)
                          (assoc-value-expr (car args))))
          (first-value (and raw-first (eval-expr raw-first env)))
@@ -53,7 +198,18 @@
                           (cond (explicit-file? 1)
                                 (explicit-source? 1)
                                 (else 0))))
-         (item-location (eval-lvalue item-expr env)))
+         (item-location (eval-lvalue item-expr env))
+         (_width-check
+          (when (not explicit-source?)
+            (let ((width-expr
+                   (assoc-arg-expr args 'width
+                                   (+ (cond (explicit-file? 1) (else 0)) 1))))
+              (when width-expr
+                (let ((width (eval-expr width-expr env)))
+                  (when (or (not (exact-integer-value? width))
+                            (< width 0) (> width max-integer))
+                    (raise-constraint!
+                     "numeric Get Width out of range"))))))))
     (cond
       (explicit-source?
        (let* ((last-expr (assoc-arg-expr args 'last 2))
@@ -61,9 +217,12 @@
               (value (car parsed))
               (end-index (cdr parsed))
               (lower (string-lower-bound first-value)))
-         (when value
-           (location-set! item-location
-                          (numeric-get-target-value proc item-location value)))
+         (if value
+             (location-set! item-location
+                            (numeric-get-target-value proc item-location value))
+             (raise (list 'ada-exception
+                          (predefined-exception 'end_error)
+                          "Get: end of file")))
          (when last-expr
            (let ((last-location (eval-lvalue last-expr env)))
              (location-set!
@@ -74,11 +233,51 @@
       (else
        (let* ((file (if explicit-file? first-value
                         *current-input-file*))
+              (_ (when (and (text-file? file) (not (text-file-open? file)))
+                   (raise (list 'ada-exception
+                                (predefined-exception 'status_error)
+                                "Get: file is not open"))))
               (value (text-input-number file)))
-         (when value
-           (location-set! item-location
-                          (numeric-get-target-value proc item-location value)))
+         (if value
+             (location-set! item-location
+                            (numeric-get-target-value proc item-location value))
+             (raise (list 'ada-exception
+                          (predefined-exception 'end_error)
+                          "Get: end of file")))
          #f)))))
+
+(define (numeric-check-param value name)
+  (when (or (not (exact-integer-value? value))
+            (< value 0) (> value max-integer))
+    (raise-constraint! (string-append name " out of range")))
+  value)
+
+(define (numeric-put-item-value kind type item)
+  (if (eq? kind 'enumeration)
+      (begin
+        (when (and (enum-type? type)
+                   (or (not (enum-value? item))
+                       (< (enum-value-index item) (enum-low type))
+                       (> (enum-value-index item) (enum-high type))))
+          (raise-constraint! "enumeration Put item out of range"))
+        item)
+  (let ((value (if (and (pair? type) (eq? (type-tag type) 'scalar)
+                        (eq? (scalar-base type) 'float))
+                   (asan-flonum item)
+                   (if (and (number? item) (exact? item)) item (round item)))))
+    (when (scalar-type? type)
+      (let ((low (scalar-low type))
+            (high (scalar-high type)))
+        (when (or (and low (compare-values value low <))
+                  (and high (compare-values value high >)))
+          (raise-constraint! "numeric Put item out of range"))))
+    (if (memq kind '(float fixed decimal)) value
+        (if (exact-integer-value? value) value (round value))))))
+
+(define (pad-output-right text width)
+  (if (>= (string-length text) width)
+      text
+      (string-append text (make-string (- width (string-length text)) #\space))))
 
 (define (execute-numeric-put proc args env)
   (let* ((data (builtin-data proc))
@@ -101,49 +300,64 @@
          (param-base (+ item-position 1)))
     (if (not item-entry)
         (ada-internal-error "numeric Put needs an item"))
-    (let* ((item (cdr item-entry))
+    (let* ((item (numeric-put-item-value kind type (cdr item-entry)))
            (to-mode (and to-entry #t))
            (target (cond (to-entry (cdr to-entry))
                          (file-entry (cdr file-entry))
                          (else #f)))
+           (width (if to-mode
+                      (string-length target)
+                      (numeric-check-param
+                       (numeric-param entries 'width param-base
+                                      (io-frame-default frame 'default_width 11))
+                       "Put Width")))
+           (base (if (memq kind '(integer modular))
+                     (numeric-param entries 'base
+                                    (if to-mode param-base (+ param-base 1))
+                                    (io-frame-default frame 'default_base 10))
+                     #f))
+           (_ (when base
+                (when (or (not (exact-integer-value? base))
+                          (< base 2) (> base 16))
+                  (raise-constraint! "Put Base out of range"))))
+           (validated-width
+            (if to-mode width (numeric-check-param width "Put Width")))
+           (fore (if (memq kind '(enumeration integer modular)) #f
+                     (numeric-check-param
+                      (numeric-param entries 'fore param-base
+                                     (if to-mode 1
+                                         (io-frame-default frame 'default_fore 2)))
+                      "Put Fore")))
+           (aft (if (memq kind '(enumeration integer modular)) #f
+                    (numeric-check-param
+                     (numeric-param entries 'aft (+ param-base 1)
+                                    (io-frame-default frame 'default_aft 6))
+                     "Put Aft")))
+           (exp (if (memq kind '(enumeration integer modular)) #f
+                    (numeric-check-param
+                     (numeric-param entries 'exp (+ param-base 2)
+                                    (io-frame-default frame 'default_exp 0))
+                     "Put Exp")))
            (image
-            (case kind
-              ((integer modular)
-               (let* ((width (if to-mode
-                                 (string-length (cdr to-entry))
-                                 (numeric-param
-                                  entries 'width param-base
-                                  (io-frame-default frame 'default_width 11))))
-                      (base (numeric-param
-                             entries 'base (+ param-base 1)
-                             (io-frame-default frame 'default_base 10)))
-                      (text (ada-integer-base-image item base)))
-                 (if to-mode (pad-output-left text width)
-                     (pad-output-left text width))))
-              ((enumeration)
-               (let* ((width (numeric-param
-                              entries 'width param-base
-                              (io-frame-default frame 'default_width 0)))
-                      (text (ada-image item type)))
-                 (pad-output-left text width)))
+            (cond
+              ((memq kind '(integer modular))
+               (let ((text (ada-integer-base-image item base)))
+                 (if to-mode
+                     (pad-output-left text validated-width)
+                     (pad-output-left text validated-width))))
+              ((eq? kind 'enumeration)
+               (let ((text (ada-image item type)))
+                 (if to-mode
+                     (pad-output-right text validated-width)
+                     (pad-output-left text validated-width))))
               (else
-               (let* ((fore
-                       (numeric-param
-                        entries 'fore param-base
-                        (if to-mode 1
-                            (io-frame-default frame 'default_fore 2))))
-                      (aft
-                       (numeric-param
-                        entries 'aft (+ param-base 1)
-                        (io-frame-default frame 'default_aft 6)))
-                      (exp
-                       (numeric-param
-                        entries 'exp (+ param-base 2)
-                        (io-frame-default frame 'default_exp 0))))
-                 (render-floating-image item fore aft exp))))))
-      (if to-mode
-          (write-put-target! target image)
-          (write-put-target! target image)))))
+               (render-floating-image item fore aft exp)))))
+      ;; Parameter checks precede the file-status check.
+      (when (and (text-file? target) (not (text-file-open? target)))
+        (raise (list 'ada-exception
+                     (predefined-exception 'status_error)
+                     "Put: file is not open")))
+      (write-put-target! target image))))
 
 (define (execute-wide-text-get args env)
   (let* ((raw-first (and (pair? args) (assoc-value-expr (car args))))

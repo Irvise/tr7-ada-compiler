@@ -19,6 +19,7 @@
           (scheme file)
           (only (tr7-ada util) ada-internal-error)
           (only (tr7-ada state) *data-error*)
+          (only (tr7-ada numeric-support) asan-flonum)
           (only (tr7-ada values) builtin location-type make-cell type-tag)
           (only (tr7-ada types) decimal-aft pad-output-left scalar-base scalar-delta scalar-digits scalar-high scalar-low scalar-type?)
           (only (tr7-ada env) define-object! define-proc! lookup-type)
@@ -64,7 +65,7 @@
 
 (define (format-fixed-render value aft fore)
   (let* ((factor (expt 10 (max aft 0)))
-         (scaled (exact (round (* (inexact value) factor))))
+         (scaled (exact (round (* (asan-flonum value) factor))))
          (negative? (< scaled 0))
          (abs-scaled (abs scaled))
          (int-part (quotient abs-scaled factor))
@@ -79,16 +80,17 @@
         (string-append padded-before "."))))
 
 (define (scientific-parts value aft)
-  (if (= value 0)
+  (let ((value (asan-flonum value)))
+  (if (= value 0.0)
       (cons 0.0 0)
-      (let* ((magnitude (abs (inexact value)))
+      (let* ((magnitude (abs value))
              (exponent
               (let loop ((e 0) (m magnitude))
                 (cond
                   ((>= m 10.0) (loop (+ e 1) (/ m 10.0)))
                   ((< m 1.0) (loop (- e 1) (* m 10.0)))
                   (else e))))
-             (mantissa (/ (inexact value)
+             (mantissa (/ value
                           (scale-power10 1.0 exponent)))
              (factor (expt 10 (max aft 0)))
              (rounded (/ (round (* mantissa factor)) factor)))
@@ -97,7 +99,7 @@
            (cons (/ rounded 10.0) (+ exponent 1)))
           ((and (not (= rounded 0.0)) (< (abs rounded) 1.0))
            (cons (* rounded 10.0) (- exponent 1)))
-          (else (cons rounded exponent))))))
+          (else (cons rounded exponent)))))))
 
 (define (format-scientific-render value aft fore exp-field)
   (let* ((parts (scientific-parts value aft))
@@ -193,13 +195,12 @@
               (lambda (args) #f)
               data)
      (list frame))
-    (when (memq kind '(integer modular float fixed decimal))
-      (define-proc!
-       'get
-       (builtin (string-append (symbol->string suffix) ".get")
-                (lambda (args) #f)
-                data)
-       (list frame)))
+    (define-proc!
+     'get
+     (builtin (string-append (symbol->string suffix) ".get")
+              (lambda (args) #f)
+              data)
+     (list frame))
     (define-proc!
      'new_line
      (builtin "text_io_child.new_line"

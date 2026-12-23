@@ -366,3 +366,17 @@ Completed a second low-risk extraction/cleanup pass:
   package alias.
 - Verified 351 differential + 351 Guile smoke, 1,113 curated ACATS on both
   hosts, and 357 Ada 83 subset tests on both hosts.
+
+## 2026-12-23 -- Ada 83 numeric and enumeration Text_IO batch
+
+- Expanded the verified Ada 83 ACATS subset from 357 to 397 entries on both
+  TR7 and Guile.
+- Numeric child IO overloads (`Integer_IO`, `Float_IO`, `Fixed_IO`,
+  `Modular_IO`, `Enumeration_IO`) are selected by argument type/category
+  rather than being shadowed by `Text_IO` procedures.
+- Added missing `Field` predefined subtype, numeric `Get`/`Put` width/base/
+  fore/aft/exp validation and range checks, status checks for closed files,
+  exact-rational float formatting via `asan-flonum`, and enumeration
+  `Get`/`Put` token/lexical handling and subtype checks.
+- Verified 351 differential + 351 Guile smoke, 1,113 curated ACATS on both
+  hosts, and 397 Ada 83 subset tests on both hosts.

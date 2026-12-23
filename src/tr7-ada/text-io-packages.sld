@@ -36,6 +36,9 @@
     (define-type! 'positive_count
                  (make-scalar-type 'positive_count 'integer 1 max-integer)
                  (list frame))
+    (define-type! 'field
+                 (make-scalar-type 'field 'integer 0 max-integer)
+                 (list frame))
     (define-type! 'file_mode mode-type (list frame))
     (define-object! 'in_file
                     (make-cell mode-type #f (make-enum-value mode-type 0))
