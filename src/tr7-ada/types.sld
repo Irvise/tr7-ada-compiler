@@ -1053,10 +1053,19 @@
      (vector-ref *character-names-128* (- code 128)))
     (else #f)))
 
+(define (graphic-character? c)
+  (let ((code (char->integer c)))
+    (or (and (>= code 32) (<= code 126))
+        (and (>= code 160) (<= code 255)))))
+
 (define (ada-character-image c)
   (let* ((code (char->integer c))
          (name (character-name-for-code code)))
-    (if name name (string-append "'" (string c) "'"))))
+    ;; Graphic characters (including space) are quoted; only non-graphic
+    ;; positions use their Ada name.
+    (if (and name (not (graphic-character? c)))
+        name
+        (string-append "'" (string c) "'"))))
 
 (define (ada-wide-character-image c)
   (let* ((code (char->integer c))
@@ -1195,7 +1204,8 @@
   (let ((magnitude (max (abs (or low 0)) (abs (or high 0)))))
     (let loop ((value magnitude) (digits 1))
       (if (< value 10)
-          (if (and low (< low 0)) (+ digits 1) digits)
+          ;; One column is always reserved for the sign (a space or '-').
+          (+ digits 1)
           (loop (/ value 10) (+ digits 1))))))
 
 (define (decimal-aft delta)
@@ -1203,7 +1213,7 @@
       0
       (let loop ((value (/ 1.0 delta)) (digits 0))
         (if (<= value 1.0)
-            (if (= value 1.0) digits (max 0 digits))
+            (max 1 digits)
             (loop (/ value 10.0) (+ digits 1))))))
 
 

@@ -77,6 +77,35 @@
   (if (null? arg-exprs)
       base
       (eval-expr (cadr (car arg-exprs)) env)))
+
+(define (trim-spaces text)
+  ;; 'Value ignores surrounding spaces, but not other whitespace such as HT.
+  (let ((n (string-length text)))
+    (let loop ((start 0))
+      (if (and (< start n) (char=? (string-ref text start) #\space))
+          (loop (+ start 1))
+          (let loop2 ((end n))
+            (if (and (> end start)
+                     (char=? (string-ref text (- end 1)) #\space))
+                (loop2 (- end 1))
+                (substring text start end)))))))
+
+(define (attribute-discrete-argument base arg-exprs env)
+  ;; For 'Succ/'Pred the argument has the prefix type.  Resolve an
+  ;; enumeration literal against that type instead of the last homograph.
+  (if (null? arg-exprs)
+      base
+      (let* ((expr (cadr (car arg-exprs)))
+             (literal (and (pair? expr)
+                           (memq (car expr) '(name char))
+                           (cadr expr))))
+        (if (and literal (enum-type? base))
+            (let loop ((literals (enum-literals base)) (index 0))
+              (cond ((null? literals) (eval-expr expr env))
+                    ((equal? (car literals) literal)
+                     (make-enum-value base index))
+                    (else (loop (cdr literals) (+ index 1)))))
+            (eval-expr expr env)))))
 (define (static-predicate-candidates pred)
   (let* ((expr (vector-ref pred 1))
          (env (vector-ref pred 2))
@@ -457,6 +486,7 @@
        (let ((text (attribute-argument base arg-exprs env)))
          (if (not (string? text))
              (ada-internal-error "'Value requires a string"))
+         (set! text (trim-spaces text))
          (cond
            ((enum-type? base)
             (let loop ((literals (enum-literals base)) (i 0))
@@ -465,10 +495,15 @@
                     ((and (symbol? (car literals))
                           (string-ci=? text (symbol->string (car literals))))
                      (make-enum-value base i))
-                    ((and (char? (car literals))
-                          (or (string-ci=? text (string (car literals)))
-                              (string-ci=? text (ada-character-image (car literals)))))
-                     (make-enum-value base i))
+                    ((char? (car literals))
+                     (let ((image (ada-character-image (car literals))))
+                       (if (or (string=? text (string (car literals)))
+                               (if (and (> (string-length image) 0)
+                                        (char=? (string-ref image 0) #\'))
+                                   (string=? text image)
+                                   (string-ci=? text image)))
+                           (make-enum-value base i)
+                           (loop (cdr literals) (+ i 1)))))
                     (else (loop (cdr literals) (+ i 1))))))
            ((and (scalar-type? base) (eq? (scalar-base base) 'integer))
             (parse-ada-integer-value text))
@@ -603,7 +638,10 @@
                   (decimal-fore (scalar-low base) (scalar-high base))
                   0))
       ((aft) (if (scalar-type? base)
-                 (decimal-aft (scalar-delta base))
+                 (decimal-aft
+                  (asan-flonum-if-number
+                   (or (scalar-delta base)
+                       (scalar-small-delta base))))
                  0))
       ((digits)
        (cond
@@ -794,7 +832,7 @@
                 n)
                (else (ada-internal-error "'Val requires a scalar type")))))
       ((succ)
-       (let ((value (attribute-argument base arg-exprs env)))
+       (let ((value (attribute-discrete-argument base arg-exprs env)))
          (cond ((boolean-value? value) (if value (raise-constraint! "'Succ out of range") #t))
                ((char? value)
                 (let* ((type (cond ((and (scalar-type? base)
@@ -838,7 +876,7 @@
              x
              y)))
       ((pred)
-       (let ((value (attribute-argument base arg-exprs env)))
+       (let ((value (attribute-discrete-argument base arg-exprs env)))
          (cond ((boolean-value? value) (if value #f (raise-constraint! "'Pred out of range")))
                ((char? value)
                 (let* ((type (cond ((and (scalar-type? base)
