@@ -513,6 +513,6 @@ Completed a second low-risk extraction/cleanup pass:
   actuals (`c67002a`, `c67002b`, `c67002c`, `c67002d`, `c67002e`).
 - Resolved generic formal subprogram qualification/visibility and scalar
   equality redefinition rules (`c67005b`, `c67005d`).
-- Expanded the verified Ada 83 subset from 448 to 552 tests on TR7 and Guile
-  after rerunning the unlisted failure set and adding newly passing
-  tasking/equality tests.
+- Raised `TASKING_ERROR` when an entry call cannot be accepted because the
+  target completes or is aborted (`c95040a`, `c95040b`).
+- Expanded the verified Ada 83 subset from 448 to 554 tests on TR7 and Guile.

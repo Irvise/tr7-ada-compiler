@@ -951,6 +951,10 @@
                               (complete-task! task)
                               (*task-return* 'done))))))))))
             (leave-rendezvous! saved-task)
+            (when (or (task-value-done? task) (task-completing? task))
+              (raise (list 'ada-exception
+                           (predefined-exception 'tasking_error)
+                           "entry call on terminated task")))
             (cond
              ((and saved-task
                    (or (task-value-waiting? task)
