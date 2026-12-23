@@ -274,6 +274,35 @@
                         (list (map caddr params) ret)))
             env)))))
 
+(define (attribute-default-actual-procedure expr formal formal-env)
+  (and (pair? expr)
+       (eq? (car expr) 'attr)
+       (>= (length formal) 5)
+       (let* ((unconstrain
+               (lambda (type)
+                 (if (and (pair? type)
+                          (or (scalar-type? type) (enum-type? type)))
+                     (subtype-ultimate-base type)
+                     type)))
+              (params
+               (map (lambda (p)
+                      (list (car p) (cadr p)
+                            (unconstrain (caddr p))
+                            (cadddr p)))
+                    (resolve-params (list-ref formal 3) formal-env)))
+              (ret-raw (car (cddddr formal)))
+              (ret (and ret-raw
+                        (unconstrain
+                         (resolve-type-spec ret-raw formal-env))))
+              (base-expr (cadr expr))
+              (attr (caddr expr))
+              (arg-asts
+               (map (lambda (p) (list 'pos (list 'name (car p)))) params))
+              (attr-expr (list 'attr base-expr attr arg-asts)))
+         (make-procedure
+          (cadr formal) params ret '()
+          (list (list 'return attr-expr))
+          formal-env))))
 (define (resolve-formal-subprogram-actual expr formal actual-env formal-env)
   ;; Try the value-based actuals first; a standard operator is the fallback
   ;; when no visible user-defined operator matches the formal profile.
@@ -283,6 +312,8 @@
        (task-entry-actual-procedure expr formal formal-env actual-env) formal formal-env)
       (select-formal-subprogram-actual
        (resolve-generic-actual-subprogram expr actual-env) formal formal-env)
+      (select-formal-subprogram-actual
+       (attribute-default-actual-procedure expr formal formal-env) formal formal-env)
       (select-formal-subprogram-actual
        (operator-actual-procedure expr formal formal-env) formal formal-env)))
 

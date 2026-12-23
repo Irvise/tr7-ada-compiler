@@ -527,4 +527,7 @@ Completed a second low-risk extraction/cleanup pass:
   subprograms and bound instantiated self-names in generic bodies (`c83030a`); also added newly passing `c9a011a`.
 - Parsed expression-based generic subprogram defaults, including operator
   symbols and character literals (`cc1307a`, `cc1307b`).
-- Expanded the verified Ada 83 subset from 448 to 562 tests on TR7 and Guile.
+- Supported attribute-function defaults for generic formal subprograms and
+  allowed overloaded subprogram declarations in declaration legality checks
+  (`cc1302a`).
+- Expanded the verified Ada 83 subset from 448 to 563 tests on TR7 and Guile.

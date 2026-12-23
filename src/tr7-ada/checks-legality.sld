@@ -133,18 +133,37 @@
                              (symbol->string (car profile)) "'"))
              profiles))))))
 
+(define (overloadable-declaration? decl)
+  (and (pair? decl)
+       (memq (car decl)
+             '(subprogram subprogram-forward subprogram-rename
+               generic-subprogram-decl entry-decl))))
 (define (static-check-decl-list decls outer-constants)
   (let ((table
          (let loop ((ds decls) (table '()))
            (if (null? ds)
                table
-               (loop (cdr ds)
-                     (let name-loop ((names (declared-names (car ds)))
-                                     (t table))
-                       (if (null? names)
-                           t
-                           (name-loop (cdr names)
-                                      (add-declared-name t (car names))))))))))
+               (let ((decl (car ds)))
+                 (loop (cdr ds)
+                       (let name-loop ((names (declared-names decl))
+                                       (t table))
+                         (if (null? names)
+                             t
+                             (let* ((name (car names))
+                                    (entry (assq name t)))
+                               (name-loop
+                                (cdr names)
+                                (if (and entry
+                                         (overloadable-declaration? decl)
+                                         (memq (cdr entry)
+                                               '(subprogram subprogram-forward
+                                                 subprogram-rename
+                                                 generic-subprogram-decl
+                                                 entry-decl)))
+                                    t
+                                    (if entry
+                                        (add-declared-name t name)
+                                        (cons (cons name (car decl)) t)))))))))))))
     (let loop ((ds decls) (constants outer-constants) (profiles '()))
       (if (null? ds)
           constants
