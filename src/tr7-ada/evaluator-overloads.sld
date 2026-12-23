@@ -60,8 +60,6 @@
     (let loop ((ps procs) (acc '()))
       (cond ((null? ps) (reverse acc))
             ((builtin? (car ps)) (loop (cdr ps) (cons (car ps) acc)))
-            ((operator-rename-to-predefined? (car ps))
-             (loop (cdr ps) acc))
             ((= (length (procedure-params (car ps))) arity)
              (loop (cdr ps) (cons (car ps) acc)))
             (else (loop (cdr ps) acc))))))

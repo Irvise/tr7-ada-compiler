@@ -465,4 +465,7 @@ Completed a second low-risk extraction/cleanup pass:
   locations for renamed access designators (`c85005f`).
 - Fixed generic-package self-name visibility and formal-procedure
   overloads inside generic bodies (`c94008d`).
-- Expanded the verified Ada 83 subset from 448 to 489 tests on TR7 and Guile.
+- Used expected prefix types for attribute operands/results, restored
+  user-defined operator renames in overload dispatch, and typed enum
+  equality literals (`c87b07a`-`c87b07e`, `c87b32a`, `c87b14d`, `c87b44a`).
+- Expanded the verified Ada 83 subset from 448 to 497 tests on TR7 and Guile.

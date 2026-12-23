@@ -13,8 +13,8 @@
           (only (tr7-ada util) ada-internal-error cadddr caddr string-ci=? string-trim-whitespace)
           (only (tr7-ada state) *current-task* *current-task-entry* *task-pending-calls* object-address-value)
           (only (tr7-ada numeric-support) asan-flonum asan-flonum-if-number flonum-ulp)
-          (only (tr7-ada values) any boolean-value? builtin? exact-integer-value? location-accessibility location-get location-type make-cell make-procedure number-value? overload-set-procs overload-set? procedure-params procedure-return procedure-value? raise-constraint! symbol-append type-name)
-          (only (tr7-ada types) access-value? ada-character-image ada-character-value ada-image ada-wide-character-image array-element-type array-type-dims array-type? array-value-dims array-value? class-wide-type? decimal-aft decimal-fore dereference-access dim-count dim-unbounded? discrete-position discriminated-record-type? enum-base-name enum-high enum-literals enum-low enum-type? enum-value-index enum-value-type enum-value? integer-type-width make-access-type make-access-value make-class-wide-type make-enum-type make-enum-value make-scalar-float-full make-scalar-type-constrained null-access? private-type? protected-value-type protected-value? record-constraints record-type-constrained? record-type? record-value-constrained? record-value-fields record-value-tag record-value-type record-value? scalar-base scalar-base-delta scalar-base-digits scalar-base-high scalar-base-low scalar-delta scalar-digits scalar-high scalar-low scalar-small-delta scalar-type? string-high string-low string-type? task-type-entries task-type? task-value-done? task-value-type task-value?)
+          (only (tr7-ada values) any boolean-value? builtin? exact-integer-value? location-accessibility location-get location-type make-cell make-procedure max-integer min-integer number-value? overload-set-procs overload-set? procedure-params procedure-return procedure-value? raise-constraint! symbol-append type-name)
+          (only (tr7-ada types) access-value? ada-character-image ada-character-value ada-image ada-wide-character-image array-element-type array-type-dims array-type? array-value-dims array-value? class-wide-type? decimal-aft decimal-fore dereference-access dim-count dim-unbounded? discrete-position discriminated-record-type? enum-base-name enum-high enum-literals enum-low enum-type? enum-value-index enum-value-type enum-value? integer-type-width make-access-type make-access-value make-class-wide-type make-enum-type make-enum-value make-scalar-float-full make-scalar-type make-scalar-type-constrained make-string-type null-access? private-type? protected-value-type protected-value? record-constraints record-type-constrained? record-type? record-value-constrained? record-value-fields record-value-tag record-value-type record-value? scalar-base scalar-base-delta scalar-base-digits scalar-base-high scalar-base-low scalar-delta scalar-digits scalar-high scalar-low scalar-small-delta scalar-type? string-high string-low string-type? task-type-entries task-type? task-value-done? task-value-type task-value?)
           (only (tr7-ada env) lookup-object lookup-proc lookup-type nearest-name-kind)
           (only (tr7-ada simple-packages) make-registered-tag tag-name-for-type tag-type?)
           (only (tr7-ada strings) string-lower-bound string-upper-bound)
@@ -31,6 +31,7 @@
 (define *convert-value-hook* (make-hook "evaluator-attributes convert-value"))
 (define *default-value-hook* (make-hook "evaluator-attributes default-value"))
 (define *eval-expr-hook* (make-hook "evaluator-attributes eval-expr"))
+(define *eval-expr-typed-hook* (make-hook "evaluator-attributes eval-expr-typed"))
 (define *fresh-anonymous-type-name-hook* (make-hook "evaluator-attributes fresh-anonymous-type-name"))
 (define *infer-expression-type-hook* (make-hook "evaluator-attributes infer-expression-type"))
 (define *location-of-object-hook* (make-hook "evaluator-attributes location-of-object"))
@@ -43,6 +44,7 @@
 (define (convert-value type value env strict) (hook-invoke *convert-value-hook* type value env strict))
 (define (default-value type) (hook-invoke *default-value-hook* type))
 (define (eval-expr expr env) (hook-invoke *eval-expr-hook* expr env))
+(define (eval-expr-typed expr env expected) (hook-invoke *eval-expr-typed-hook* expr env expected))
 (define (fresh-anonymous-type-name) (hook-invoke *fresh-anonymous-type-name-hook*))
 (define (infer-expression-type expr env) (hook-invoke *infer-expression-type-hook* expr env))
 (define (location-of-object expr env) (hook-invoke *location-of-object-hook* expr env))
@@ -51,11 +53,12 @@
 (define (task-completing? task) (hook-invoke *task-completing?-hook* task))
 (define (value-satisfies-static-predicates? type value) (hook-invoke *value-satisfies-static-predicates?-hook* type value))
 
-(define (set-evaluator-attributes-hooks! call-closure convert-value default-value eval-expr fresh-anonymous-type-name infer-expression-type location-of-object modulus-for-type static-predicates-for task-completing? value-satisfies-static-predicates?)
+(define (set-evaluator-attributes-hooks! call-closure convert-value default-value eval-expr eval-expr-typed fresh-anonymous-type-name infer-expression-type location-of-object modulus-for-type static-predicates-for task-completing? value-satisfies-static-predicates?)
   (hook-set! *call-closure-hook* call-closure)
   (hook-set! *convert-value-hook* convert-value)
   (hook-set! *default-value-hook* default-value)
   (hook-set! *eval-expr-hook* eval-expr)
+  (hook-set! *eval-expr-typed-hook* eval-expr-typed)
   (hook-set! *fresh-anonymous-type-name-hook* fresh-anonymous-type-name)
   (hook-set! *infer-expression-type-hook* infer-expression-type)
   (hook-set! *location-of-object-hook* location-of-object)
@@ -67,7 +70,9 @@
 (define (attribute-dimension arg-exprs env)
   (if (null? arg-exprs)
       1
-      (let ((value (eval-expr (cadr (car arg-exprs)) env)))
+      (let ((value (eval-expr-typed
+                    (cadr (car arg-exprs)) env
+                    (predefined-integer-type))))
         (if (exact-integer-value? value) value 1))))
 (define (dimension-at dims n)
   (if (or (< n 1) (> n (length dims)))
@@ -77,6 +82,21 @@
   (if (null? arg-exprs)
       base
       (eval-expr (cadr (car arg-exprs)) env)))
+(define (attribute-argument-typed base arg-exprs env expected)
+  (if (null? arg-exprs)
+      base
+      (eval-expr-typed (cadr (car arg-exprs)) env expected)))
+(define (predefined-integer-type)
+  (make-scalar-type 'integer 'integer min-integer max-integer))
+(define (predefined-string-type)
+  (make-string-type 'string 1 #f))
+(define (attribute-base-type base)
+  (if (and (pair? base) (scalar-type? base))
+      (make-scalar-type-constrained
+       (type-name base) (scalar-base base)
+       (scalar-base-low base) (scalar-base-high base)
+       (scalar-base-low base) (scalar-base-high base))
+      base))
 
 (define (trim-spaces text)
   ;; 'Value ignores surrounding spaces, but not other whitespace such as HT.
@@ -126,7 +146,12 @@
                               (make-enum-value base index))))
                          (make-enum-value base index)))
                     (else (loop (cdr literals) (+ index 1)))))
-            (eval-expr expr env)))))
+            (eval-expr-typed
+             expr env
+             (if (and (pair? base)
+                      (or (scalar-type? base) (enum-type? base)))
+                 (attribute-base-type base)
+                 #f))))))
 (define (static-predicate-candidates pred)
   (let* ((expr (vector-ref pred 1))
          (env (vector-ref pred 2))
@@ -358,7 +383,12 @@
              (if rep rep (tag-name-for-type base)))
            (ada-internal-error "'External_Tag requires a tagged type")))
       ((image)
-       (let ((value (attribute-argument base arg-exprs env)))
+       (let ((value (attribute-argument-typed
+                     base arg-exprs env
+                     (if (and (pair? base0)
+                              (or (scalar-type? base0) (enum-type? base0)))
+                         (attribute-base-type base0)
+                         #f))))
          (if (and (char? value)
                   (pair? base0)
                   (scalar-type? base0)
@@ -513,7 +543,8 @@
                             (eval-expr (cadr (car arg-exprs)) env)
                             env #t))))
       ((value)
-       (let ((text (attribute-argument base arg-exprs env)))
+       (let ((text (attribute-argument-typed
+                    base arg-exprs env (predefined-string-type))))
          (if (not (string? text))
              (ada-internal-error "'Value requires a string"))
          (set! text (trim-spaces text))
@@ -837,9 +868,7 @@
          (if entry (cadddr entry)
              (max 0 (- (value-size-bits base) 1)))))
       ((pos)
-       (let ((value (if (enum-type? base)
-                        (attribute-discrete-argument base arg-exprs env)
-                        (attribute-argument base arg-exprs env))))
+       (let ((value (attribute-discrete-argument base arg-exprs env)))
          (cond ((char? value) (char->integer value))
                ((boolean-value? value) (if value 1 0))
                ((enum-value? value) (enum-value-index value))
@@ -848,7 +877,8 @@
       ((val)
        (let ((n (if (null? arg-exprs)
                     base
-                    (eval-expr (cadr (car arg-exprs)) env))))
+                    (eval-expr-typed (cadr (car arg-exprs)) env
+                                     (predefined-integer-type)))))
          (cond ((char? base) (guard (e (#t (raise-constraint! "'Val out of range"))) (integer->char n)))
                ((and (scalar-type? base)
                      (eq? (scalar-base base) 'boolean))

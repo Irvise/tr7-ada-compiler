@@ -352,7 +352,7 @@
  eval-expr eval-lvalue infer-expression-type call-procedure-with-values
  resume-task-now! yield-current-task!)
 
-(set-evaluator-attributes-hooks! call-closure convert-value default-value eval-expr fresh-anonymous-type-name infer-expression-type location-of-object modulus-for-type static-predicates-for task-completing? value-satisfies-static-predicates?)
+(set-evaluator-attributes-hooks! call-closure convert-value default-value eval-expr eval-expr-typed fresh-anonymous-type-name infer-expression-type location-of-object modulus-for-type static-predicates-for task-completing? value-satisfies-static-predicates?)
 
 (set-evaluator-lvalues-hooks! convert-value eval-conversion eval-expr eval-expr-typed eval-positional-values eval-procedure-call infer-expression-type overload-result-type-compatible? procedure-may-return-implicit-deref? record-implicit-dereference-location resolve-type-spec select-base-with-implicit-deref)
 

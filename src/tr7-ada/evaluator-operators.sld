@@ -20,7 +20,7 @@
           (only (tr7-ada exact-numbers) exact-rational-abs exact-rational-add exact-rational-div exact-rational-mul exact-rational-neg exact-rational-pow exact-rational-sub exact-rational-zero? exact-rational?)
           (only (tr7-ada numeric-support) as-exact-rational asan-flonum complex-safe-number exact-rational-operand? numeric-real?)
           (only (tr7-ada values) any boolean-value? bounded-as-text bounded-max bounded-text bounded-value? builtin? exact-integer-value? flonum-value? location-get location-type make-bounded-value make-cell max-integer min-integer number-value? overload-set-procs overload-set? primitive-procedures-of-type procedure-forward? procedure-name procedure-params procedure-primitive? procedure-return procedure-value? raise-constraint! symbol-append type-name)
-          (only (tr7-ada types) access-type-designated access-type? access-value-type access-value? array-base-name array-element-type array-index-name array-type-dims array-type? array-value-dims array-value-elems array-value-high array-value-low array-value-type array-value? character-array-type? class-wide-type? container-vector-type? dim-bounded? dim-count discrete-position enum-char-value enum-low enum-type? enum-value-type enum-value? make-array-type-base make-array-type-dims make-array-value make-array-value-dims make-class-wide-type make-enum-value make-scalar-type private-type? record-discriminants record-fields record-type? record-value-fields record-value-type record-value? scalar-base scalar-low scalar-type? string->character-array string-type? task-type?)
+          (only (tr7-ada types) access-type-designated access-type? access-value-type access-value? array-base-name array-element-type array-index-name array-type-dims array-type? array-value-dims array-value-elems array-value-high array-value-low array-value-type array-value? character-array-type? class-wide-type? container-vector-type? dim-bounded? dim-count discrete-position enum-char-value enum-low enum-type? enum-value-type enum-value? make-array-type-base make-array-type-dims make-array-value make-array-value-dims make-class-wide-type make-enum-value make-scalar-type private-type? record-discriminants record-fields record-type? record-value-fields record-value-type record-value? scalar-base scalar-high scalar-low scalar-type? string->character-array string-type? task-type?)
           (only (tr7-ada env) define-object! find-package-frame frame-lookup-entry lookup-object lookup-proc lookup-type make-frame symbol-last-suffix)
           (only (tr7-ada numerics) complex-binary-op complex-unary-op complex-value? imaginary-value-type imaginary-value? math-pow random-generator-type random-generator? random-state-type random-state?)
           (only (tr7-ada strings) character-set-binary character-set-complement character-set-subset? character-set-value? make-unbounded register-string-lower-bound! register-string-upper-bound! string-lower-bound string-upper-bound unbounded-text unbounded-value?)
@@ -448,6 +448,10 @@
                 (else #f)))))
          ((pos) (lookup-type 'integer env))
          ((length size) (lookup-type 'integer env))
+         ((succ pred val value)
+          (guard (e (#t #f))
+            (let ((base (eval-attribute-base (cadr expr) env)))
+              (and (pair? base) base))))
          ((image) (lookup-type 'string env))
          ((identity) (lookup-type 'ada.exceptions.exception_id env))
          (else #f))))
@@ -499,6 +503,13 @@
        (scalar-type? param)
        (memq (scalar-base param) '(integer float))
        (not (and (eq? op '**) (eq? (scalar-base param) 'float)))))
+(define (predefined-integer-expected? expected)
+  (and expected
+       (scalar-type? expected)
+       (eq? (scalar-base expected) 'integer)
+       (eq? (type-name expected) 'integer)
+       (equal? (scalar-low expected) min-integer)
+       (equal? (scalar-high expected) max-integer)))
 (define (user-binary-operator op left-expr right-expr env . expected-arg)
   (let ((expected (and (pair? expected-arg) (car expected-arg))))
     (if (or (not (memq op '(+ - * / ** abs mod rem & and or xor
@@ -516,14 +527,16 @@
                          (cond
                            ((null? ps) (reverse acc))
                            ((and (procedure-value? (car ps))
+                                 (not (and (predefined-integer-expected? expected)
+                                           (operator-rename-to-predefined?
+                                            (car ps))))
                                  (let ((p1 (caddr (car (procedure-params (car ps)))))
                                        (p2 (caddr (cadr (procedure-params (car ps)))))
                                        (ret (procedure-return (car ps))))
                                    (and (or (not expected)
                                             (and ret
-                                                 (type-name-compatible?
-                                                  (type-name expected)
-                                                  (type-name ret))))
+                                                 (eq? (type-name expected)
+                                                      (type-name ret))))
                                         (or (not left-type)
                                             (type-name-compatible?
                                              (type-name p1) (type-name left-type))
@@ -830,8 +843,24 @@
                      (loop (+ i 1)))
                     (else #f))))))
     (else (value-equal? a b))))
+(define (enum-literal-expression? expr)
+  (and (pair? expr) (memq (car expr) '(name char))))
 (define (eval-equality-operator op left-expr right-expr env)
-  (let* ((operands (binary-operands left-expr right-expr env))
+  (let* ((left-inferred (guard (e (#t #f))
+                         (infer-expression-type left-expr env)))
+         (right-inferred (guard (e (#t #f))
+                          (infer-expression-type right-expr env)))
+         (typed-left (and (enum-type? right-inferred)
+                          (enum-literal-expression? left-expr)))
+         (typed-right (and (enum-type? left-inferred)
+                           (enum-literal-expression? right-expr)))
+         (operands
+          (if (or typed-left typed-right)
+              (list (eval-expr-typed left-expr env
+                                     (and typed-left right-inferred))
+                    (eval-expr-typed right-expr env
+                                     (and typed-right left-inferred)))
+              (binary-operands left-expr right-expr env)))
          (left0 (car operands))
          (right0 (cadr operands))
          (left (cond

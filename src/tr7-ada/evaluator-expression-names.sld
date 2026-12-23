@@ -21,12 +21,12 @@
           (only (tr7-ada util) ada-internal-error cadddr caddr display-to-string package-parent-name)
           (only (tr7-ada state) *call-stack* *current-stmt* *implicit-dereference-discriminants* *tagged-type-parents* subprogram-instance-origin)
           (only (tr7-ada values) ada-exception-condition? any builtin? location-get location-type make-location make-overload-set make-procedure overload-set-procs overload-set? procedure-forward? procedure-params procedure-return procedure-value? raise-constraint! type-name)
-          (only (tr7-ada types) access-type-designated access-type? access-value-cell access-value-type access-value? class-wide-base class-wide-type? container-cursor-type? container-cursor-value-type container-cursor-value? container-vector-type? container-vector-value-type container-vector-value? dereference-access make-access-type make-access-value null-access? protected-value? record-field-location record-type? record-value-fields record-value-type record-value? task-type? task-value?)
+          (only (tr7-ada types) access-type-designated access-type? access-value-cell access-value-type access-value? class-wide-base class-wide-type? container-cursor-type? container-cursor-value-type container-cursor-value? container-vector-type? container-vector-value-type container-vector-value? dereference-access make-access-type make-access-value null-access? protected-value? record-field-location record-type? record-value-fields record-value-type record-value? scalar-base scalar-type? string-type? task-type? task-value?)
           (only (tr7-ada env) frame-lookup-entry lookup-object lookup-proc lookup-type symbol-last-suffix)
           (only (tr7-ada runtime-values) record-is-covered?)
           (only (tr7-ada names) dotted-name)
           (only (tr7-ada hooks) hook-invoke hook-set! make-hook)
-          (only (tr7-ada evaluator-types) fresh-anonymous-type-name)
+          (only (tr7-ada evaluator-types) derived-type-parent fresh-anonymous-type-name)
           (only (tr7-ada evaluator-lvalues) location-of-object)
           (only (tr7-ada evaluator-overloads) all-procedures-named choose-complete-procedure derived-procedure? select-overload tagged-distance)
           (only (tr7-ada evaluator-tasking) protected-select)
@@ -51,17 +51,39 @@
              (and (cadddr (car ps)) (loop (cdr ps)))))))
 (define (select-overload-for-expected proc expected)
   (if (and expected (overload-set? proc))
-      (let ((matches
-             (let loop ((ps (overload-set-procs proc)) (acc '()))
-               (cond
-                 ((null? ps) (reverse acc))
-                 ((and (procedure-value? (car ps))
-                       (let ((ret (procedure-return (car ps))))
-                         (and ret
-                              (eq? (type-name ret)
-                                   (type-name expected)))))
-                  (loop (cdr ps) (cons (car ps) acc)))
-                 (else (loop (cdr ps) acc))))))
+      (let* ((procs (overload-set-procs proc))
+             (exact-match
+              (lambda (candidate)
+                (and (procedure-value? candidate)
+                     (let ((ret (procedure-return candidate)))
+                       (and ret
+                            (eq? (type-name ret)
+                                 (type-name expected)))))))
+             (base-match
+              (lambda (candidate)
+                (and (procedure-value? candidate)
+                     (let ((ret (procedure-return candidate)))
+                       (and ret
+                            (or (and (scalar-type? expected)
+                                     (scalar-type? ret)
+                                     (eq? (scalar-base ret)
+                                          (scalar-base expected)))
+                                (and (string-type? expected)
+                                     (string-type? ret)
+                                     (not (derived-type-parent
+                                           (type-name ret))))))))))
+             (matches
+              (let loop ((ps procs) (acc '()))
+                (cond ((null? ps) (reverse acc))
+                      ((exact-match (car ps)) (loop (cdr ps) (cons (car ps) acc)))
+                      (else (loop (cdr ps) acc)))))
+             (matches
+              (if (pair? matches)
+                  matches
+                  (let loop ((ps procs) (acc '()))
+                    (cond ((null? ps) (reverse acc))
+                          ((base-match (car ps)) (loop (cdr ps) (cons (car ps) acc)))
+                          (else (loop (cdr ps) acc)))))))
         (if (= (length matches) 1)
             (car matches)
             proc))
