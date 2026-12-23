@@ -433,4 +433,8 @@ Completed a second low-risk extraction/cleanup pass:
 - Implemented implicit file-terminator handling in Skip_Line, page terminators
   in input positioning and Set_Line, and file/page termination checks for
   End_Of_File/End_Of_Page.
-- Expanded the verified Ada 83 subset from 448 to 462 tests on TR7 and Guile.
+- Implemented Set_Col input/output semantics: Layout_Error validation against
+  line lengths, backward column movement starting a new line on output, and
+  input repositioning that skips line/page terminators and raises End_Error
+  at file termination; Set_Line validates page length with Layout_Error.
+- Expanded the verified Ada 83 subset from 448 to 468 tests on TR7 and Guile.

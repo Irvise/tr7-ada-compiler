@@ -80,6 +80,31 @@
          #t)
         (else (loop (+ i 1) line page))))))
 
+(define (set-input-col! file target)
+  (if (= (text-file-col file) target)
+      #t
+      (let loop ()
+        (let ((col (text-file-col file)))
+          (if (= col target)
+              (let ((ch (text-file-input-char file)))
+                (cond
+                  ((not ch)
+                   (raise (list 'ada-exception
+                                (predefined-exception 'end_error)
+                                "Set_Col: file terminator")))
+                  ((or (char=? ch #\newline)
+                       (char=? ch (integer->char 12)))
+                   (loop))
+                  (else
+                   (text-file-unread-char file)
+                   (text-file-sync-position! file)
+                   #t)))
+              (if (text-file-input-char file)
+                  (loop)
+                  (raise (list 'ada-exception
+                               (predefined-exception 'end_error)
+                               "Set_Col: file terminator"))))))))
+
 (define (install-text-io-package! env)
   (let* ((frame (make-frame))
          (file-type (list 'file-type 'ada.text_io.file_type))
@@ -599,6 +624,15 @@
                        (file (or explicit *current-output-file*))
                        (to (if explicit (cadr args) (car args))))
                   (require-open-text-file file "Set_Line")
+                  (when (or (not (exact-integer-value? to)) (< to 1))
+                    (raise (list 'ada-exception
+                                 (predefined-exception 'constraint_error)
+                                 "Set_Line: To out of range")))
+                  (let ((plen (text-file-page-length file)))
+                    (when (and (> plen 0) (> to plen))
+                      (raise (list 'ada-exception
+                                   (predefined-exception 'layout_error)
+                                   "Set_Line: To exceeds page length"))))
                   (if (= (text-file-mode file) 0)
                       (set-input-line! file to)
                       (begin
@@ -617,16 +651,30 @@
                                       (text-file? (car args))
                                       (car args)))
                        (file (or explicit *current-output-file*))
-                       (to (if explicit (cadr args) (car args)))
-                       (col (text-file-col file)))
+                       (to (if explicit (cadr args) (car args))))
                   (require-open-text-file file "Set_Col")
-                  (when (< col to)
-                    (text-file-set-buffer!
-                     file
-                     (string-append (text-file-buffer file)
-                                    (make-string (- to col) #\space))))
-                  (text-file-set-col! file to)
-                  #f)))
+                  (when (or (not (exact-integer-value? to)) (< to 1))
+                    (raise (list 'ada-exception
+                                 (predefined-exception 'constraint_error)
+                                 "Set_Col: To out of range")))
+                  (if (= (text-file-mode file) 0)
+                      (set-input-col! file to)
+                      (let ((ll (text-file-line-length file))
+                            (col (text-file-col file)))
+                        (when (and (> ll 0) (> to ll))
+                          (raise (list 'ada-exception
+                                       (predefined-exception 'layout_error)
+                                       "Set_Col: To exceeds line length")))
+                        (when (< to col)
+                          (text-file-new-line! file)
+                          (set! col 1))
+                        (when (< col to)
+                          (text-file-set-buffer!
+                           file
+                           (string-append (text-file-buffer file)
+                                          (make-string (- to col) #\space))))
+                        (text-file-set-col! file to)))
+                      #f)))
      (list frame))
     (define-proc!
      'new_page
