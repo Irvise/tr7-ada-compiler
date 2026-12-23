@@ -248,7 +248,10 @@
              (and (symbol? target-name)
                   (prefixed-view-bound-procedure
                    target-name env (list params ret))))
-            (target (or (compatible-rename-target
+            (target (or (and (pair? target-name)
+                             (eq? (car target-name) 'char)
+                             (list 'literal-rename target-name))
+                        (compatible-rename-target
                          (lookup-proc target-name env) params ret)
                         (let ((op (or (and (symbol? target-name)
                                            (memq target-name
@@ -283,9 +286,12 @@
                   (make-procedure
                    name params ret '()
                    (if (and (pair? target)
-                            (eq? (car target) 'object-rename))
-                       target
-                       (list 'rename target))
+                            (eq? (car target) 'literal-rename))
+                       (list (list 'return (cadr target)))
+                       (if (and (pair? target)
+                                (eq? (car target) 'object-rename))
+                           target
+                           (list 'rename target)))
                    env))))
          (let ((primitive-type
                 (or (primitive-override-type name params ret env)

@@ -52,13 +52,16 @@
   (let* ((tok (peek-token-n 0))
          (kind (token-kind tok))
          (value (token-value tok)))
-    (if (and (memq kind '(string keyword)) (operator-name? value))
-        (begin
-          (advance-token!)
-          (string->symbol
-           (string-downcase
-            (if (symbol? value) (symbol->string value) value))))
-        (parse-selected-name))))
+    (cond
+      ((eq? kind 'char)
+       (advance-token!)
+       (list 'char value))
+      ((and (memq kind '(string keyword)) (operator-name? value))
+       (advance-token!)
+       (string->symbol
+        (string-downcase
+         (if (symbol? value) (symbol->string value) value))))
+      (else (parse-selected-name)))))
 
 (define (parse-subprogram)
   (let ((is-function (peek-keyword? 'function)))

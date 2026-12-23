@@ -459,4 +459,6 @@ Completed a second low-risk extraction/cleanup pass:
   declarations and subtype indications.
 - Subtype range bounds use the explicit base subtype as expected type so
   overloaded expressions resolve to the subtype's typemark; included c87b04b.
-- Expanded the verified Ada 83 subset from 448 to 486 tests on TR7 and Guile.
+- Allow character and enumeration literals to be renamed as functions
+  (`c85019a`).
+- Expanded the verified Ada 83 subset from 448 to 487 tests on TR7 and Guile.
