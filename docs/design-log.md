@@ -444,4 +444,9 @@ Completed a second low-risk extraction/cleanup pass:
 - Fixed Text_IO shared-external-file behavior by flushing matching open output
   files before an In_File open, and corrected End_Of_Page/Skip_Page page and
   file terminator handling for input files.
-- Expanded the verified Ada 83 subset from 448 to 476 tests on TR7 and Guile.
+- Re-enabled eager accept-family index validation in selective waits
+  (including Boolean false indices), and moved block-exit task draining inside
+  the block handler so task exception handlers remain effective after yields
+  and at block exit. Added a differential regression test for task exceptions
+  at block exit.
+- Expanded the verified Ada 83 subset from 448 to 477 tests on TR7 and Guile.

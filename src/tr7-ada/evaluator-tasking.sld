@@ -534,17 +534,16 @@
            #f)))))
 
 (define (check-entry-family-value type entry-name index env)
-  (when index
-    (let* ((entry (task-entry-declaration type entry-name))
-           (family (and entry (caddr entry)))
-           (bounds (and family (entry-family-range family env))))
-      (when bounds
-        (let ((low (car bounds))
-              (high (cdr bounds)))
-          (when (or (compare-values index low <)
-                    (compare-values index high >))
-            (raise-constraint!
-             "entry family index is out of range")))))))
+  (let* ((entry (task-entry-declaration type entry-name))
+         (family (and entry (caddr entry)))
+         (bounds (and family (entry-family-range family env))))
+    (when bounds
+      (let ((low (car bounds))
+            (high (cdr bounds)))
+        (when (or (compare-values index low <)
+                  (compare-values index high >))
+          (raise-constraint!
+           "entry family index is out of range"))))))
 
 (define (check-task-entry-family-bounds type entry-name index env)
   (check-entry-family-value type entry-name index env))
@@ -556,7 +555,8 @@
          (body (and body-info (vector-ref body-info 1))))
     (if (not body)
         (ada-internal-error "task body is not defined"))
-    (check-task-entry-family-bounds type entry-name index caller-env)
+    (when index
+      (check-task-entry-family-bounds type entry-name index caller-env))
     (if (or (task-value-done? task) (task-completing? task))
         (raise (list 'ada-exception
                      (predefined-exception 'tasking_error)
@@ -1003,6 +1003,18 @@
     (if entry-alt
         (execute-entry-call-select raw-alts env)
         (let* ((alts (open-select-alts raw-alts env))
+               (_ (when *current-task*
+                    (let ((task (task-value-from-value *current-task*)))
+                      (for-each
+                       (lambda (alt)
+                         (when (and (pair? alt)
+                                    (eq? (car alt) 'accept-stmt)
+                                    (list-ref alt 2))
+                           (let ((index (eval-expr (list-ref alt 2) env)))
+                             (check-entry-family-value
+                              (task-value-type task)
+                              (list-ref alt 1) index env))))
+                       alts))))
                (call-name (and *current-task-entry*
                                (car *current-task-entry*)))
                (call-index (and *current-task-entry*
