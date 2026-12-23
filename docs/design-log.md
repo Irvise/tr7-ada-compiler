@@ -494,4 +494,6 @@ Completed a second low-risk extraction/cleanup pass:
   select predefined operators (`c87b05a`).
 - Preferred matching overloaded functions over incompatible enumeration-
   literal homographs in expected-type contexts (`c87b31a`).
-- Expanded the verified Ada 83 subset from 448 to 524 tests on TR7 and Guile.
+- Mirrored block-label qualified declarations after each declaration so they
+  are visible during block declarative elaboration (`c83022a`).
+- Expanded the verified Ada 83 subset from 448 to 525 tests on TR7 and Guile.
