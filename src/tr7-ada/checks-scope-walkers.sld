@@ -568,7 +568,16 @@
                              *current-package*))
                 (inner (scope-package-body-contexts scope name contexts))
                 (spec (and (symbol? name)
-                           (scope-package-body-exports-transitive inner name)))
+                           (let ((qualified
+                                  (and (symbol? new-pkg)
+                                       (scope-package-body-exports-transitive
+                                        inner new-pkg))))
+                             (if (and qualified
+                                      (or (pair? (car qualified))
+                                          (pair? (cdr qualified))))
+                                 qualified
+                                 (scope-package-body-exports-transitive
+                                  inner name)))))
                 (inner (if spec (scope-add-exports inner spec) inner))
                 (spec-uses (and (symbol? name)
                                 (package-spec-uses-entry name)))

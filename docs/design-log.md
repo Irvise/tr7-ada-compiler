@@ -521,4 +521,6 @@ Completed a second low-risk extraction/cleanup pass:
   user-defined equality operators (`c74409b`).
 - Applied package specification use clauses inside nested package bodies during
   scope checking, and added newly passing `c84008a` and `c91004c`.
-- Expanded the verified Ada 83 subset from 448 to 557 tests on TR7 and Guile.
+- Disambiguated nested package-spec exports by qualified scope path so nested
+  package bodies resolve their own declarations (`c83051a`).
+- Expanded the verified Ada 83 subset from 448 to 558 tests on TR7 and Guile.

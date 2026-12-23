@@ -1286,11 +1286,40 @@
       (car tree) public?
       (collect-package-exports-mode (cdr tree) public? acc)))))
 
+(define (collect-qualified-package-exports tree public? acc)
+  (let walk ((tree tree) (prefix #f) (acc acc))
+    (cond
+      ((not (pair? tree)) acc)
+      ((and (symbol? (car tree))
+            (eq? (car tree) 'package-spec)
+            (>= (length tree) 3)
+            (symbol? (cadr tree))
+            (list? (caddr tree)))
+       (let* ((name (cadr tree))
+              (full (if prefix
+                        (string->symbol
+                         (string-append (symbol->string prefix) "."
+                                        (symbol->string name)))
+                        name))
+              (exports ((if public?
+                            collect-decl-list-public-names
+                            collect-decl-list-names)
+                        (caddr tree)))
+              (acc (if prefix
+                       (cons (cons full exports) acc)
+                       acc)))
+         (walk (cdr tree) full acc)))
+      ((symbol? (car tree))
+       (walk (cdr tree) prefix acc))
+      (else
+       (walk (cdr tree) prefix (walk (car tree) prefix acc))))))
 (define (collect-package-exports tree acc)
-  (collect-package-exports-mode tree #t acc))
+  (collect-qualified-package-exports
+   tree #t (collect-package-exports-mode tree #t acc)))
 
 (define (collect-package-body-exports tree acc)
-  (collect-package-exports-mode tree #f acc))
+  (collect-qualified-package-exports
+   tree #f (collect-package-exports-mode tree #f acc)))
 
 (define (discriminant-names eqs)
   (let loop ((ds (if (list? eqs) eqs '())) (acc '()))
