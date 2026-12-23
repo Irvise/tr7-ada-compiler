@@ -19,7 +19,7 @@
           (scheme char)
           (only (tr7-ada util) cadddr caddr cddddr package-first-name package-parent-name replace-dotted-first-component)
           (only (tr7-ada checks-core) check-error dotted-symbol-suffix dotted-symbol? parameter-list-names)
-          (only (tr7-ada checks-scope-core) *package-exports* *package-spec-contexts* *private-type-names* *qualified-type-categories* *protected-exports* call-with-private-view check-expression-category collect-decl-list-names collect-decl-list-public-names collect-decl-list-value-types collect-decl-type-categories derived-parent-package discriminant-names dotted-package-prefix expression-category list-drop list-head parameter-value-types scope-add-exports scope-add-package scope-add-package-alias scope-add-type-categories scope-add-value-types scope-add-values scope-apply-contexts scope-apply-decl-uses scope-has-type? scope-import-package scope-lookup-body-package scope-lookup-package scope-lookup-type-category scope-lookup-value-type scope-lookup-visible-package scope-package-body-exports-transitive scope-package-exports-transitive scope-push-value-frame scope-visible-name? type-def-category type-spec-category package-spec-contexts-entry)
+          (only (tr7-ada checks-scope-core) *package-exports* *package-spec-contexts* *private-type-names* *qualified-type-categories* *protected-exports* call-with-private-view check-expression-category collect-decl-list-names collect-decl-list-public-names collect-decl-list-value-types collect-decl-type-categories derived-parent-package discriminant-names dotted-package-prefix expression-category list-drop list-head parameter-value-types scope-add-exports scope-add-package scope-add-package-alias scope-add-type-categories scope-add-value-types scope-add-values scope-apply-contexts scope-apply-decl-uses scope-has-type? scope-import-package scope-lookup-body-package scope-lookup-package scope-lookup-type-category scope-lookup-value-type scope-lookup-visible-package scope-package-body-exports-transitive scope-package-exports-transitive scope-push-value-frame scope-visible-name? type-def-category type-spec-category package-spec-contexts-entry package-spec-uses-entry)
           (srfi 69)
           )
   (begin
@@ -569,7 +569,18 @@
                 (inner (scope-package-body-contexts scope name contexts))
                 (spec (and (symbol? name)
                            (scope-package-body-exports-transitive inner name)))
-                (inner (if spec (scope-add-exports inner spec) inner)))
+                (inner (if spec (scope-add-exports inner spec) inner))
+                (spec-uses (and (symbol? name)
+                                (package-spec-uses-entry name)))
+                (inner (if spec-uses
+                           (let loop ((us (cdr spec-uses)))
+                             (if (null? us)
+                                 inner
+                                 (begin
+                                   (set! inner
+                                         (scope-import-package inner (car us)))
+                                   (loop (cdr us)))))
+                           inner)))
            (call-with-current-package
             new-pkg
             (lambda ()

@@ -519,4 +519,6 @@ Completed a second low-risk extraction/cleanup pass:
   task value for membership tests and task attributes (`c91004b`).
 - Used predefined equality for generic formal types instead of capturing outer
   user-defined equality operators (`c74409b`).
-- Expanded the verified Ada 83 subset from 448 to 556 tests on TR7 and Guile.
+- Applied package specification use clauses inside nested package bodies during
+  scope checking, and added newly passing `c84008a` and `c91004c`.
+- Expanded the verified Ada 83 subset from 448 to 557 tests on TR7 and Guile.
