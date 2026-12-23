@@ -3,7 +3,7 @@
   (export install-bounded-hashed-maps-package! install-bounded-maps-package!
           install-hashed-maps-package! install-ordered-maps-package!
           map-check-tampering! map-clear-ref-tampered! map-clear-storage!
-          map-cursor-index-valid? map-delete-range! map-entry-store?
+          map-cursor-for-container-valid? map-cursor-index-valid? map-cursor-rank map-delete-range! map-entry-store?
           map-find-index-by-key map-info-for-container map-info-for-cursor
           map-info-for-type map-insert-node! map-items map-key-equal? map-length
           map-lower-bound map-make-node map-map-key-location
@@ -18,7 +18,7 @@
           (srfi 69)
           (only (tr7-ada util) ada-internal-error caddr)
           (only (tr7-ada values) location-get location-set! make-cell make-procedure raise-constraint! raise-program-error! type-name)
-          (only (tr7-ada types) container-cursor-index container-cursor-storage container-cursor-type-vector container-cursor-type? container-cursor-value-type container-cursor-value? container-entry-store? container-entry-store-clear! container-entry-store-delete-range! container-entry-store-enable-hash-index! container-entry-store-from-vector container-entry-store-hash-ref container-entry-store-insert! container-items-lower-bound container-items-ref container-storage-capacity container-storage-items container-storage-length container-storage-set-items-and-length! container-storage-set-items! container-storage-set-length! container-storage-set-tampered! container-storage-tampered? container-vector-storage container-vector-value-type container-vector-value? make-access-type make-container-cursor-type make-container-cursor-value make-container-storage make-container-vector-type make-container-vector-value make-record-type make-record-value record-field-location)
+          (only (tr7-ada types) container-cursor-index container-cursor-node container-cursor-storage container-cursor-type-vector container-cursor-type? container-cursor-value-type container-cursor-value? container-entry-store? container-entry-store-clear! container-entry-store-delete-range! container-entry-store-enable-hash-index! container-entry-store-from-vector container-entry-store-hash-ref container-entry-store-entry-of-node container-entry-store-insert! container-entry-store-node-alive? container-entry-store-node-rank container-items-lower-bound container-items-ref container-storage-capacity container-storage-items container-storage-length container-storage-set-items-and-length! container-storage-set-items! container-storage-set-length! container-storage-set-tampered! container-storage-tampered? container-vector-storage container-vector-value-type container-vector-value? make-access-type make-container-cursor-type make-container-cursor-value make-container-storage make-container-vector-type make-container-vector-value make-record-type make-record-value record-field-location)
           (only (tr7-ada env) define-object! define-proc! define-type! lookup-type mirror-package! register-package-frame!)
           (only (tr7-ada simple-packages) mark-tagged-type!)
           (only (tr7-ada runtime-values) copy-value)
@@ -255,10 +255,25 @@
 (define (map-cursor-index-valid? cursor)
   (and (container-cursor-value? cursor)
        (container-cursor-storage cursor)
-       (>= (container-cursor-index cursor) 0)
-       (< (container-cursor-index cursor)
-          (container-storage-length
-           (container-cursor-storage cursor)))))
+       (let ((storage (container-cursor-storage cursor))
+             (node (container-cursor-node cursor)))
+         (if node
+             (let ((items (container-storage-items storage)))
+               (and (container-entry-store? items)
+                    (container-entry-store-node-alive? items node)))
+             (let ((index (container-cursor-index cursor)))
+               (and (exact-integer? index)
+                    (>= index 0)
+                    (< index (container-storage-length storage))))))))
+
+(define (map-cursor-rank cursor)
+  (and (map-cursor-index-valid? cursor)
+       (let ((storage (container-cursor-storage cursor))
+             (node (container-cursor-node cursor)))
+         (if node
+             (container-entry-store-node-rank
+              (container-storage-items storage) node)
+             (container-cursor-index cursor)))))
 
 (define (map-cursor-for-container-valid? cursor vec info)
   (and (map-cursor-index-valid? cursor)
@@ -270,9 +285,12 @@
 (define (map-node-for-cursor info cursor)
   (if (not (map-cursor-index-valid? cursor))
       (raise-constraint! "map cursor does not designate an element")
-      (container-items-ref
-       (container-storage-items (container-cursor-storage cursor))
-       (container-cursor-index cursor))))
+      (let* ((storage (container-cursor-storage cursor))
+             (items (container-storage-items storage))
+             (node (container-cursor-node cursor)))
+        (if node
+            (container-entry-store-entry-of-node node)
+            (container-items-ref items (container-cursor-index cursor))))))
 
 (define (map-node-location-by-key vec info key)
   (let* ((items (map-items vec))
@@ -546,15 +564,22 @@
          (new-item (container-eval-expr-typed
                     new-expr env (container-info-element-type info)))
          (items (map-items vec))
-         (idx (if (container-cursor-value? target)
-                  (let ((i (container-cursor-index target)))
-                    (and (map-cursor-for-container-valid?
-                          target vec minfo) i))
-                  (map-find-index-by-key minfo items target
-                                         (map-length vec)))))
-    (if (not idx)
-        (raise-constraint! "Replace_Element invalid position")
-        (map-node-set-element! (map-item-ref items idx) new-item))
+         (cursor-target? (container-cursor-value? target))
+         (target-node (and cursor-target?
+                           (and (map-cursor-for-container-valid?
+                                 target vec minfo)
+                                (map-node-for-cursor minfo target))))
+         (idx (and (not cursor-target?)
+                   (map-find-index-by-key minfo items target
+                                          (map-length vec)))))
+    (cond
+      (cursor-target?
+       (if (not target-node)
+           (raise-constraint! "Replace_Element invalid position")
+           (map-node-set-element! target-node new-item)))
+      (idx
+       (map-node-set-element! (map-item-ref items idx) new-item))
+      (else (raise-constraint! "Replace_Element invalid position")))
     #f))
 
 (define (map-op-replace args info env)
@@ -592,7 +617,7 @@
          (idx (if (container-cursor-value? target)
                   (if (map-cursor-for-container-valid?
                        target vec minfo)
-                      (container-cursor-index target)
+                      (map-cursor-rank target)
                       #f)
                   (map-find-index-by-key minfo items target
                                          (map-length vec)))))

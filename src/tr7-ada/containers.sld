@@ -29,7 +29,7 @@
           (only (tr7-ada types) container-cursor-index container-cursor-storage container-cursor-value? container-items-ref container-items-set! container-storage-items container-storage-set-tampered! container-storage-tampered? container-vector-storage container-vector-type-element container-vector-value-type container-vector-value?)
           (only (tr7-ada runtime-values) copy-value set-runtime-values-hooks!)
           (only (tr7-ada container-support) container-element-location container-info-from-vector container-info-kind container-items container-iterator-begin! container-iterator-end! container-iterator? container-key-offset container-length container-reference-location container-reference-value? container-vector-iterator-cursor-type set-container-hooks!)
-          (only (tr7-ada container-sequences) container-concat-values container-cursor-at install-bounded-list-package! install-bounded-vectors-package! install-list-package! install-vector-sorting-package! install-vectors-package! list-cursor-at list-cursor-node list-info-for-container list-info-for-type list-items list-node-index list-node-location try-execute-sequence-container-op)
+          (only (tr7-ada container-sequences) container-concat-values container-cursor-at container-cursor-current-offset install-bounded-list-package! install-bounded-vectors-package! install-list-package! install-vector-sorting-package! install-vectors-package! list-cursor-at list-cursor-node list-info-for-container list-info-for-type list-items list-node-index list-node-location try-execute-sequence-container-op)
           (only (tr7-ada container-lists) reset-list-state!)
           (only (tr7-ada container-vectors) reset-vector-state!)
           (only (tr7-ada container-maps) install-bounded-hashed-maps-package! install-bounded-maps-package! install-hashed-maps-package! install-ordered-maps-package! map-info-for-container map-info-for-type map-map-key-location map-node-element-location reset-map-state! try-execute-map-container-op)
@@ -177,7 +177,7 @@
                   (container-cursor-storage start))
              (if is-list?
                  (list-node-index items (list-cursor-node start))
-                 (container-cursor-index start)))
+                 (container-cursor-current-offset start)))
             ((container-cursor-value? start) -1)
             (reverse? (- n 1))
             (else 0))))

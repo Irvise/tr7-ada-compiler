@@ -4,18 +4,19 @@
           install-bounded-sets-package! install-hashed-sets-package!
           install-ordered-sets-package! set-info-for-container set-info?
           set-node-set-element! set-remove-node-from-storage!
+          set-replace-node-sorted!
           try-execute-set-container-op)
   (import
           (scheme base)
           (only (tr7-ada util) ada-internal-error cadddr caddr)
           (only (tr7-ada values) location-force-set! make-cell make-procedure raise-constraint! type-name)
-          (only (tr7-ada types) container-cursor-index container-cursor-value? container-entry-store-delete-range! container-entry-store-from-vector container-items-ref container-storage-items container-storage-length container-storage-set-items! container-storage-set-length! container-storage-set-tampered! container-storage-tampered? container-vector-storage container-vector-value-type container-vector-value? make-access-type make-container-cursor-type make-container-storage make-container-vector-type make-container-vector-value make-record-type)
+          (only (tr7-ada types) container-cursor-index container-cursor-node container-cursor-set-index! container-cursor-set-node! container-cursor-value? container-entry-store-delete-range! container-entry-store-from-vector container-entry-store-node-at container-entry-store-node-rank container-items-ref container-storage-items container-storage-length container-storage-set-items! container-storage-set-length! container-storage-set-tampered! container-storage-tampered? container-vector-storage container-vector-value-type container-vector-value? make-access-type make-container-cursor-type make-container-storage make-container-vector-type make-container-vector-value make-record-type)
           (only (tr7-ada env) define-object! define-proc! define-type! lookup-type mirror-package! register-package-frame!)
           (only (tr7-ada simple-packages) mark-tagged-type!)
           (only (tr7-ada runtime-values) copy-value value-equal?)
           (only (tr7-ada container-support) container-arg-expr container-broad-params container-call-location container-callback-procedure container-check-tampering! container-eval-expr container-eval-expr-typed container-info container-info-element-type container-info-kind container-named-expr container-positional-exprs container-vector-expr map-set-out!)
           (only (tr7-ada container-sequences) container-copy-items container-cursor-at container-make-slot-value container-op-set-length)
-          (only (tr7-ada container-maps) map-check-tampering! map-clear-ref-tampered! map-clear-storage! map-cursor-index-valid? map-delete-range! map-entry-store? map-find-index-by-key map-info-for-container map-info-for-cursor map-insert-node! map-items map-key-equal? map-length map-lower-bound map-make-node map-no-element map-node-element map-node-element-location map-node-for-cursor map-node-key map-node-key-location map-node-set-element! map-op-first map-op-last map-resolve-node map-set-items! register-map-package!)
+          (only (tr7-ada container-maps) map-check-tampering! map-clear-ref-tampered! map-clear-storage! map-cursor-for-container-valid? map-cursor-index-valid? map-cursor-rank map-delete-range! map-entry-store? map-find-index-by-key map-info-for-container map-info-for-cursor map-insert-node! map-items map-key-equal? map-length map-lower-bound map-make-node map-no-element map-node-element map-node-element-location map-node-for-cursor map-node-key map-node-key-location map-node-set-element! map-op-first map-op-last map-resolve-node map-set-items! register-map-package!)
           )
   (begin
 
@@ -199,7 +200,7 @@
     (cond
       (idx
        (if include?
-           (set-node-set-element! (container-items-ref items idx) item)
+           #f
            (if (or pos-expr ins-expr)
                (begin
                  (when pos-expr
@@ -219,6 +220,43 @@
            (map-set-out! ins-expr env #t)))))
     #f))
 
+(define (set-replace-node-sorted! vec info old-node new-item)
+  ;; Replace the element of OLD-NODE while restoring the container's sorted
+  ;; order.  Returns the newly inserted node.
+  (let* ((items (map-items vec))
+         (n (map-length vec))
+         (idx (map-find-index-by-key info items
+                                     (map-node-key old-node) n)))
+    (if (not idx)
+        (raise-constraint! "Replace_Element invalid position")
+        (begin
+          (let loop ((i 0))
+            (when (< i n)
+              (unless (= i idx)
+                (when (map-key-equal?
+                       info
+                       (map-node-key (container-items-ref items i))
+                       new-item)
+                  (raise-constraint!
+                   "Replace_Element: duplicate element in set")))
+              (loop (+ i 1))))
+          (let ((same? (and (map-key-equal? info
+                                            (map-node-key old-node)
+                                            new-item)
+                            #t)))
+            (if same?
+                (begin
+                  (set-node-set-element! old-node new-item)
+                  old-node)
+                (begin
+                  (map-delete-range! vec idx 1)
+                  (let* ((remaining-items (map-items vec))
+                         (insert-at (map-lower-bound info remaining-items
+                                                     new-item (- n 1)))
+                         (new-node (set-make-node info new-item)))
+                    (map-insert-node! vec info insert-at new-node)
+                    new-node))))))))
+
 (define (set-op-replace-element args info env)
   (let* ((vec (container-vector-expr args env))
          (ps (container-positional-exprs args))
@@ -233,14 +271,25 @@
          (new-item (container-eval-expr-typed
                     new-expr env (container-info-element-type info)))
          (items (map-items vec))
-         (idx (if (container-cursor-value? target)
-                  (and (map-cursor-index-valid? target)
-                       (container-cursor-index target))
+         (cursor-target? (container-cursor-value? target))
+         (idx (if cursor-target?
+                  (and (map-cursor-for-container-valid? target vec info)
+                       (map-cursor-rank target))
                   (map-find-index-by-key
                    info items target (map-length vec)))))
     (if (not idx)
         (raise-constraint! "Replace_Element invalid position")
-        (set-node-set-element! (container-items-ref items idx) new-item))
+        (let* ((old-node (container-items-ref items idx))
+               (new-node (set-replace-node-sorted! vec info old-node new-item)))
+          (when (and cursor-target?
+                     (not (eq? old-node new-node)))
+            (let* ((new-items (map-items vec))
+                   (new-rank (map-find-index-by-key
+                              info new-items (map-node-key new-node)
+                              (map-length vec))))
+              (container-cursor-set-node!
+               target (container-entry-store-node-at new-items new-rank))
+              (container-cursor-set-index! target new-rank)))))
     #f))
 
 (define (set-op-replace args info env)
@@ -252,7 +301,8 @@
          (idx (map-find-index-by-key minfo items item (map-length vec))))
     (if (not idx)
         (raise-constraint! "Replace element not found in set")
-        (set-node-set-element! (container-items-ref items idx) item))
+        (set-replace-node-sorted!
+         vec minfo (container-items-ref items idx) item))
     #f))
 
 (define (set-op-delete args info env)
@@ -267,8 +317,8 @@
          (target (container-eval-expr target-expr env))
          (items (map-items vec))
          (idx (if (container-cursor-value? target)
-                  (and (map-cursor-index-valid? target)
-                       (container-cursor-index target))
+                  (and (map-cursor-for-container-valid? target vec minfo)
+                       (map-cursor-rank target))
                   (map-find-index-by-key minfo items target
                                          (map-length vec)))))
     (map-check-tampering! vec)

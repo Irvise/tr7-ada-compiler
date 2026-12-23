@@ -12,7 +12,7 @@
           (only (tr7-ada container-support) comparator-equal? container-arg-expr container-broad-params container-call-location container-callback-procedure container-eval-expr container-info-constant-reference-type container-info-cursor-type container-info-element-access-type container-info-element-type container-info-vector-type container-length container-named-expr container-positional-exprs container-sort-less? container-vector-expr)
           (only (tr7-ada container-sequences) container-cursor-at)
           (only (tr7-ada container-maps) map-check-tampering! map-delete-range! map-info-for-container map-info-for-cursor map-items map-mark-ref-tampered! map-no-element map-node-element map-node-element-location map-node-for-cursor map-node-set-element! map-package-info)
-          (only (tr7-ada container-sets) set-info-for-container set-info? set-node-set-element! set-remove-node-from-storage!)
+          (only (tr7-ada container-sets) set-info-for-container set-info? set-node-set-element! set-remove-node-from-storage! set-replace-node-sorted!)
           )
   (begin
 
@@ -148,7 +148,10 @@
          (idx (gk-find-index g items key (container-length vec))))
     (if (not idx)
         (raise-constraint! "Generic_Keys Replace key not found")
-        (gk-set-node-element! pinfo (container-items-ref items idx) new-item))
+        (if (set-info? pinfo)
+            (set-replace-node-sorted!
+             vec pinfo (container-items-ref items idx) new-item)
+            (gk-set-node-element! pinfo (container-items-ref items idx) new-item)))
     #f))
 
 (define (gk-op-delete args g env exclude?)

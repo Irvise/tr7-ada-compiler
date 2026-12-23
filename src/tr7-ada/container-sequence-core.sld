@@ -37,6 +37,7 @@
           container-op-next
           container-op-prepend
           container-op-previous
+          container-cursor-current-offset
           container-op-query
           container-op-reference
           container-op-replace-element
@@ -61,7 +62,7 @@
           (scheme char)
           (only (tr7-ada util) ada-internal-error)
           (only (tr7-ada values) exact-integer-value? location-set! make-cell raise-constraint!)
-          (only (tr7-ada types) array-value-elems array-value? container-cursor-index container-cursor-storage container-cursor-value-type container-cursor-value? container-entry-store-count container-entry-store-from-vector container-entry-store? container-items-ref container-items-set! container-storage-capacity container-storage-items container-storage-length container-storage-set-items! container-storage-set-tampered! container-storage-tampered? container-vector-storage container-vector-type-bounded? container-vector-type-capacity container-vector-type? container-vector-value-type container-vector-value? make-container-cursor-value make-container-storage make-container-vector-value)
+          (only (tr7-ada types) array-value-elems array-value? container-cursor-index container-cursor-node container-cursor-storage container-cursor-value-type container-cursor-value? container-entry-store-count container-entry-store-from-vector container-entry-store-node-alive? container-entry-store-node-at container-entry-store-node-rank container-entry-store? container-items-ref container-items-set! container-storage-capacity container-storage-items container-storage-length container-storage-set-items! container-storage-set-tampered! container-storage-tampered? container-vector-storage container-vector-type-bounded? container-vector-type-capacity container-vector-type? container-vector-value-type container-vector-value? make-container-cursor-value make-container-storage make-container-vector-value)
           (only (tr7-ada runtime-values) copy-value value-equal?)
           (only (tr7-ada container-support) container-arg-expr container-call-location container-callback-procedure container-check-capacity! container-check-tampering! container-default-value container-element-location container-ensure-capacity! container-eval-expr container-eval-expr-typed container-eval-lvalue container-info-cursor-type container-info-element-access-type container-info-element-type container-info-first-index container-info-kind container-info-no-index container-info-vector-type container-items container-key-offset container-length container-named-expr container-no-element container-positional-exprs container-reference-type container-set-inout! container-set-items! container-sort-less? container-specialize-bounded container-vector-expr make-container-reference raise-capacity-error!)
           )
@@ -96,13 +97,33 @@
   (let ((n (container-length vec)))
     (if (or (< offset 0) (>= offset n))
         (container-no-element info)
-        (make-container-cursor-value
-         (container-info-cursor-type info)
-         (container-vector-storage vec)
-         offset))))
+        (let* ((storage (container-vector-storage vec))
+               (items (container-storage-items storage)))
+          (make-container-cursor-value
+           (container-info-cursor-type info)
+           storage
+           offset
+           (and (container-entry-store? items)
+                (container-entry-store-node-at items offset)))))))
+
+(define (container-cursor-current-offset cursor)
+  ;; Prefer the stable node pointer for entry-store cursors; fall back to the
+  ;; stored rank/index for sequence and list cursors.
+  (let ((node (and (container-cursor-value? cursor)
+                   (container-cursor-node cursor))))
+    (if (and node (container-cursor-storage cursor))
+        (let* ((storage (container-cursor-storage cursor))
+               (items (container-storage-items storage)))
+          (if (container-entry-store? items)
+              (or (container-entry-store-node-rank items node) -1)
+              (container-cursor-index cursor)))
+        (container-cursor-index cursor))))
 
 (define (container-cursor-offset value info)
-  (container-key-offset value info))
+  (if (and (container-cursor-value? value)
+           (container-cursor-node value))
+      (container-cursor-current-offset value)
+      (container-key-offset value info)))
 
 (define (container-cursor-vector value)
   (if (and (container-cursor-value? value)
@@ -441,27 +462,34 @@
 
 (define (container-op-to-index args info env)
   (let* ((expr (container-arg-expr args 'position 0))
-         (cursor (container-eval-expr expr env)))
-    (if (and (container-cursor-value? cursor)
-             (container-cursor-storage cursor)
-             (>= (container-cursor-index cursor) 0))
-        (+ (container-info-first-index info) (container-cursor-index cursor))
+         (cursor (container-eval-expr expr env))
+         (offset (and (container-cursor-value? cursor)
+                      (container-cursor-storage cursor)
+                      (container-cursor-current-offset cursor))))
+    (if (and offset (>= offset 0))
+        (+ (container-info-first-index info) offset)
         (container-info-no-index info))))
+
+(define (cursor-at-storage storage offset info)
+  (let* ((items (container-storage-items storage))
+         (node (and (container-entry-store? items)
+                    (container-entry-store-node-at items offset))))
+    (make-container-cursor-value
+     (container-info-cursor-type info) storage offset node)))
 
 (define (container-op-next args info env)
   (let* ((expr (container-arg-expr args 'position 0))
          (cursor (container-eval-expr expr env))
+         (offset (and (container-cursor-value? cursor)
+                      (container-cursor-storage cursor)
+                      (container-cursor-current-offset cursor)))
          (result
-          (if (and (container-cursor-value? cursor)
-                   (container-cursor-storage cursor)
-                   (>= (container-cursor-index cursor) 0)
-                   (< (+ (container-cursor-index cursor) 1)
+          (if (and offset (>= offset 0)
+                   (< (+ offset 1)
                       (container-storage-length
                        (container-cursor-storage cursor))))
-              (make-container-cursor-value
-               (container-info-cursor-type info)
-               (container-cursor-storage cursor)
-               (+ (container-cursor-index cursor) 1))
+              (cursor-at-storage (container-cursor-storage cursor)
+                                 (+ offset 1) info)
               (container-no-element info))))
     (container-set-inout! expr env result)
     result))
@@ -469,14 +497,13 @@
 (define (container-op-previous args info env)
   (let* ((expr (container-arg-expr args 'position 0))
          (cursor (container-eval-expr expr env))
+         (offset (and (container-cursor-value? cursor)
+                      (container-cursor-storage cursor)
+                      (container-cursor-current-offset cursor)))
          (result
-          (if (and (container-cursor-value? cursor)
-                   (container-cursor-storage cursor)
-                   (> (container-cursor-index cursor) 0))
-              (make-container-cursor-value
-               (container-info-cursor-type info)
-               (container-cursor-storage cursor)
-               (- (container-cursor-index cursor) 1))
+          (if (and offset (> offset 0))
+              (cursor-at-storage (container-cursor-storage cursor)
+                                 (- offset 1) info)
               (container-no-element info))))
     (container-set-inout! expr env result)
     result))
@@ -486,10 +513,17 @@
          (cursor (container-eval-expr expr env)))
     (and (container-cursor-value? cursor)
          (container-cursor-storage cursor)
-         (>= (container-cursor-index cursor) 0)
-         (< (container-cursor-index cursor)
-            (container-storage-length
-             (container-cursor-storage cursor))))))
+         (let ((node (container-cursor-node cursor))
+               (items (container-storage-items
+                       (container-cursor-storage cursor))))
+           (if node
+               (and (container-entry-store? items)
+                    (container-entry-store-node-alive? items node))
+               (let ((index (container-cursor-index cursor)))
+                 (and (exact-integer? index)
+                      (>= index 0)
+                      (< index (container-storage-length
+                                (container-cursor-storage cursor))))))))))
 
 (define (container-op-reverse-elements args info env)
   (let* ((vec (container-vector-expr args env))
@@ -600,7 +634,7 @@
                   (container-cursor-storage start))
              (if is-list?
                  (list-node-index items (list-cursor-node start))
-                 (container-cursor-index start)))
+                 (container-cursor-current-offset start)))
             ((container-cursor-value? start) -1)
             (reverse? (- n 1))
             (else 0))))

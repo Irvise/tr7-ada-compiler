@@ -171,6 +171,10 @@
     container-entry-store-hash-ref
     container-entry-store-insert!
     container-entry-store-map
+    container-entry-store-entry-of-node
+    container-entry-store-node-alive?
+    container-entry-store-node-at
+    container-entry-store-node-rank
     container-entry-store-ref
     container-entry-store-set!
     container-entry-store->vector
@@ -196,7 +200,9 @@
     container-cursor-value-type
     container-cursor-storage
     container-cursor-index
+    container-cursor-node
     container-cursor-set-index!
+    container-cursor-set-node!
     discrete-position)
   (import
           (scheme base)
@@ -775,6 +781,25 @@
 
 (define (container-entry-store-count store) (vector-ref store 2))
 
+(define (entry-node-tree-root node)
+  (let loop ((n node))
+    (let ((parent (entry-node-parent n)))
+      (if parent (loop parent) n))))
+
+(define (container-entry-store-node-at store i)
+  (entry-tree-node-ref (vector-ref store 1) i))
+
+(define (container-entry-store-entry-of-node node)
+  (entry-node-entry node))
+
+(define (container-entry-store-node-alive? store node)
+  (and node
+       (eq? (entry-node-tree-root node) (vector-ref store 1))))
+
+(define (container-entry-store-node-rank store node)
+  (and (container-entry-store-node-alive? store node)
+       (entry-node-rank node)))
+
 (define (container-entry-store-ref store i)
   (entry-tree-ref (vector-ref store 1) i))
 
@@ -972,15 +997,21 @@
 (define (container-cursor-type? t)
   (and (pair? t) (eq? (car t) 'container-cursor)))
 (define (container-cursor-type-vector t) (caddr t))
-(define (make-container-cursor-value type storage index)
-  (vector 'container-cursor type storage index))
+(define (make-container-cursor-value type storage index . node-arg)
+  (vector 'container-cursor type storage index
+          (if (pair? node-arg) (car node-arg) #f)))
 (define (container-cursor-value? v)
   (and (vector? v) (>= (vector-length v) 4)
        (eq? (vector-ref v 0) 'container-cursor)))
 (define (container-cursor-value-type v) (vector-ref v 1))
 (define (container-cursor-storage v) (vector-ref v 2))
 (define (container-cursor-index v) (vector-ref v 3))
+(define (container-cursor-node v)
+  (and (>= (vector-length v) 5) (vector-ref v 4)))
 (define (container-cursor-set-index! v index) (vector-set! v 3 index))
+(define (container-cursor-set-node! v node)
+  (if (>= (vector-length v) 5)
+      (vector-set! v 4 node)))
 
 ;; ---------------------------------------------------------------------------
 ;;; Type checking
