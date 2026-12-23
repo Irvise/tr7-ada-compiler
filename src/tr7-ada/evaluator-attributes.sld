@@ -23,6 +23,7 @@
           (only (tr7-ada attributes) discrete-compare discrete-next discrete-sort-dedupe enum-domain-values floating-adjacent floating-effective-digits floating-exponent-fraction floating-leading-part floating-rounding-away floating-scalar-type? parse-ada-integer-value scalar-domain-values)
           (only (tr7-ada tasking) protected-operation-info task-value-from-value)
           (only (tr7-ada names) dotted-name)
+          (only (tr7-ada evaluator-types) derived-type-parent)
           (only (tr7-ada hooks) hook-invoke hook-set! make-hook)
           )
   (begin
@@ -991,8 +992,23 @@
             (nearest (nearest-name-kind name env))
             (location (lookup-object name env))
             (proc (lookup-proc name env))
-            (type (lookup-type name env)))
-       (cond ((and (eq? nearest 'type) type) type)
+            (type (lookup-type name env))
+            (own-task
+             (and *current-task* (task-value? *current-task*)
+                  (not (eq? nearest 'object))
+                  (let ((task-type (task-value-type *current-task*)))
+                    (and (task-type? task-type)
+                         (let loop ((t task-type))
+                           (cond
+                             ((not (pair? t)) #f)
+                             ((eq? (type-name t) name) *current-task*)
+                             (else
+                              (let ((parent-name
+                                     (derived-type-parent (type-name t))))
+                                (and parent-name
+                                     (loop (lookup-type parent-name env))))))))))))
+       (cond (own-task own-task)
+             ((and (eq? nearest 'type) type) type)
              ((and (eq? nearest 'object) location)
               (location-get location))
              (location (location-get location))

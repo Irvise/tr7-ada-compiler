@@ -515,4 +515,6 @@ Completed a second low-risk extraction/cleanup pass:
   equality redefinition rules (`c67005b`, `c67005d`).
 - Raised `TASKING_ERROR` when an entry call cannot be accepted because the
   target completes or is aborted (`c95040a`, `c95040b`).
-- Expanded the verified Ada 83 subset from 448 to 554 tests on TR7 and Guile.
+- Resolved a task type identifier within its own task body to the executing
+  task value for membership tests and task attributes (`c91004b`).
+- Expanded the verified Ada 83 subset from 448 to 555 tests on TR7 and Guile.

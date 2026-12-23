@@ -94,7 +94,7 @@
           (only (tr7-ada evaluator-membership) case-choice-expected-type case-parsed-choice-matches? case-selector-type membership-item-match? membership-type-descriptor? range-bound-declared-type resolve-overloaded-membership-type set-evaluator-membership-hooks!)
           (only (tr7-ada evaluator-expression-names) eval-name eval-select nullary-function-call prefixed-suffix-field? prefixed-view-bound-procedure prefixed-view-call procedure-may-return-implicit-deref? record-implicit-dereference-location select-base-with-implicit-deref select-overload-for-expected set-evaluator-expression-names-hooks!)
           (only (tr7-ada evaluator-overloads) all-procedures-named choose-complete-procedure derived-procedure? dispatch-augmentation-allowed? dispatch-candidates eval-operator-call matching-procedure-overloads operator-call-symbol? operator-candidates operator-rename-to-predefined? overload-result-type-compatible? select-operator select-overload select-result-index-overload set-evaluator-overloads-hooks!)
-          (only (tr7-ada evaluator-tasking) abort-task-expression! activate-tasks-in-frame! await-tasks-in-frame! call-protected-operation call-task-entry clear-task-wait! defer-task-activation! drain-runnable-tasks! execute-accept-stmt execute-select-stmt expire-timed-entry-calls! finalize-task-frame! protected-application-info register-task-owner! resume-suspended-tasks! resume-task-now! run-deferred-tasks! set-evaluator-tasking-hooks! start-task! task-activating? task-completing? task-entry-call-info terminate-tasks-in-frame! yield-current-task!)
+          (only (tr7-ada evaluator-tasking) abort-task-expression! activate-tasks-in-frame! await-tasks-in-frame! call-protected-operation call-task-entry clear-task-wait! current-task-for-name defer-task-activation! drain-runnable-tasks! execute-accept-stmt execute-select-stmt expire-timed-entry-calls! finalize-task-frame! protected-application-info register-task-owner! resume-suspended-tasks! resume-task-now! run-deferred-tasks! set-evaluator-tasking-hooks! start-task! task-activating? task-completing? task-entry-call-info terminate-tasks-in-frame! yield-current-task!)
           )
   (begin
 
@@ -515,6 +515,10 @@
             result)))))
        ((name)
         (let* ((name (cadr expr))
+               (current-task
+                (and *current-task*
+                     (not (eq? (nearest-name-kind name env) 'object))
+                     (current-task-for-name name env)))
                (location (lookup-object name env))
                (base-expected
                 (and expected (enum-type? expected)
@@ -538,6 +542,7 @@
                (literal-value (and literal-entry (cdr literal-entry)))
                (literal-found? (and literal-entry #t)))
            (cond
+             (current-task current-task)
              ((and location
                    (not (eq? (nearest-name-kind name env) 'proc))
                    (or (not literal-found?)

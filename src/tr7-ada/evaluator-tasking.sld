@@ -6,6 +6,7 @@
           call-protected-operation
           call-task-entry
           clear-task-wait!
+          current-task-for-name
           defer-task-activation!
           drain-runnable-tasks!
           expire-timed-entry-calls!
@@ -1682,16 +1683,18 @@
       (else (let ((parent (derived-type-parent (type-name t))))
               (and parent (loop parent)))))))
 
+(define (current-task-for-name name env)
+  (and name *current-task*
+       (let ((current (task-value-from-value *current-task*)))
+         (and current
+              (task-type-named? (task-value-type current) name)
+              current))))
 (define (task-value-from-expression expr env)
   (let* ((name (dotted-name expr))
          (value (guard (e (#t #f)) (eval-expr expr env)))
          (task (and value (task-value-from-value value))))
     (or task
-        (and name *current-task*
-             (let ((current (task-value-from-value *current-task*)))
-               (and current
-                    (task-type-named? (task-value-type current) name)
-                    current))))))
+        (current-task-for-name name env))))
 
 (define (task-entry-declaration type name)
   (let loop ((entries (let ((e (task-type-entries type)))
