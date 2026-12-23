@@ -31,7 +31,7 @@
           (only (tr7-ada util) ada-internal-error cadddr caddr remove-eq)
           (only (tr7-ada state) *activated-tasks* *call-stack* *current-task* *current-task-entry* *deferred-task-activations* *package-frames* *protected-ceilings* *return-type* *suspended-tasks* *task-bodies* *task-completing* *task-owner-frames* *task-pending-calls* *task-return* *task-type-priorities* *task-waits* state-set-activated-tasks! state-set-call-stack! state-set-current-task! state-set-current-task-entry! state-set-deferred-task-activations! state-set-return-type! state-set-suspended-tasks! state-set-task-completing! state-set-task-owner-frames! state-set-task-pending-calls! state-set-task-return! state-set-task-waits!)
           (only (tr7-ada values) location-type any location-force-set! location-get location-mutable? make-location make-procedure overload-set-procs overload-set? predefined-exception procedure-body procedure-decls procedure-env procedure-name procedure-params procedure-return procedure-value? raise-constraint! raise-program-error! type-name)
-          (only (tr7-ada types) access-value? dereference-access protected-value-frame protected-value-type protected-value? record-type? task-type-entries task-type? task-value-done? task-value-frame task-value-priority task-value-resume task-value-set-done! task-value-set-frame! task-value-set-resume! task-value-set-waiting! task-value-type task-value-waiting? task-value? scalar-type? enum-type? enum-base-name scalar-base)
+          (only (tr7-ada types) access-value? dereference-access protected-value-frame protected-value-type protected-value? record-type? task-type-entries task-type? task-value-done? task-value-frame task-value-priority task-value-resume task-value-set-done! task-value-set-frame! task-value-set-resume! task-value-set-waiting! task-value-type task-value-waiting? task-value? scalar-type? scalar-low scalar-high enum-type? enum-base-name scalar-base)
           (only (tr7-ada env) define-object! define-proc! find-package-frame frame-lookup-entry frame-slot lookup-object lookup-proc lookup-type make-frame)
           (only (tr7-ada simple-packages) current-active-priority set-active-priority!)
           (only (tr7-ada runtime-values) compare-values record-descendant-of?)
@@ -46,6 +46,9 @@
           (only (tr7-ada evaluator-overloads) tagged-distance)
           )
   (begin
+
+(define *select-force-delay-tasks* '())
+(define *select-entry-call-context* #f)
 
 (define *eval-expr-hook* (make-hook "evaluator-tasking eval-expr"))
 (define (eval-expr expr env) (hook-invoke *eval-expr-hook* expr env))
@@ -204,9 +207,19 @@
        (when (and (task-value? value)
                   (not (task-value-done? value))
                   (task-owned-by-frame? value frame))
-         (task-value-set-done! value #t)
-         (state-set-suspended-tasks! (remove-eq value *suspended-tasks*))
-         (finalize-task-frame! value))))
+         (let ((wait (task-wait-info value)))
+           (when (and (pair? wait)
+                      (eq? (car wait) 'select)
+                      (>= (length wait) 3)
+                      (caddr wait)
+                      (task-value-resume value))
+             (set! *select-force-delay-tasks*
+                   (cons value *select-force-delay-tasks*))
+             (resume-task-now! value)))
+         (when (not (task-value-done? value))
+           (task-value-set-done! value #t)
+           (state-set-suspended-tasks! (remove-eq value *suspended-tasks*))
+           (finalize-task-frame! value)))))
    (frame-slot frame 0)))
 (define (finalize-task-frame! task)
   (let ((frame (task-value-frame task)))
@@ -385,24 +398,46 @@
                      (task-value-resume (car tasks)))
                 (car tasks))
                (else (find (cdr tasks)))))))
-      (when task
-        (state-set-suspended-tasks! (remove-eq task *suspended-tasks*))
-        (let ((resume (task-value-resume task))
-              (saved-task *current-task*)
-              (saved-return *task-return*)
-              (saved-entry *current-task-entry*))
-          (task-value-set-resume! task #f)
-          (task-value-set-waiting! task #f)
-          (state-set-current-task! task)
-          (state-set-current-task-entry! (list #f #f '() #f))
-          (call/cc
-           (lambda (caller)
-             (state-set-task-return! caller)
-             (resume 'resume)))
-          (state-set-current-task! saved-task)
-          (state-set-task-return! saved-return)
-          (state-set-current-task-entry! saved-entry))
-        (loop)))))
+      (if task
+          (begin
+            (state-set-suspended-tasks! (remove-eq task *suspended-tasks*))
+            (let ((resume (task-value-resume task))
+                  (saved-task *current-task*)
+                  (saved-return *task-return*)
+                  (saved-entry *current-task-entry*))
+              (task-value-set-resume! task #f)
+              (task-value-set-waiting! task #f)
+              (state-set-current-task! task)
+              (state-set-current-task-entry! (list #f #f '() #f))
+              (call/cc
+               (lambda (caller)
+                 (state-set-task-return! caller)
+                 (resume 'resume)))
+              (state-set-current-task! saved-task)
+              (state-set-task-return! saved-return)
+              (state-set-current-task-entry! saved-entry))
+            (loop))
+          (let ((delayed
+                 (let find ((tasks (reverse *suspended-tasks*)))
+                   (cond
+                     ((null? tasks) #f)
+                     ((let* ((t (car tasks))
+                             (wait (task-wait-info t)))
+                        (and (not (task-value-done? t))
+                             (not (eq? t *current-task*))
+                             (not (memq t *select-force-delay-tasks*))
+                             (task-value-resume t)
+                             (pair? wait)
+                             (eq? (car wait) 'select)
+                             (>= (length wait) 3)
+                             (caddr wait)))
+                      (car tasks))
+                     (else (find (cdr tasks)))))))
+            (when delayed
+              (set! *select-force-delay-tasks*
+                    (cons delayed *select-force-delay-tasks*))
+              (resume-task-now! delayed)
+              (loop)))))))
 (define (make-protected-method-frame obj)
   (let* ((type (protected-value-type obj))
          (key (type-name type))
@@ -480,25 +515,39 @@
                           value)))
            (and (protected-value? value)
                 (list value (caddr base-expr)))))))
-(define (check-task-entry-family-bounds type entry-name index env)
+(define (entry-family-range family env)
+  (cond
+    ((not family) #f)
+    ((and (pair? family) (eq? (car family) 'range))
+     (cons (eval-expr (cadr family) env)
+           (eval-expr (caddr family) env)))
+    ((and (pair? family) (eq? (car family) 'typed-range))
+     (cons (eval-expr (caddr family) env)
+           (eval-expr (cadddr family) env)))
+    (else
+     (let ((type (if (and (pair? family)
+                          (eq? (car family) 'name))
+                     (guard (e (#t #f)) (lookup-type (cadr family) env))
+                     (guard (e (#t #f)) (resolve-type-spec family env)))))
+       (if (and (scalar-type? type) (scalar-low type) (scalar-high type))
+           (cons (scalar-low type) (scalar-high type))
+           #f)))))
+
+(define (check-entry-family-value type entry-name index env)
   (when index
-    (let ((entry
-           (let loop ((entries (task-type-entries type)))
-             (cond
-               ((null? entries) #f)
-               ((and (pair? (car entries))
-                     (eq? (cadr (car entries)) entry-name))
-                (car entries))
-               (else (loop (cdr entries)))))))
-      (when (and entry (>= (length entry) 3))
-        (let ((family (caddr entry)))
-          (when (and (pair? family) (eq? (car family) 'range))
-            (let ((low (eval-expr (cadr family) env))
-                  (high (eval-expr (caddr family) env)))
-              (when (or (compare-values index low <)
-                        (compare-values index high >))
-                (raise-constraint!
-                 "entry family index is out of range")))))))))
+    (let* ((entry (task-entry-declaration type entry-name))
+           (family (and entry (caddr entry)))
+           (bounds (and family (entry-family-range family env))))
+      (when bounds
+        (let ((low (car bounds))
+              (high (cdr bounds)))
+          (when (or (compare-values index low <)
+                    (compare-values index high >))
+            (raise-constraint!
+             "entry family index is out of range")))))))
+
+(define (check-task-entry-family-bounds type entry-name index env)
+  (check-entry-family-value type entry-name index env))
 (define (call-task-entry task entry-name index args caller-env . profile-arg)
   (let* ((type (task-value-type task))
          (body-entry (task-body-entry-for-type type))
@@ -668,8 +717,13 @@
 (define (execute-accept-stmt stmt env)
   (if (not *current-task-entry*)
       (ada-internal-error "accept outside a task entry call"))
-  (let ((name (list-ref stmt 1))
-        (index (list-ref stmt 2)))
+  (let* ((name (list-ref stmt 1))
+         (index-expr (list-ref stmt 2))
+         (index-value (and index-expr (eval-expr index-expr env)))
+         (task (and *current-task* (task-value-from-value *current-task*)))
+         (_ (when (and index-expr task)
+              (check-entry-family-value
+               (task-value-type task) name index-value env))))
     (let loop ()
       (let ((call-name (car *current-task-entry*))
             (call-index (cadr *current-task-entry*))
@@ -680,7 +734,7 @@
            (let ((pending
                   (and *current-task*
                        (take-pending-call *current-task*
-                                          name index env))))
+                                          name index-expr env))))
              (if pending
                  (begin
                    (clear-task-wait! *current-task*)
@@ -696,17 +750,16 @@
                      signal))
                  (begin
                    (set-task-wait! *current-task*
-                                   (list 'accept name index))
+                                   (list 'accept name index-expr index-value))
                    (yield-current-task! #t)
                    (loop)))))
           ((not (and (eq? name call-name)
-                     (if index
-                         (let ((value (eval-expr index env)))
-                           (or (not call-index)
-                               (equal? value call-index)))
+                     (if index-expr
+                         (or (not call-index)
+                             (equal? index-value call-index))
                          #t)))
            (set-task-wait! *current-task*
-                           (list 'accept name index))
+                           (list 'accept name index-expr index-value))
            (yield-current-task! #t)
            (loop))
           (else
@@ -822,92 +875,310 @@
                 (eq? (car (car as)) tag))
            (car as))
           (else (loop (cdr as))))))
+
+(define (select-guard-open? alt env)
+  (if (and (pair? alt) (eq? (car alt) 'guard-alt))
+      (let ((condition (eval-expr (cadr alt) env)))
+        (if (not (or (eq? condition #t) (eq? condition #f)))
+            (ada-internal-error "select guard is not Boolean")
+            condition))
+      #t))
+
+(define (select-unwrap-alt alt)
+  (if (and (pair? alt) (eq? (car alt) 'guard-alt))
+      (caddr alt)
+      alt))
+
+(define (open-select-alts alts env)
+  (let loop ((as alts) (acc '()))
+    (cond
+      ((null? as) (reverse acc))
+      ((select-guard-open? (car as) env)
+       (loop (cdr as) (cons (select-unwrap-alt (car as)) acc)))
+      (else (loop (cdr as) acc)))))
+
+(define (select-entry-call-info stmt env)
+  (let ((saved *select-entry-call-context*))
+    (set! *select-entry-call-context* #t)
+    (guard (e (#t (set! *select-entry-call-context* saved) (raise e)))
+      (let ((result
+             (let ((expr (and (pair? stmt)
+                              (eq? (car stmt) 'call-stmt)
+                              (cadr stmt))))
+               (and (pair? expr)
+                    (eq? (car expr) 'apply)
+                    (task-entry-call-info (cadr expr) (caddr expr) env)))))
+        (set! *select-entry-call-context* saved)
+        result))))
+
+(define (pre-evaluate-entry-args args env)
+  (for-each
+   (lambda (assoc)
+     (let ((expr (cond ((and (pair? assoc) (eq? (car assoc) 'named))
+                        (caddr assoc))
+                       ((and (pair? assoc) (eq? (car assoc) 'pos))
+                        (cadr assoc))
+                       (else #f))))
+       (when expr (eval-expr expr env))))
+   args))
+
+(define (task-waiting-for-entry? task entry-name index)
+  (let ((wait (task-wait-info task)))
+    (cond
+      ((and (pair? wait) (eq? (car wait) 'accept))
+       (and (eq? (cadr wait) entry-name)
+            (if (and (>= (length wait) 4) index)
+                (let ((accept-index (list-ref wait 3)))
+                  (or (not accept-index) (equal? accept-index index)))
+                #t)))
+      ((and (pair? wait) (eq? (car wait) 'select))
+       (and (memq entry-name (cadr wait)) #t))
+      (else #f))))
+
+(define (attempt-entry-call info caller-env)
+  ;; Return #t when accepted, #f when not immediately possible.
+  (let* ((task (car info))
+         (entry-name (cadr info))
+         (index (caddr info))
+         (args (cadddr info)))
+    (pre-evaluate-entry-args args caller-env)
+    (when index
+      (check-task-entry-family-bounds
+       (task-value-type task) entry-name index caller-env))
+    (cond
+      ((or (task-value-done? task) (task-completing? task))
+       (raise (list 'ada-exception
+                    (predefined-exception 'tasking_error)
+                    "entry call on terminated task")))
+      ((task-waiting-for-entry? task entry-name index)
+       (call-task-entry task entry-name index args caller-env)
+       #t)
+      (else #f))))
+
+(define (execute-entry-call-select alts env)
+  (let* ((entry-alt (car alts))
+         (stmt (cadr entry-alt))
+         (tail (caddr entry-alt))
+         (entry-info (select-entry-call-info stmt env))
+         (else-alt (find-select-alt alts 'else-alt))
+         (delay-alt (find-select-alt alts 'delay-alt)))
+    (let loop ((attempts 0))
+      (let ((accepted (and entry-info (attempt-entry-call entry-info env))))
+        (cond
+          (accepted
+           (if (and (pair? tail) (pair? (car tail)))
+               (execute-statements tail env)
+               'normal))
+          ((and entry-info (not accepted) else-alt)
+           (execute-statements (cadr else-alt) env))
+          ((and entry-info (not accepted) delay-alt)
+           ;; A timed entry call lets a target task suspended in a delay
+           ;; reach its accept statement before the timeout branch is taken.
+           (let* ((task (car entry-info))
+                  (resumable?
+                   (and (< attempts 32)
+                        (not (eq? task *current-task*))
+                        (not (task-value-done? task))
+                        (not (task-wait-info task))
+                        (task-value-resume task))))
+             (if resumable?
+                 (begin
+                   (resume-task-now! task)
+                   (loop (+ attempts 1)))
+                 (begin
+                   (when (cadr delay-alt)
+                     (eval-expr (cadr delay-alt) env))
+                   (let ((delay-tail (and (>= (length delay-alt) 3)
+                                          (caddr delay-alt))))
+                     (if (and (pair? delay-tail) (pair? (car delay-tail)))
+                         (execute-statements delay-tail env)
+                         'normal))))))
+          (else
+           ;; Not a task entry call or no branch available: execute normally.
+           (execute-statements (list stmt) env)))))))
+
 (define (execute-select-stmt stmt env)
-  (let* ((alts (cadr stmt))
-         (call-name (and *current-task-entry*
-                         (car *current-task-entry*)))
-         (call-index (and *current-task-entry*
-                          (cadr *current-task-entry*))))
-    (let ((ready
-           (let loop ((as alts))
-             (cond
-               ((null? as) #f)
-               ((and (pair? (car as))
-                     (eq? (car (car as)) 'accept-stmt))
-                (let* ((alt (car as))
-                       (ambiguous?
-                        (let count ((rest alts) (n 0))
-                          (cond ((null? rest) (> n 1))
-                                ((and (pair? (car rest))
-                                      (eq? (car (car rest)) 'accept-stmt)
-                                      (eq? (list-ref (car rest) 1)
-                                           (list-ref alt 1)))
-                                 (count (cdr rest) (+ n 1)))
-                                (else (count (cdr rest) n))))))
-                  (if (or (and call-name
-                               (task-accept-matches? alt env
-                                                     call-name call-index
-                                                     ambiguous?))
-                          (and (not call-name)
-                               *current-task*
-                               (pending-call-available?
-                                *current-task*
-                                (list-ref alt 1)
-                                (list-ref alt 2) env)))
-                      alt
-                      (loop (cdr as)))))
-               (else (loop (cdr as)))))))
-      (cond
-        (ready
-         (let ((signal (execute-accept-stmt ready env)))
-           (if (eq? signal 'normal)
-               (let ((tail (and (>= (length ready) 6)
-                                (list-ref ready 5))))
-                 (if (and (pair? tail) (pair? (car tail)))
-                     (execute-statements tail env)
-                     'normal))
-               signal)))
-        (else
-         (let ((else-alt (find-select-alt alts 'else-alt))
-               (delay-alt (find-select-alt alts 'delay-alt))
-               (terminate? (and (find-select-alt alts 'terminate-alt) #t)))
-           (cond
-             (else-alt
-              (execute-statements (cadr else-alt) env))
-             (delay-alt
-              (let ((tail (if (>= (length delay-alt) 3)
-                              (caddr delay-alt)
-                              '())))
-                (if (and (pair? tail) (pair? (car tail)))
-                    (execute-statements tail env)
-                    'normal)))
-             ((or terminate? call-name (null? alts))
-              (if *current-task*
-                  (begin
-                    (set-task-wait! *current-task* '(select))
+  (let* ((raw-alts (cadr stmt))
+         (entry-alt (find-select-alt raw-alts 'entry-call-alt)))
+    (if entry-alt
+        (execute-entry-call-select raw-alts env)
+        (let* ((alts (open-select-alts raw-alts env))
+               (call-name (and *current-task-entry*
+                               (car *current-task-entry*)))
+               (call-index (and *current-task-entry*
+                                (cadr *current-task-entry*))))
+          (let ((ready
+                 (let loop ((as alts))
+                   (cond
+                     ((null? as) #f)
+                     ((and (pair? (car as))
+                           (eq? (car (car as)) 'accept-stmt))
+                      (let* ((alt (car as))
+                             (ambiguous?
+                              (let count ((rest alts) (n 0))
+                                (cond ((null? rest) (> n 1))
+                                      ((and (pair? (car rest))
+                                            (eq? (car (car rest)) 'accept-stmt)
+                                            (eq? (list-ref (car rest) 1)
+                                                 (list-ref alt 1)))
+                                       (count (cdr rest) (+ n 1)))
+                                      (else (count (cdr rest) n))))))
+                        (if (or (and call-name
+                                     (task-accept-matches? alt env
+                                                           call-name call-index
+                                                           ambiguous?))
+                                (and (not call-name)
+                                     *current-task*
+                                     (pending-call-available?
+                                      *current-task*
+                                      (list-ref alt 1)
+                                      (list-ref alt 2) env)))
+                            alt
+                            (loop (cdr as)))))
+                     (else (loop (cdr as)))))))
+            (cond
+              (ready
+               (let ((signal (execute-accept-stmt ready env)))
+                 (if (eq? signal 'normal)
+                     (let ((tail (and (>= (length ready) 6)
+                                      (list-ref ready 5))))
+                       (if (and (pair? tail) (pair? (car tail)))
+                           (execute-statements tail env)
+                           'normal))
+                     signal)))
+              (else
+               (let ((else-alt (find-select-alt alts 'else-alt))
+                     (delay-alt (find-select-alt alts 'delay-alt))
+                     (terminate? (and (find-select-alt alts 'terminate-alt) #t))
+                     (has-accept? (and (find-select-alt alts 'accept-stmt) #t)))
+                 (cond
+                   (else-alt
+                    (execute-statements (cadr else-alt) env))
+                   ((null? alts)
+                    (raise-program-error!
+                     "all select alternatives are closed"))
+                   ((and *current-task*
+                         (memq *current-task* *select-force-delay-tasks*)
+                         delay-alt)
+                    (set! *select-force-delay-tasks*
+                          (remove-eq *current-task* *select-force-delay-tasks*))
+                    (when (cadr delay-alt)
+                      (eval-expr (cadr delay-alt) env))
+                    (let ((tail (if (>= (length delay-alt) 3)
+                                    (caddr delay-alt)
+                                    '())))
+                      (if (and (pair? tail) (pair? (car tail)))
+                          (execute-statements tail env)
+                          'normal)))
+                   ((and *current-task*
+                         (or terminate? call-name has-accept?))
+                    (set-task-wait!
+                     *current-task*
+                     (list 'select
+                           (let loop ((as alts) (names '()))
+                             (cond
+                               ((null? as) (reverse names))
+                               ((and (pair? (car as))
+                                     (eq? (car (car as)) 'accept-stmt))
+                                (loop (cdr as)
+                                      (cons (list-ref (car as) 1) names)))
+                               (else (loop (cdr as) names))))
+                           (and delay-alt #t)))
                     (yield-current-task! #t)
                     (execute-select-stmt stmt env))
-                  'normal))
-             (else 'normal))))))))
+                   (delay-alt
+                    (when (cadr delay-alt)
+                      (eval-expr (cadr delay-alt) env))
+                    (let ((tail (if (>= (length delay-alt) 3)
+                                    (caddr delay-alt)
+                                    '())))
+                      (if (and (pair? tail) (pair? (car tail)))
+                          (execute-statements tail env)
+                          'normal)))
+                   (else 'normal))))))))))
+(define (task-type-named? type name)
+  (let loop ((t type))
+    (cond
+      ((not (pair? t)) #f)
+      ((eq? (type-name t) name) #t)
+      (else (let ((parent (derived-type-parent (type-name t))))
+              (and parent (loop parent)))))))
+
+(define (task-value-from-expression expr env)
+  (let* ((name (dotted-name expr))
+         (value (guard (e (#t #f)) (eval-expr expr env)))
+         (task (and value (task-value-from-value value))))
+    (or task
+        (and name *current-task*
+             (let ((current (task-value-from-value *current-task*)))
+               (and current
+                    (task-type-named? (task-value-type current) name)
+                    current))))))
+
+(define (task-entry-declaration type name)
+  (let loop ((entries (let ((e (task-type-entries type)))
+                        (if (list? e) e '()))))
+    (cond
+      ((null? entries) #f)
+      ((and (pair? (car entries))
+            (eq? (car (car entries)) 'entry-decl)
+            (eq? (cadr (car entries)) name))
+       (car entries))
+      (else (loop (cdr entries))))))
+
+(define (task-entry-family type name)
+  (let ((entry (task-entry-declaration type name)))
+    (and entry (caddr entry))))
+
+(define (normalize-task-entry-info task entry-name index args env)
+  (let ((family (task-entry-family (task-value-type task) entry-name)))
+    (if (and *select-entry-call-context*
+             (not index) family (pair? args))
+        (let ((index-value (eval-expr (arg-association-expr (car args)) env)))
+          (list task entry-name index-value (cdr args)))
+        (list task entry-name index args))))
+
+(define (current-task-has-entry? entry-name)
+  (and *current-task*
+       (let* ((task (task-value-from-value *current-task*))
+              (type (and task (task-value-type task))))
+         (and type (task-entry-declaration type entry-name) #t))))
+
 (define (task-entry-call-info base-expr args env)
   (guard (e (#t #f))
   (cond
+    ((and (pair? base-expr) (eq? (car base-expr) 'name)
+          (current-task-has-entry? (cadr base-expr)))
+     (let* ((task (task-value-from-value *current-task*))
+            (entry-name (cadr base-expr)))
+       (normalize-task-entry-info task entry-name #f args env)))
+    ((and (pair? base-expr) (eq? (car base-expr) 'apply)
+          (pair? (cadr base-expr))
+          (eq? (car (cadr base-expr)) 'name)
+          (current-task-has-entry? (cadr (cadr base-expr))))
+     (let* ((inner (cadr base-expr))
+            (task (task-value-from-value *current-task*))
+            (entry-name (cadr inner))
+            (index-values (eval-positional-values (caddr base-expr) env))
+            (index (and (pair? index-values) (car index-values))))
+       (normalize-task-entry-info task entry-name index args env)))
     ((and (pair? base-expr) (eq? (car base-expr) 'select))
      (and (not (package-qualified-select? base-expr))
-          (let ((task (task-value-from-value
-                       (eval-expr (cadr base-expr) env))))
-            (and task (list task (caddr base-expr) #f args)))))
+          (let ((task (task-value-from-expression (cadr base-expr) env)))
+            (and task
+                 (normalize-task-entry-info task (caddr base-expr) #f args env)))))
     ((and (pair? base-expr) (eq? (car base-expr) 'apply)
           (pair? (cadr base-expr))
           (eq? (car (cadr base-expr)) 'select)
           (not (package-qualified-select? (cadr base-expr))))
      (let* ((inner (cadr base-expr))
-            (task (task-value-from-value (eval-expr (cadr inner) env)))
+            (task (task-value-from-expression (cadr inner) env))
             (index-values (eval-positional-values (caddr base-expr) env)))
        (and task
-            (list task (caddr inner) (and (pair? index-values)
-                                          (car index-values))
-                  args))))
+            (normalize-task-entry-info
+             task (caddr inner)
+             (and (pair? index-values) (car index-values))
+             args env))))
     (else #f))))
 
 (set-controlled-hooks! call-primitive-on-location!)

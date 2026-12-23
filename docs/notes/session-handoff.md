@@ -16,7 +16,7 @@ ACATS-TR7:    1113 passed, 0 failed, 0 skipped, 0 timed out
 ACATS-Guile:  1113 passed, 0 failed, 0 skipped, 0 timed out
 
 Legacy Ada 83 ACATS subset: 71 passed, 0 failed, 0 skipped, 0 timed out
-Extended Ada 83 subset:     397 passed, 0 failed, 0 skipped, 0 timed out
+Extended Ada 83 subset:     433 passed, 0 failed, 0 skipped, 0 timed out
 ```
 
 The two hosts are TR7 (primary) and Guile (`guile --r7rs`).
@@ -73,7 +73,7 @@ classified 583 as Ada 83-applicable, 6 as Ada 95+, and 221 as other/incomplete
 triage (mostly multi-unit/missing-support files that need follow-up). Of the
 583 applicable tests, 227 currently pass and were added to
 `tests/acats/ada83.txt` (the extended subset is now 71 legacy `a*` tests plus
-326 `c*` Ada 83 tests, 397 total). Recent additions cover:
+362 `c*` Ada 83 tests, 433 total). Recent additions cover:
 
 - Discriminant/per-object expression evaluation and deferred component
   constraint checks (`c37010b`, `c371001`, `c371002`, `c371003`, `c37211c`,
@@ -86,7 +86,7 @@ triage (mostly multi-unit/missing-support files that need follow-up). Of the
 - Parser/record/array edge cases (`c34006d`, `c36104a/b`, `c36204b`,
   `c37002a`, `c37209b`).
 
-The wider triage still leaves 304 failures and 13 timeouts among the
+The wider triage still leaves 268 failures and 13 timeouts among the
 Ada 83-applicable unlisted tests (largely Text_IO formatting/file edge cases,
 tasking/select timing, nested expanded names, and representation/derived-type
 edge cases). The latest focused batch fixed:
@@ -110,6 +110,10 @@ edge cases). The latest focused batch fixed:
   predefined subtype, numeric `Get`/`Put` parameter/range/status checks,
   exact-rational float formatting, and enumeration `Get`/`Put` lexical,
   subtype and range handling.
+- Guarded selective-wait alternatives and conditional/timed entry calls in
+  the parser, checkers and tasking runtime; select waiting/timeout scheduling,
+  nested accept pending-call matching, entry-family bounds for select calls,
+  and delay-expression evaluation.
 
 ## Experiments not integrated
 
@@ -166,7 +170,7 @@ matching foundation support files. `JOBS=N`, `TIMEOUT=seconds`,
 
 1. Re-run `make acats-ada83-guile` and all four full suites to confirm the
    snapshot.
-2. Continue fixing the remaining 304 Ada 83-applicable unlisted failures
+2. Continue fixing the remaining 268 Ada 83-applicable unlisted failures
    and review the 221 `other` triage entries for multi-unit support gaps.
 3. Tasking remains cooperative (not concurrent), and full Ada legality
    checks/visibility rules remain approximated as documented in

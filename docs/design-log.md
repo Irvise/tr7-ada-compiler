@@ -380,3 +380,19 @@ Completed a second low-risk extraction/cleanup pass:
   `Get`/`Put` token/lexical handling and subtype checks.
 - Verified 351 differential + 351 Guile smoke, 1,113 curated ACATS on both
   hosts, and 397 Ada 83 subset tests on both hosts.
+
+## 2026-12-23 -- Ada 83 select guards and conditional/timed entry calls
+
+- Expanded the verified Ada 83 ACATS subset from 397 to 433 entries on both
+  TR7 and Guile.
+- Parser/checker support for guarded selective-wait alternatives
+  (`when condition => ...`) and conditional/timed entry calls
+  (`select Entry_Call; else/delay ... end select`).
+- Tasking runtime now evaluates select guards once per select, waits on open
+  accept/terminate alternatives instead of taking delay branches immediately,
+  handles pending-call matching for nested accepts, delays select timeouts
+  until runnable tasks drain, checks entry-family bounds for select entry
+  calls, evaluates delay expressions, and supports timed calls that let a
+  delayed target reach its accept.
+- Verified 351 differential + 351 Guile smoke tests and 433 Ada 83 subset
+  tests on both TR7 and Guile.

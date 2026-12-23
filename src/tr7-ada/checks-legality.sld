@@ -574,17 +574,25 @@
     ((select-stmt)
      (for-each
       (lambda (alt)
-        (cond
-          ((and (pair? alt) (eq? (car alt) 'accept-stmt))
-           (static-check-statement alt labels constants loops return-context)
-           (when (>= (length alt) 6)
-             (static-check-statements (list-ref alt 5) labels constants
-                                      loops return-context)))
-          ((and (pair? alt) (eq? (car alt) 'else-alt))
-           (static-check-statements (cadr alt) labels constants
-                                    loops return-context))
-          ((and (pair? alt) (eq? (car alt) 'delay-alt))
-           (when (>= (length alt) 3)
+        (let loop ((alt alt))
+          (cond
+            ((and (pair? alt) (eq? (car alt) 'guard-alt))
+             (loop (caddr alt)))
+            ((and (pair? alt) (eq? (car alt) 'accept-stmt))
+             (static-check-statement alt labels constants loops return-context)
+             (when (>= (length alt) 6)
+               (static-check-statements (list-ref alt 5) labels constants
+                                        loops return-context)))
+            ((and (pair? alt) (eq? (car alt) 'else-alt))
+             (static-check-statements (cadr alt) labels constants
+                                      loops return-context))
+            ((and (pair? alt) (eq? (car alt) 'delay-alt))
+             (when (>= (length alt) 3)
+               (static-check-statements (caddr alt) labels constants
+                                        loops return-context)))
+            ((and (pair? alt) (eq? (car alt) 'entry-call-alt))
+             (static-check-statement (cadr alt) labels constants
+                                     loops return-context)
              (static-check-statements (caddr alt) labels constants
                                       loops return-context)))))
       (cadr stmt)))
