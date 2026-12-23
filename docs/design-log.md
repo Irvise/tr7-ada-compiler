@@ -498,4 +498,6 @@ Completed a second low-risk extraction/cleanup pass:
   are visible during block declarative elaboration (`c83022a`).
 - Added task-master waiting, recursive abort, task-exception isolation, and
   STC wait marking so dependent tasks finish before block/function/task exit (`c94001a`).
-- Expanded the verified Ada 83 subset from 448 to 526 tests on TR7 and Guile.
+- Distinguished overload homographs by formal parameter names so named
+  associations select the correct use-visible subprogram (`c84005a`).
+- Expanded the verified Ada 83 subset from 448 to 527 tests on TR7 and Guile.

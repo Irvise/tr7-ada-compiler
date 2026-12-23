@@ -1024,6 +1024,7 @@
         ((and (pair? base-expr) (eq? (car base-expr) 'name)
               (operator-call-symbol? (cadr base-expr))
               (pair? args)
+              (not (any (lambda (a) (eq? (car a) 'named)) args))
               (not (any (lambda (a) (not (memq (car a) '(pos named)))) args)))
          (eval-operator-apply (cadr base-expr) args env
                               *expected-apply-type*))
