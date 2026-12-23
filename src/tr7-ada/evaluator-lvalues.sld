@@ -101,6 +101,12 @@
                 (let ((suffix (and full (symbol-last-suffix full))))
                   (or (and suffix (lookup-object suffix env))
                       (and suffix
+                           (not (and (pair? (cadr expr))
+                                     (eq? (car (cadr expr)) 'apply)))
+                           (not (and (pair? (cadr expr))
+                                     (eq? (car (cadr expr)) 'name)
+                                     (not (lookup-object
+                                           (cadr (cadr expr)) env))))
                            (guard (e (#t #f))
                              (let ((base (eval-expr (cadr expr) env)))
                                (and (record-value? base)
@@ -121,10 +127,10 @@
              (and (record-value? call-value)
                   (record-implicit-dereference-location call-value)))
            (guard (e (#t #f))
-             (let* ((base (eval-expr base-expr env))
-                    (base-location (location-of-object base-expr env)))
+             (let ((base-location (location-of-object base-expr env)))
                (and base-location
-              (let ((values (eval-positional-values args env))
+              (let ((base (location-get base-location))
+                    (values (eval-positional-values args env))
                     (mutable (location-mutable? base-location))
                     (nested? (and (pair? base-expr)
                                   (eq? (car base-expr) 'apply))))

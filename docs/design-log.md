@@ -461,4 +461,6 @@ Completed a second low-risk extraction/cleanup pass:
   overloaded expressions resolve to the subtype's typemark; included c87b04b.
 - Allow character and enumeration literals to be renamed as functions
   (`c85019a`).
-- Expanded the verified Ada 83 subset from 448 to 487 tests on TR7 and Guile.
+- Avoided side-effecting nullary function evaluation while probing lvalue
+  locations for renamed access designators (`c85005f`).
+- Expanded the verified Ada 83 subset from 448 to 488 tests on TR7 and Guile.
