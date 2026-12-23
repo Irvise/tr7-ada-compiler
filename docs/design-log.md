@@ -502,4 +502,9 @@ Completed a second low-risk extraction/cleanup pass:
   associations select the correct use-visible subprogram (`c84005a`).
 - Resolved `STANDARD.*` qualified predefined names, honoring local `STANDARD`
   packages, and added verified `c86006i`, `c83024a`, `c83027a`, and `c86003a`.
-- Expanded the verified Ada 83 subset from 448 to 531 tests on TR7 and Guile.
+- Queued busy-task and timed entry calls, delivered tasking errors to pending
+  callers and task exception handlers, expired timed calls on typed delays,
+  deferred completion during rendezvous abort, and implemented open terminate
+  alternatives with master/descendant completion rules (`c97301b`, `c9a011b`,
+  `c94008c`, `c9a007a`).
+- Expanded the verified Ada 83 subset from 448 to 535 tests on TR7 and Guile.

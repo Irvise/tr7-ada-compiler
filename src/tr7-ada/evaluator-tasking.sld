@@ -8,6 +8,7 @@
           clear-task-wait!
           defer-task-activation!
           drain-runnable-tasks!
+          expire-timed-entry-calls!
           execute-accept-stmt
           execute-select-stmt
           finalize-task-frame!
@@ -32,7 +33,7 @@
           (scheme inexact)
           (srfi 69)
           (only (tr7-ada util) ada-internal-error cadddr caddr remove-eq)
-          (only (tr7-ada state) *activated-tasks* *call-stack* *current-task* *current-task-entry* *deferred-task-activations* *package-frames* *protected-ceilings* *return-type* *suspended-tasks* *task-bodies* *task-completing* *task-owner-frames* *task-pending-calls* *task-return* *task-type-priorities* *task-waits* state-set-activated-tasks! state-set-call-stack! state-set-current-task! state-set-current-task-entry! state-set-deferred-task-activations! state-set-return-type! state-set-suspended-tasks! state-set-task-completing! state-set-task-owner-frames! state-set-task-pending-calls! state-set-task-return! state-set-task-waits!)
+          (only (tr7-ada state) *activated-tasks* *call-stack* *completed-masters* *pending-abort-tasks* *pending-completion-tasks* *rendezvous-tasks* *current-task* *current-task-entry* *deferred-task-activations* *package-frames* *protected-ceilings* *return-type* *suspended-tasks* *task-bodies* *task-completing* *task-owner-frames* *task-pending-calls* *task-return* *task-type-priorities* *task-waits* state-set-activated-tasks! state-set-call-stack! state-set-completed-masters! state-set-pending-abort-tasks! state-set-pending-completion-tasks! state-set-rendezvous-tasks! state-set-current-task! state-set-current-task-entry! state-set-deferred-task-activations! state-set-return-type! state-set-suspended-tasks! state-set-task-completing! state-set-task-owner-frames! state-set-task-pending-calls! state-set-task-return! state-set-task-waits!)
           (only (tr7-ada values) location-type any location-force-set! location-get location-mutable? make-location make-procedure overload-set-procs overload-set? predefined-exception procedure-body procedure-decls procedure-env procedure-name procedure-params procedure-return procedure-value? raise-constraint! raise-program-error! type-name)
           (only (tr7-ada types) access-value? array-value-elems array-value? dereference-access protected-value-frame protected-value-type protected-value? record-type? record-value-fields record-value? task-type-entries task-type? task-value-done? task-value-frame task-value-priority task-value-resume task-value-set-done! task-value-set-frame! task-value-set-resume! task-value-set-waiting! task-value-type task-value-waiting? task-value? scalar-type? scalar-low scalar-high enum-type? enum-base-name scalar-base)
           (only (tr7-ada env) define-object! define-proc! find-package-frame frame-lookup-entry frame-slot lookup-object lookup-proc lookup-type make-frame)
@@ -44,7 +45,7 @@
           (only (tr7-ada hooks) hook-invoke hook-set! make-hook)
           (only (tr7-ada evaluator-types) derived-type-parent install-task-discriminants! resolve-type-spec)
           (only (tr7-ada evaluator-calls) bind-arguments! call-closure perform-argument-copy-outs! resolve-params)
-          (only (tr7-ada evaluator-statements) execute-body execute-statements)
+          (only (tr7-ada evaluator-statements) clear-task-exception-handlers! dispatch-task-exception! execute-body execute-statements)
           (only (tr7-ada evaluator-expression-indexing) eval-positional-values)
           (only (tr7-ada evaluator-overloads) tagged-distance)
           )
@@ -175,6 +176,59 @@
 (define (task-owned-by-frame? task frame)
   (let ((entry (and (task-value? task) (assq task *task-owner-frames*))))
     (and entry (eq? (cdr entry) frame))))
+(define (mark-master-complete! frame)
+  (when (and frame (not (memq frame *completed-masters*)))
+    (state-set-completed-masters! (cons frame *completed-masters*))))
+(define (task-master-frame task)
+  (let ((entry (and (task-value? task) (assq task *task-owner-frames*))))
+    (and entry (cdr entry))))
+(define (task-waiting-open-terminate? task)
+  (let ((wait (task-wait-info task)))
+    (and (pair? wait)
+         (eq? (car wait) 'select)
+         (>= (length wait) 4)
+         (list-ref wait 3))))
+(define (task-dependent-tasks task)
+  (let ((frame (and (task-value? task) (task-value-frame task))))
+    (if (not frame)
+        '()
+        (let collect ((tasks (frame-owned-tasks frame)) (acc '()))
+          (cond
+            ((null? tasks) acc)
+            (else
+             (let* ((child (car tasks))
+                    (child-deps (task-dependent-tasks child)))
+               (collect (cdr tasks)
+                        (cons child (append child-deps acc))))))))))
+(define (frame-dependent-tasks frame)
+  (let loop ((tasks (frame-owned-tasks frame)) (acc '()))
+    (cond
+      ((null? tasks) acc)
+      (else
+       (let ((task (car tasks)))
+         (loop (cdr tasks)
+               (cons task (append (task-dependent-tasks task) acc))))))))
+(define (same-master-tasks frame)
+  (let loop ((es *task-owner-frames*) (acc '()))
+    (cond
+      ((null? es) acc)
+      ((eq? (cdar es) frame)
+       (loop (cdr es) (cons (caar es) acc)))
+      (else (loop (cdr es) acc)))))
+(define (task-terminate-ready? task)
+  (let ((frame (task-master-frame task)))
+    (and frame
+         (memq frame *completed-masters*)
+         (let ((deps (append (task-dependent-tasks task)
+                             (same-master-tasks frame))))
+           (let loop ((deps deps))
+             (cond
+               ((null? deps) #t)
+               ((or (eq? (car deps) task)
+                    (task-value-done? (car deps))
+                    (task-waiting-open-terminate? (car deps)))
+                (loop (cdr deps)))
+               (else #f)))))))
 (define (task-completing? task)
   (and (memq task *task-completing*) #t))
 (define (mark-task-completing! task)
@@ -274,29 +328,46 @@
                   acc)))))
     (else acc)))
 (define (frame-owned-tasks frame)
-  (let loop ((entries (frame-slot frame 0)) (acc '()))
-    (if (null? entries)
-        acc
-        (loop (cdr entries)
-              (collect-tasks-in-value
-               (location-get (cdr (car entries))) acc)))))
+  (let ((tasks
+         (let loop ((entries (frame-slot frame 0)) (acc '()))
+           (if (null? entries)
+               acc
+               (loop (cdr entries)
+                     (collect-tasks-in-value
+                      (location-get (cdr (car entries))) acc))))))
+    (let loop ((ts tasks) (acc '()))
+      (cond
+        ((null? ts) (reverse acc))
+        ((let ((entry (assq (car ts) *task-owner-frames*)))
+           (or (not entry) (eq? (cdr entry) frame)))
+         (loop (cdr ts) (cons (car ts) acc)))
+        (else (loop (cdr ts) acc))))))
 (define (await-tasks-in-frame! frame)
+  (mark-master-complete! frame)
   (let loop ((rounds 0))
     (when (< rounds 10000)
       (let ((pending
-             (let scan ((tasks (frame-owned-tasks frame)) (acc '()))
+             (let scan ((tasks (frame-dependent-tasks frame)) (acc '()))
                (cond ((null? tasks) (reverse acc))
                      ((not (task-value-done? (car tasks)))
                       (scan (cdr tasks) (cons (car tasks) acc)))
                      (else (scan (cdr tasks) acc))))))
         (unless (null? pending)
-          (drain-runnable-tasks! frame)
+          (drain-runnable-tasks!)
           (let* ((pending
-                  (let scan ((tasks (frame-owned-tasks frame)) (acc '()))
+                  (let scan ((tasks (frame-dependent-tasks frame)) (acc '()))
                     (cond ((null? tasks) (reverse acc))
                           ((not (task-value-done? (car tasks)))
                            (scan (cdr tasks) (cons (car tasks) acc)))
                           (else (scan (cdr tasks) acc)))))
+                 (ready-terminate
+                  (let find ((tasks pending))
+                    (cond ((null? tasks) #f)
+                          ((and (task-waiting-open-terminate? (car tasks))
+                                (task-value-resume (car tasks))
+                                (task-terminate-ready? (car tasks)))
+                           (car tasks))
+                          (else (find (cdr tasks))))))
                  (delayed
                   (let find ((tasks pending))
                     (cond ((null? tasks) #f)
@@ -305,18 +376,70 @@
                                 (not (task-wait-info (car tasks))))
                            (car tasks))
                           (else (find (cdr tasks)))))))
-            (when delayed
+            (cond
+             (ready-terminate
+              (resume-task-now! ready-terminate)
+              (loop (+ rounds 1)))
+             (delayed
               (resume-task-now! delayed)
-              (loop (+ rounds 1)))))))))
+              (loop (+ rounds 1))))))))))
+(define (mark-task-abort-pending! task)
+  (unless (memq task *pending-abort-tasks*)
+    (state-set-pending-abort-tasks! (cons task *pending-abort-tasks*))))
+(define (unmark-task-abort-pending! task)
+  (state-set-pending-abort-tasks! (remove-eq task *pending-abort-tasks*)))
+(define (enter-rendezvous! task)
+  (when (and task (not (memq task *rendezvous-tasks*)))
+    (state-set-rendezvous-tasks! (cons task *rendezvous-tasks*))))
+(define (leave-rendezvous! task)
+  (when task
+    (state-set-rendezvous-tasks! (remove-eq task *rendezvous-tasks*))))
+(define (resolve-pending-aborts!)
+  (let loop ((rounds 0))
+    (when (< rounds 1000)
+      (let ((pending
+             (let find ((ts *pending-abort-tasks*))
+               (cond
+                 ((null? ts) #f)
+                 ((and (not (task-value-done? (car ts)))
+                       (not (memq (car ts) *rendezvous-tasks*))
+                       (let ((deps (task-dependent-tasks (car ts))))
+                         (not (any (lambda (d)
+                                     (or (memq d *rendezvous-tasks*)
+                                         (memq d *pending-abort-tasks*)))
+                                   deps))))
+                  (car ts))
+                 (else (find (cdr ts)))))))
+        (when pending
+          (abort-task-tree! pending)
+          (loop (+ rounds 1)))))))
 (define (abort-task-tree! task)
   (when (and task (task-value? task) (not (task-value-done? task)))
-    (let ((frame (task-value-frame task)))
-      (when frame
-        (for-each abort-task-tree! (frame-owned-tasks frame))))
-    (clear-task-wait! task)
-    (task-value-set-done! task #t)
-    (state-set-suspended-tasks! (remove-eq task *suspended-tasks*))
-    (finalize-task-frame! task)))
+    (cond
+      ((memq task *rendezvous-tasks*)
+       (mark-task-abort-pending! task))
+      (else
+       (remove-caller-pending-calls! task)
+       (let ((frame (task-value-frame task)))
+         (when frame
+           (for-each abort-task-tree! (frame-owned-tasks frame))))
+       (if (let ((deps (let ((frame (task-value-frame task)))
+                         (if frame (frame-owned-tasks frame) '()))))
+             (any (lambda (d)
+                    (and (not (task-value-done? d))
+                         (memq d *pending-abort-tasks*)))
+                  deps))
+           (mark-task-abort-pending! task)
+           (begin
+             (clear-task-wait! task)
+             (clear-task-exception-handlers! task)
+             (task-value-set-done! task #t)
+             (state-set-suspended-tasks! (remove-eq task *suspended-tasks*))
+             (finalize-task-frame! task)
+             (abort-pending-calls-for-task! task)
+             (unmark-task-abort-pending! task)
+             (resolve-pending-aborts!)
+             (resolve-pending-completions!)))))))
 (define (abort-task-expression! expr env)
   (let ((task (task-value-from-expression expr env)))
     (when task
@@ -335,16 +458,66 @@
       (guard (e (#t 'normal))
         (execute-body body task-env))))
 
+(define (task-dependents-done? task)
+  (let ((frame (task-value-frame task)))
+    (let loop ((deps (if frame (frame-owned-tasks frame) '())))
+      (cond ((null? deps) #t)
+            ((task-value-done? (car deps)) (loop (cdr deps)))
+            (else #f)))))
+(define (add-pending-completion! task)
+  (unless (memq task *pending-completion-tasks*)
+    (state-set-pending-completion-tasks!
+     (cons task *pending-completion-tasks*))))
+(define (remove-pending-completion! task)
+  (state-set-pending-completion-tasks!
+   (remove-eq task *pending-completion-tasks*)))
+(define (resolve-pending-completions!)
+  (let loop ((rounds 0))
+    (when (< rounds 1000)
+      (let ((ready
+             (let find ((ts *pending-completion-tasks*))
+               (cond ((null? ts) #f)
+                     ((and (not (task-value-done? (car ts)))
+                           (task-dependents-done? (car ts)))
+                      (car ts))
+                     (else (find (cdr ts)))))))
+        (when ready
+          (remove-pending-completion! ready)
+          (let ((frame (task-value-frame ready)))
+            (when frame
+              (terminate-tasks-in-frame! frame)
+              (finalize-task-frame! ready)))
+          (clear-task-exception-handlers! ready)
+          (task-value-set-done! ready #t)
+          (resolve-pending-aborts!)
+          (loop (+ rounds 1)))))))
 (define (complete-task! task)
   (mark-task-completing! task)
   (run-deferred-tasks! task)
   (let ((frame (task-value-frame task)))
     (when frame
       (await-tasks-in-frame! frame)
-      (terminate-tasks-in-frame! frame)
-      (finalize-task-frame! task)))
+      (if (task-dependents-done? task)
+          (begin
+            (terminate-tasks-in-frame! frame)
+            (finalize-task-frame! task))
+          (add-pending-completion! task))))
   (unmark-task-completing! task)
-  (task-value-set-done! task #t))
+  (if (memq task *pending-completion-tasks*)
+      (if (task-dependents-done? task)
+          (begin
+            (remove-pending-completion! task)
+            (let ((frame (task-value-frame task)))
+              (when frame
+                (terminate-tasks-in-frame! frame)
+                (finalize-task-frame! task)))
+            (clear-task-exception-handlers! task)
+            (task-value-set-done! task #t)
+            (resolve-pending-aborts!))
+          #t)
+      (begin
+        (clear-task-exception-handlers! task)
+        (task-value-set-done! task #t))))
 (define (collect-rename-targets tree acc)
   (cond ((not (pair? tree)) acc)
         ((and (symbol? (car tree))
@@ -436,12 +609,15 @@
                                    ;; declarative part has been elaborated;
                                    ;; statements may suspend the new task.
                                    (set! activation-pending? #f)
+                                   (unless (ast-contains-entry-call-alt? body)
+                                     (run-deferred-tasks! task))
                                    (when (assq (type-name type)
                                                *task-type-priorities*)
                                      (activate-tasks-in-frame! frame))
                                    (set-active-priority! #f)
                                    (let ((signal (execute-task-body body task-env)))
-                                     (when (eq? signal 'normal)
+                                     (when (or (eq? signal 'normal)
+                                               (eq? signal 'task-terminate))
                                        (complete-task! task))
                                      (*task-return* 'done))))
                                (let ((resume (task-value-resume task)))
@@ -706,8 +882,11 @@
                         (predefined-exception 'tasking_error)
                         "entry call cannot be accepted")))
           (else
-           (resume-suspended-tasks! task)
-           (loop (+ attempts 1))))))
+           (if (fire-one-timed-pending-call!)
+               (loop (+ attempts 1))
+               (begin
+                 (resume-suspended-tasks! task)
+                 (loop (+ attempts 1))))))))
     (state-set-suspended-tasks! (remove-eq task *suspended-tasks*))
     (let ((saved-task *current-task*)
           (saved-entry *current-task-entry*)
@@ -717,56 +896,98 @@
            (and (pair? profile-arg) (pair? (cdr profile-arg))
                 (cadr profile-arg)))
           (caller-priority (current-active-priority)))
-      (let ((result
-             (call/cc
-              (lambda (caller)
-                (state-set-task-return! caller)
-                (state-set-current-task! task)
-                (state-set-current-task-entry!
-                 (list entry-name index args caller-env
-                       caller-priority profile args-exclude-index?))
-                (let ((resume (task-value-resume task)))
-                  (task-value-set-waiting! task #f)
-                  (if resume
-                      (begin
-                        (task-value-set-resume! task #f)
-                        (resume 'resume))
-                      (let* ((frame (make-frame))
-                             (task-env (cons frame (vector-ref body-info 2))))
-                        (task-value-set-frame! task frame)
-                        (install-task-discriminants! type frame)
-                        (exec-declarations decls task-env)
-                        (let ((signal (execute-task-body body task-env)))
-                          (if (not (or (eq? signal 'normal)
-                                       (and (pair? signal)
-                                            (eq? (car signal) 'return)
-                                            (eq? (cadr signal) 'no-value))))
-                              (ada-internal-error
-                               "invalid control signal in task body"))
-                          (complete-task! task)
-                          (*task-return* 'done)))))))))
-        (if (and (task-value-waiting? task)
-                 (task-wait-info task))
-            (if saved-task
-                (call/cc
-                 (lambda (resume-call)
-                   (add-pending-call!
-                    task
-                    (list entry-name index args caller-env resume-call
-                          saved-task saved-entry saved-return
-                          caller-priority profile))
-                   (state-set-current-task! saved-task)
-                   (state-set-current-task-entry! saved-entry)
-                   (state-set-task-return! saved-return)
-                   (*task-return* 'blocked)))
-                (ada-internal-error
-                 "entry call blocked while no caller task is active"))
-            (begin
+      (if (and (task-value-frame task)
+               (not (task-value-resume task)))
+          (begin
+            (when (not saved-task)
+              (ada-internal-error "entry call to busy task with no caller task"))
+            (let ((outcome
+                   (call/cc
+                    (lambda (resume-call)
+                      (add-pending-call!
+                       task
+                       (list entry-name index args caller-env resume-call
+                             saved-task saved-entry saved-return
+                             caller-priority profile))
+                      (state-set-current-task! saved-task)
+                      (state-set-current-task-entry! saved-entry)
+                      (state-set-task-return! saved-return)
+                      (*task-return* 'blocked)))))
+              (if (eq? outcome 'aborted)
+                  (dispatch-task-exception!
+                   (list 'ada-exception
+                         (predefined-exception 'tasking_error)
+                         "entry call on aborted task"))
+                  'normal)))
+          (let ((result
+                 (begin
+                   (enter-rendezvous! saved-task)
+                   (call/cc
+                  (lambda (caller)
+                    (state-set-task-return! caller)
+                    (state-set-current-task! task)
+                    (state-set-current-task-entry!
+                     (list entry-name index args caller-env
+                           caller-priority profile args-exclude-index?))
+                    (let ((resume (task-value-resume task)))
+                      (task-value-set-waiting! task #f)
+                      (if resume
+                          (begin
+                            (task-value-set-resume! task #f)
+                            (resume 'resume))
+                          (let* ((frame (make-frame))
+                                 (task-env (cons frame (vector-ref body-info 2))))
+                            (task-value-set-frame! task frame)
+                            (install-task-discriminants! type frame)
+                            (exec-declarations decls task-env)
+                            (let ((signal (execute-task-body body task-env)))
+                              (if (not (or (eq? signal 'normal)
+                                           (eq? signal 'task-terminate)
+                                           (and (pair? signal)
+                                                (eq? (car signal) 'return)
+                                                (eq? (cadr signal) 'no-value))))
+                                  (ada-internal-error
+                                   "invalid control signal in task body"))
+                              (complete-task! task)
+                              (*task-return* 'done))))))))))
+            (leave-rendezvous! saved-task)
+            (cond
+             ((and saved-task
+                   (or (task-value-waiting? task)
+                       (task-wait-info task)))
+              (let ((outcome
+                     (call/cc
+                      (lambda (resume-call)
+                        (add-pending-call!
+                         task
+                         (list entry-name index args caller-env resume-call
+                               saved-task saved-entry saved-return
+                               caller-priority profile))
+                        (state-set-current-task! saved-task)
+                        (state-set-current-task-entry! saved-entry)
+                        (state-set-task-return! saved-return)
+                        (*task-return* 'blocked)))))
+                (if (eq? outcome 'aborted)
+                    (dispatch-task-exception!
+                     (list 'ada-exception
+                           (predefined-exception 'tasking_error)
+                           "entry call on aborted task"))
+                    'normal)))
+             ((and (task-value-waiting? task)
+                   (task-wait-info task))
+              (ada-internal-error
+               "entry call blocked while no caller task is active"))
+             (else
               (resume-suspended-tasks! task)
               (state-set-current-task! saved-task)
               (state-set-current-task-entry! saved-entry)
               (state-set-task-return! saved-return)
-              result))))))
+              (if (and saved-task
+                       (memq saved-task *pending-abort-tasks*))
+                  (begin
+                    (abort-task-tree! saved-task)
+                    (*task-return* 'done))
+                  result))))))))
 (define (task-wait-info task)
   (let ((entry (assq task *task-waits*)))
     (and entry (cdr entry))))
@@ -816,6 +1037,104 @@
          (any (lambda (pending)
                 (pending-call-matches? pending name index env))
               (cdr entry)))))
+(define (pending-call-timed? pending)
+  (and (>= (length pending) 11)
+       (eq? (list-ref pending 10) 'timed-select)))
+
+(define (remove-pending-record! task record)
+  (let loop ((es *task-pending-calls*) (acc '()))
+    (cond
+      ((null? es) (state-set-task-pending-calls! (reverse acc)))
+      ((not (eq? (caar es) task))
+       (loop (cdr es) (cons (car es) acc)))
+      (else
+       (let ((remaining
+              (let rloop ((rs (cdar es)) (racc '()))
+                (cond ((null? rs) (reverse racc))
+                      ((eq? (car rs) record) (rloop (cdr rs) racc))
+                      (else (rloop (cdr rs) (cons (car rs) racc)))))))
+         (if (null? remaining)
+             (loop (cdr es) acc)
+             (loop (cdr es) (cons (cons task remaining) acc))))))))
+
+(define (remove-caller-pending-calls! task)
+  (let loop ((es *task-pending-calls*) (acc '()))
+    (if (null? es)
+        (state-set-task-pending-calls! (reverse acc))
+        (let* ((target (caar es))
+               (remaining
+                (let rloop ((rs (cdar es)) (racc '()))
+                  (cond ((null? rs) (reverse racc))
+                        ((and (>= (length (car rs)) 6)
+                              (eq? (list-ref (car rs) 5) task))
+                         (rloop (cdr rs) racc))
+                        (else (rloop (cdr rs) (cons (car rs) racc)))))))
+          (if (null? remaining)
+              (loop (cdr es) acc)
+              (loop (cdr es) (cons (cons target remaining) acc)))))))
+
+(define (abort-pending-calls-for-task! task)
+  (let ((entry (assq task *task-pending-calls*)))
+    (when entry
+      (let ((records (cdr entry)))
+        (remove-pending-call-entry! task)
+        (for-each
+         (lambda (pending)
+           (let ((caller (and (>= (length pending) 6)
+                              (list-ref pending 5))))
+             (when (and caller (task-value? caller)
+                        (not (task-value-done? caller)))
+               (resume-pending-call-with pending 'aborted))))
+         records)))))
+
+(define (take-first-timed-pending-call!)
+  (let loop ((es *task-pending-calls*))
+    (cond
+      ((null? es) #f)
+      (else
+       (let* ((target (caar es))
+              (records (cdar es)))
+         (let rloop ((rs records))
+           (cond
+             ((null? rs) (loop (cdr es)))
+             ((pending-call-timed? (car rs))
+              (let ((found (car rs)))
+                (remove-pending-record! target found)
+                found))
+             (else (rloop (cdr rs))))))))))
+
+(define (fire-one-timed-pending-call!)
+  (let ((pending (take-first-timed-pending-call!)))
+    (when pending
+      (let ((caller (list-ref pending 5)))
+        (when (and caller (not (task-value-done? caller)))
+          (resume-pending-call-with pending 'timeout)))
+      #t)))
+
+(define (timed-pending-delay pending)
+  (and (>= (length pending) 12) (list-ref pending 11)))
+
+(define (expire-timed-entry-calls! task duration)
+  (let ((entry (assq task *task-pending-calls*)))
+    (when entry
+      (let ((expired
+             (let loop ((rs (cdr entry)) (acc '()))
+               (cond
+                 ((null? rs) (reverse acc))
+                 ((and (pending-call-timed? (car rs))
+                       (let ((d (timed-pending-delay (car rs))))
+                         (and d (compare-values d duration <=))))
+                  (loop (cdr rs) (cons (car rs) acc)))
+                 (else (loop (cdr rs) acc))))))
+        (for-each
+         (lambda (pending)
+           (remove-pending-record! task pending)
+           (let ((caller (list-ref pending 5)))
+             (when (and caller (not (task-value-done? caller)))
+               (resume-pending-call-with pending 'timeout))))
+         expired)))
+    #t))
+
 (define (run-accept-with-priority stmt env args caller-env caller-priority drop-index?)
   (let* ((own-active (current-active-priority))
          (saved-active own-active)
@@ -850,7 +1169,7 @@
                  (eq? (cadr signal) 'no-value))
             'normal
             signal)))))
-(define (resume-pending-call pending)
+(define (resume-pending-call-with pending signal)
   (let ((resume-call (list-ref pending 4))
         (caller-task (list-ref pending 5))
         (caller-entry (list-ref pending 6))
@@ -862,10 +1181,12 @@
        (state-set-current-task! caller-task)
        (state-set-current-task-entry! caller-entry)
        (state-set-task-return! back)
-       (resume-call 'accepted)))
+       (resume-call signal)))
     (state-set-current-task! saved-task)
     (state-set-current-task-entry! saved-entry)
     (state-set-task-return! saved-return)))
+(define (resume-pending-call pending)
+  (resume-pending-call-with pending 'accepted))
 (define (execute-accept-stmt stmt env)
   (if (not *current-task-entry*)
       (ada-internal-error "accept outside a task entry call"))
@@ -888,8 +1209,9 @@
                        (take-pending-call *current-task*
                                           name index-expr env))))
              (if pending
-                 (begin
+                 (let ((caller (list-ref pending 5)))
                    (clear-task-wait! *current-task*)
+                   (enter-rendezvous! caller)
                    (let ((signal
                           (run-accept-with-priority
                            stmt env (list-ref pending 2)
@@ -897,9 +1219,18 @@
                            (and (>= (length pending) 9)
                                 (list-ref pending 8))
                            (not (list-ref pending 1)))))
-                     (resume-pending-call pending)
-                     (yield-current-task! #f)
-                     signal))
+                     (leave-rendezvous! caller)
+                     (if (and caller
+                              (memq caller *pending-abort-tasks*))
+                         (begin
+                           (abort-task-tree! caller)
+                           (resolve-pending-aborts!)
+                           (yield-current-task! #f)
+                           signal)
+                         (begin
+                           (resume-pending-call pending)
+                           (yield-current-task! #f)
+                           signal))))
                  (begin
                    (set-task-wait! *current-task*
                                    (list 'accept name index-expr index-value))
@@ -916,6 +1247,7 @@
            (loop))
           (else
            (clear-task-wait! *current-task*)
+           (set-task-wait! *current-task* (list 'accepting name))
            (let ((caller-priority
                   (and (>= (length *current-task-entry*) 5)
                        (list-ref *current-task-entry* 4)))
@@ -927,6 +1259,7 @@
                      stmt env args caller-env caller-priority
                      (and (not args-exclude-index?)
                           (not call-index)))))
+               (clear-task-wait! *current-task*)
                (yield-current-task! #f)
                signal))))))))
 (define (activate-task! task)
@@ -1078,6 +1411,9 @@
        (when expr (eval-expr expr env))))
    args))
 
+(define (task-accepting? task)
+  (let ((wait (task-wait-info task)))
+    (and (pair? wait) (eq? (car wait) 'accepting))))
 (define (task-waiting-for-entry? task entry-name index)
   (let ((wait (task-wait-info task)))
     (cond
@@ -1111,6 +1447,31 @@
        #t)
       (else #f))))
 
+(define (defer-timed-entry-call! info env delay-value)
+  (let* ((task (car info))
+         (entry-name (cadr info))
+         (index (caddr info))
+         (args (cadddr info))
+         (caller *current-task*)
+         (saved-entry *current-task-entry*)
+         (saved-return *task-return*)
+         (priority (current-active-priority))
+         (outcome
+          (call/cc
+           (lambda (resume-select)
+             (add-pending-call!
+              task
+              (list entry-name index args env resume-select
+                    caller saved-entry saved-return priority #f
+                    'timed-select delay-value))
+             (set-task-wait! caller (list 'timed-entry task entry-name index))
+             (task-value-set-waiting! caller #t)
+             (task-value-set-resume! caller #f)
+             (*task-return* 'blocked)))))
+    (clear-task-wait! caller)
+    (task-value-set-waiting! caller #f)
+    outcome))
+
 (define (execute-entry-call-select alts env)
   (let* ((entry-alt (car alts))
          (stmt (cadr entry-alt))
@@ -1131,17 +1492,48 @@
            ;; A timed entry call lets a target task suspended in a delay
            ;; reach its accept statement before the timeout branch is taken.
            (let* ((task (car entry-info))
+                  (entry-name (cadr entry-info))
+                  (index (caddr entry-info))
+                  (deferred?
+                   (and *current-task*
+                        task
+                        (not (eq? task *current-task*))
+                        (not (task-value-done? task))
+                        (not (task-completing? task))
+                        (not (task-accepting? task))
+                        (or (and (task-value-resume task)
+                                 (task-wait-info task)
+                                 (not (task-waiting-for-entry?
+                                       task entry-name index)))
+                            (and (task-value-frame task)
+                                 (not (task-value-resume task))))))
                   (resumable?
-                   (and (< attempts 32)
+                   (and (not deferred?)
+                        (< attempts 32)
                         (not (eq? task *current-task*))
                         (not (task-value-done? task))
                         (not (task-wait-info task))
                         (task-value-resume task))))
-             (if resumable?
-                 (begin
-                   (resume-task-now! task)
-                   (loop (+ attempts 1)))
-                 (begin
+             (cond
+              (deferred?
+               (let* ((delay-value
+                      (if (and (>= (length delay-alt) 2)
+                               (cadr delay-alt))
+                          (eval-expr (cadr delay-alt) env)
+                          0.0))
+                     (outcome (defer-timed-entry-call! entry-info env
+                                                      delay-value)))
+                 (cond
+                  ((eq? outcome 'accepted)
+                   (if (and (pair? tail) (pair? (car tail)))
+                       (execute-statements tail env)
+                       'normal))
+                  ((eq? outcome 'aborted)
+                   (dispatch-task-exception!
+                    (list 'ada-exception
+                          (predefined-exception 'tasking_error)
+                          "entry call on aborted task")))
+                  (else
                    (when (cadr delay-alt)
                      (eval-expr (cadr delay-alt) env))
                    (let ((delay-tail (and (>= (length delay-alt) 3)
@@ -1149,6 +1541,17 @@
                      (if (and (pair? delay-tail) (pair? (car delay-tail)))
                          (execute-statements delay-tail env)
                          'normal))))))
+              (resumable?
+               (resume-task-now! task)
+               (loop (+ attempts 1)))
+              (else
+               (when (cadr delay-alt)
+                 (eval-expr (cadr delay-alt) env))
+               (let ((delay-tail (and (>= (length delay-alt) 3)
+                                      (caddr delay-alt))))
+                 (if (and (pair? delay-tail) (pair? (car delay-tail)))
+                     (execute-statements delay-tail env)
+                     'normal))))))
           (else
            ;; Not a task entry call or no branch available: execute normally.
            (execute-statements (list stmt) env)))))))
@@ -1171,60 +1574,73 @@
                               (task-value-type task)
                               (list-ref alt 1) index env))))
                        alts))))
-               (call-name (and *current-task-entry*
-                               (car *current-task-entry*)))
-               (call-index (and *current-task-entry*
-                                (cadr *current-task-entry*))))
-          (let ((ready
-                 (let loop ((as alts))
-                   (cond
-                     ((null? as) #f)
-                     ((and (pair? (car as))
-                           (eq? (car (car as)) 'accept-stmt))
-                      (let* ((alt (car as))
-                             (ambiguous?
-                              (let count ((rest alts) (n 0))
-                                (cond ((null? rest) (> n 1))
-                                      ((and (pair? (car rest))
-                                            (eq? (car (car rest)) 'accept-stmt)
-                                            (eq? (list-ref (car rest) 1)
-                                                 (list-ref alt 1)))
-                                       (count (cdr rest) (+ n 1)))
-                                      (else (count (cdr rest) n))))))
-                        (if (or (and call-name
-                                     (task-accept-matches? alt env
-                                                           call-name call-index
-                                                           ambiguous?))
-                                (and (not call-name)
-                                     *current-task*
-                                     (pending-call-available?
-                                      *current-task*
-                                      (list-ref alt 1)
-                                      (list-ref alt 2) env)))
-                            alt
-                            (loop (cdr as)))))
-                     (else (loop (cdr as)))))))
-            (cond
-              (ready
-               (let ((signal (execute-accept-stmt ready env)))
-                 (if (eq? signal 'normal)
-                     (let ((tail (and (>= (length ready) 6)
-                                      (list-ref ready 5))))
-                       (if (and (pair? tail) (pair? (car tail)))
-                           (execute-statements tail env)
-                           'normal))
-                     signal)))
-              (else
-               (let ((else-alt (find-select-alt alts 'else-alt))
-                     (delay-alt (find-select-alt alts 'delay-alt))
-                     (terminate? (and (find-select-alt alts 'terminate-alt) #t))
-                     (has-accept? (and (find-select-alt alts 'accept-stmt) #t)))
+               (else-alt (find-select-alt alts 'else-alt))
+               (delay-alt (find-select-alt alts 'delay-alt))
+               (terminate? (and (find-select-alt alts 'terminate-alt) #t))
+               (has-accept? (and (find-select-alt alts 'accept-stmt) #t))
+               (accept-names
+                (let loop ((as alts) (names '()))
+                  (cond
+                    ((null? as) (reverse names))
+                    ((and (pair? (car as))
+                          (eq? (car (car as)) 'accept-stmt))
+                     (loop (cdr as) (cons (list-ref (car as) 1) names)))
+                    (else (loop (cdr as) names))))))
+          (let loop ()
+            (let* ((call-name (and *current-task-entry*
+                                   (car *current-task-entry*)))
+                   (call-index (and *current-task-entry*
+                                    (cadr *current-task-entry*)))
+                   (ready
+                   (let scan ((as alts))
+                     (cond
+                       ((null? as) #f)
+                       ((and (pair? (car as))
+                             (eq? (car (car as)) 'accept-stmt))
+                        (let* ((alt (car as))
+                               (ambiguous?
+                                (let count ((rest alts) (n 0))
+                                  (cond ((null? rest) (> n 1))
+                                        ((and (pair? (car rest))
+                                              (eq? (car (car rest)) 'accept-stmt)
+                                              (eq? (list-ref (car rest) 1)
+                                                   (list-ref alt 1)))
+                                         (count (cdr rest) (+ n 1)))
+                                        (else (count (cdr rest) n))))))
+                          (if (or (and call-name
+                                       (task-accept-matches? alt env
+                                                             call-name call-index
+                                                             ambiguous?))
+                                  (and (not call-name)
+                                       *current-task*
+                                       (pending-call-available?
+                                        *current-task*
+                                        (list-ref alt 1)
+                                        (list-ref alt 2) env)))
+                              alt
+                              (scan (cdr as)))))
+                       (else (scan (cdr as)))))))
+              (cond
+                (ready
+                 (let ((signal (execute-accept-stmt ready env)))
+                   (if (eq? signal 'normal)
+                       (let ((tail (and (>= (length ready) 6)
+                                        (list-ref ready 5))))
+                         (if (and (pair? tail) (pair? (car tail)))
+                             (execute-statements tail env)
+                             'normal))
+                       signal)))
+                (else
                  (cond
                    (else-alt
                     (execute-statements (cadr else-alt) env))
                    ((null? alts)
                     (raise-program-error!
                      "all select alternatives are closed"))
+                   ((and terminate? *current-task*
+                         (task-terminate-ready? *current-task*))
+                    (clear-task-wait! *current-task*)
+                    'task-terminate)
                    ((and *current-task*
                          (memq *current-task* *select-force-delay-tasks*)
                          delay-alt)
@@ -1242,18 +1658,11 @@
                          (or terminate? call-name has-accept?))
                     (set-task-wait!
                      *current-task*
-                     (list 'select
-                           (let loop ((as alts) (names '()))
-                             (cond
-                               ((null? as) (reverse names))
-                               ((and (pair? (car as))
-                                     (eq? (car (car as)) 'accept-stmt))
-                                (loop (cdr as)
-                                      (cons (list-ref (car as) 1) names)))
-                               (else (loop (cdr as) names))))
-                           (and delay-alt #t)))
+                     (list 'select accept-names
+                           (and delay-alt #t)
+                           terminate?))
                     (yield-current-task! #t)
-                    (execute-select-stmt stmt env))
+                    (loop))
                    (delay-alt
                     (when (cadr delay-alt)
                       (eval-expr (cadr delay-alt) env))

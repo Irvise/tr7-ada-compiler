@@ -80,6 +80,11 @@
     *generic-subprogram-formals*
     *task-waits*
     *task-pending-calls*
+    *task-exception-handlers*
+    *completed-masters*
+    *rendezvous-tasks*
+    *pending-abort-tasks*
+    *pending-completion-tasks*
     *invoke-mapping-function*
     *aggregate-base-dims*
     *task-type-priorities*
@@ -106,7 +111,7 @@
     *share-next-aggregate-cache*
     object-address-value
     reset-object-identity!
-    state-set-return-type! state-set-trace-p! state-set-call-stack! state-set-current-exception! state-set-current-stmt! state-set-predefined-exceptions! state-set-argument-error! state-set-private-scope! state-set-hidden-procedures! state-set-main-program-name! state-set-task-bodies! state-set-activated-tasks! state-set-controlled-objects! state-set-controlled-allocations! state-set-deferred-task-activations! state-set-task-completing! state-set-task-owner-frames! state-set-access-type-owners! state-set-current-task-entry! state-set-suspended-tasks! state-set-protected-bodies! state-set-random-reset-count! state-set-complex-type-registry! state-set-current-task! state-set-task-return! state-set-builtin-bounded-max! state-set-anonymous-type-counter! state-set-derived-type-parents! state-set-generic-formal-type-names! state-set-tagged-type-parents! state-set-type-interfaces! state-set-interface-types! state-set-constrained-record-types! state-set-type-default-values! state-set-type-representations! state-set-modular-types! state-set-limited-types! state-set-type-qualified-names! state-set-record-type-envs! state-set-record-specialized-from! state-set-tag-registry! state-set-ada-tag-error! state-set-string-lower-bounds! state-set-string-upper-bounds! state-set-translation-error! state-set-picture-error! state-set-layout-error! state-set-data-error! state-set-strings-length-error! state-set-strings-index-error! state-set-strings-pattern-error! state-set-encoding-error! state-set-text-files! state-set-current-output-file! state-set-current-error-file! state-set-current-input-file! state-set-standard-input-buffer! state-set-standard-input-offset! state-set-standard-input-pending-newline! state-set-statement-call! state-set-user-operator-defined-p! state-set-identity-mapping-templates! state-set-type-default-component-values! state-set-component-default-override! state-set-dotted-name-cache! state-set-derived-procedures! state-set-primitive-procedures! state-set-package-frames! state-set-package-aliases! state-set-separate-units! state-set-generic-package-templates! state-set-package-instance-origins! state-set-generic-subprogram-formals! state-set-task-waits! state-set-task-pending-calls! state-set-invoke-mapping-function! state-set-aggregate-base-dims! state-set-task-type-priorities! state-set-protected-ceilings! state-set-fortran-array-types! state-set-array-subtype-descriptors! state-set-static-predicates! state-set-private-subtype-copies! state-set-type-base-descriptors! state-set-implicit-dereference-discriminants! state-set-access-type-levels! state-set-aggregate-choice-cache! state-set-object-address-counter! state-set-object-addresses! state-set-expected-apply-type! state-set-expected-indexed-element-type! state-set-assignment-rhs-expr! state-set-assignment-target-location! state-set-deferred-constrained-types! state-set-static-predicate-policy! state-set-dynamic-predicate-policy! state-set-assert-check-policy! state-set-suppress-predicate-checks! state-set-share-next-aggregate-cache!)
+    state-set-return-type! state-set-trace-p! state-set-call-stack! state-set-current-exception! state-set-current-stmt! state-set-predefined-exceptions! state-set-argument-error! state-set-private-scope! state-set-hidden-procedures! state-set-main-program-name! state-set-task-bodies! state-set-activated-tasks! state-set-controlled-objects! state-set-controlled-allocations! state-set-deferred-task-activations! state-set-task-completing! state-set-task-owner-frames! state-set-access-type-owners! state-set-current-task-entry! state-set-suspended-tasks! state-set-protected-bodies! state-set-random-reset-count! state-set-complex-type-registry! state-set-current-task! state-set-task-return! state-set-builtin-bounded-max! state-set-anonymous-type-counter! state-set-derived-type-parents! state-set-generic-formal-type-names! state-set-tagged-type-parents! state-set-type-interfaces! state-set-interface-types! state-set-constrained-record-types! state-set-type-default-values! state-set-type-representations! state-set-modular-types! state-set-limited-types! state-set-type-qualified-names! state-set-record-type-envs! state-set-record-specialized-from! state-set-tag-registry! state-set-ada-tag-error! state-set-string-lower-bounds! state-set-string-upper-bounds! state-set-translation-error! state-set-picture-error! state-set-layout-error! state-set-data-error! state-set-strings-length-error! state-set-strings-index-error! state-set-strings-pattern-error! state-set-encoding-error! state-set-text-files! state-set-current-output-file! state-set-current-error-file! state-set-current-input-file! state-set-standard-input-buffer! state-set-standard-input-offset! state-set-standard-input-pending-newline! state-set-statement-call! state-set-user-operator-defined-p! state-set-identity-mapping-templates! state-set-type-default-component-values! state-set-component-default-override! state-set-dotted-name-cache! state-set-derived-procedures! state-set-primitive-procedures! state-set-package-frames! state-set-package-aliases! state-set-separate-units! state-set-generic-package-templates! state-set-package-instance-origins! state-set-generic-subprogram-formals! state-set-task-waits! state-set-task-pending-calls! state-set-task-exception-handlers! state-set-completed-masters! state-set-rendezvous-tasks! state-set-pending-abort-tasks! state-set-pending-completion-tasks! state-set-invoke-mapping-function! state-set-aggregate-base-dims! state-set-task-type-priorities! state-set-protected-ceilings! state-set-fortran-array-types! state-set-array-subtype-descriptors! state-set-static-predicates! state-set-private-subtype-copies! state-set-type-base-descriptors! state-set-implicit-dereference-discriminants! state-set-access-type-levels! state-set-aggregate-choice-cache! state-set-object-address-counter! state-set-object-addresses! state-set-expected-apply-type! state-set-expected-indexed-element-type! state-set-assignment-rhs-expr! state-set-assignment-target-location! state-set-deferred-constrained-types! state-set-static-predicate-policy! state-set-dynamic-predicate-policy! state-set-assert-check-policy! state-set-suppress-predicate-checks! state-set-share-next-aggregate-cache!)
   (import
           (scheme base)
           (srfi 69)
@@ -188,6 +193,11 @@
     (define *generic-subprogram-formals* '())
     (define *task-waits* '())
     (define *task-pending-calls* '())
+    (define *task-exception-handlers* '())
+    (define *completed-masters* '())
+    (define *rendezvous-tasks* '())
+    (define *pending-abort-tasks* '())
+    (define *pending-completion-tasks* '())
     (define *invoke-mapping-function* #f)
     (define *aggregate-base-dims* '())
     (define *task-type-priorities* '())
@@ -244,7 +254,12 @@
       (set! *identity-mapping-templates* '())
       (set! *current-task* #f)
       (set! *task-return* #f)
-      (set! *current-task-entry* #f))
+      (set! *current-task-entry* #f)
+      (set! *task-exception-handlers* '())
+      (set! *completed-masters* '())
+      (set! *rendezvous-tasks* '())
+      (set! *pending-abort-tasks* '())
+      (set! *pending-completion-tasks* '()))
 
     (define (reset-object-identity!)
       (set! *object-address-counter* 0)
@@ -326,6 +341,11 @@
     (define (state-set-generic-subprogram-formals! value) (set! *generic-subprogram-formals* value))
     (define (state-set-task-waits! value) (set! *task-waits* value))
     (define (state-set-task-pending-calls! value) (set! *task-pending-calls* value))
+    (define (state-set-task-exception-handlers! value) (set! *task-exception-handlers* value))
+    (define (state-set-completed-masters! value) (set! *completed-masters* value))
+    (define (state-set-rendezvous-tasks! value) (set! *rendezvous-tasks* value))
+    (define (state-set-pending-abort-tasks! value) (set! *pending-abort-tasks* value))
+    (define (state-set-pending-completion-tasks! value) (set! *pending-completion-tasks* value))
     (define (state-set-invoke-mapping-function! value) (set! *invoke-mapping-function* value))
     (define (state-set-aggregate-base-dims! value) (set! *aggregate-base-dims* value))
     (define (state-set-task-type-priorities! value) (set! *task-type-priorities* value))

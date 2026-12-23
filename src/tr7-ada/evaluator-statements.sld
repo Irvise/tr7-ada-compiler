@@ -1,7 +1,8 @@
 ;;; Statement execution and control-flow mechanics, using evaluator hooks
 ;;; to avoid import cycles with declarations and expression evaluation.
 (define-library (tr7-ada evaluator-statements)
-  (export coerce-array-assignment execute-body execute-statements
+  (export clear-task-exception-handlers! coerce-array-assignment
+          dispatch-task-exception! execute-body execute-statements
           set-evaluator-statements-hooks!)
   (import
           (scheme base)
@@ -11,7 +12,7 @@
           (scheme inexact)
           (srfi 69)
           (only (tr7-ada util) ada-internal-error cadddr caddr cddddr remove-eq)
-          (only (tr7-ada state) *assert-check-policy* *assignment-rhs-expr* *assignment-target-location* *call-stack* *current-exception* *current-stmt* *current-task* *modular-types* *return-type* *share-next-aggregate-cache* *statement-call* *suspended-tasks* state-set-assignment-rhs-expr! state-set-assignment-target-location! state-set-call-stack! state-set-current-exception! state-set-current-stmt! state-set-return-type! state-set-share-next-aggregate-cache! state-set-statement-call! state-set-suspended-tasks!)
+          (only (tr7-ada state) *assert-check-policy* *assignment-rhs-expr* *assignment-target-location* *call-stack* *current-exception* *current-stmt* *current-task* *modular-types* *return-type* *share-next-aggregate-cache* *statement-call* *suspended-tasks* *task-exception-handlers* state-set-assignment-rhs-expr! state-set-assignment-target-location! state-set-call-stack! state-set-current-exception! state-set-current-stmt! state-set-return-type! state-set-share-next-aggregate-cache! state-set-statement-call! state-set-suspended-tasks! state-set-task-exception-handlers!)
           (only (tr7-ada values) ada-exception-condition? any boolean-value? current-accessibility-level exact-integer-value? exception-object? location-get location-set! location-type make-cell make-location raise-assertion! raise-constraint! set-accessibility-level! type-name)
           (only (tr7-ada types) access-value? array-base-name array-element-type array-index-name array-type-dims array-type? array-value-dims array-value-elems array-value-type array-value? container-vector-value? dim-count dim-unbounded? enum-type? enum-value-type enum-value? make-array-type-dims make-array-value-dims make-string-type record-discriminants record-value-constrained? record-value-fields record-value-type record-value? scalar-type? string-high string-type? task-value-set-done!)
           (only (tr7-ada env) define-object! find-package-frame lookup-object lookup-type make-frame mirror-package! register-package-frame! symbol-last-suffix)
@@ -47,6 +48,7 @@
 (define *exec-declarations-hook* (make-hook "evaluator-statements exec-declarations"))
 (define *execute-accept-stmt-hook* (make-hook "evaluator-statements execute-accept-stmt"))
 (define *execute-select-stmt-hook* (make-hook "evaluator-statements execute-select-stmt"))
+(define *expire-timed-entry-calls!-hook* (make-hook "evaluator-statements expire-timed-entry-calls!"))
 (define *finalize-task-frame!-hook* (make-hook "evaluator-statements finalize-task-frame!"))
 (define *register-string-bound-for-type!-hook* (make-hook "evaluator-statements register-string-bound-for-type!"))
 (define *resume-suspended-tasks!-hook* (make-hook "evaluator-statements resume-suspended-tasks!"))
@@ -69,13 +71,14 @@
 (define (exec-declarations decls env) (hook-invoke *exec-declarations-hook* decls env))
 (define (execute-accept-stmt stmt env) (hook-invoke *execute-accept-stmt-hook* stmt env))
 (define (execute-select-stmt stmt env) (hook-invoke *execute-select-stmt-hook* stmt env))
+(define (expire-timed-entry-calls! task duration) (hook-invoke *expire-timed-entry-calls!-hook* task duration))
 (define (finalize-task-frame! task) (hook-invoke *finalize-task-frame!-hook* task))
 (define (register-string-bound-for-type! type value) (hook-invoke *register-string-bound-for-type!-hook* type value))
 (define (resume-suspended-tasks! . args) (apply hook-invoke *resume-suspended-tasks!-hook* args))
 (define (run-deferred-tasks! parent) (hook-invoke *run-deferred-tasks!-hook* parent))
 (define (yield-current-task! . args) (apply hook-invoke *yield-current-task!-hook* args))
 
-(define (set-evaluator-statements-hooks! abort-task-expression! activate-tasks-in-frame! array-canonical-offsets await-tasks-in-frame! bound-in-index-subtype? case-parsed-choice-matches? case-selector-type clear-task-wait! dim-null-range? drain-runnable-tasks! eval-expr eval-expr-typed eval-name exec-declarations execute-accept-stmt execute-select-stmt finalize-task-frame! register-string-bound-for-type! resume-suspended-tasks! run-deferred-tasks! yield-current-task!)
+(define (set-evaluator-statements-hooks! abort-task-expression! activate-tasks-in-frame! array-canonical-offsets await-tasks-in-frame! bound-in-index-subtype? case-parsed-choice-matches? case-selector-type clear-task-wait! dim-null-range? drain-runnable-tasks! eval-expr eval-expr-typed eval-name exec-declarations execute-accept-stmt execute-select-stmt expire-timed-entry-calls! finalize-task-frame! register-string-bound-for-type! resume-suspended-tasks! run-deferred-tasks! yield-current-task!)
   (hook-set! *abort-task-expression!-hook* abort-task-expression!)
   (hook-set! *activate-tasks-in-frame!-hook* activate-tasks-in-frame!)
   (hook-set! *array-canonical-offsets-hook* array-canonical-offsets)
@@ -92,6 +95,7 @@
   (hook-set! *exec-declarations-hook* exec-declarations)
   (hook-set! *execute-accept-stmt-hook* execute-accept-stmt)
   (hook-set! *execute-select-stmt-hook* execute-select-stmt)
+  (hook-set! *expire-timed-entry-calls!-hook* expire-timed-entry-calls!)
   (hook-set! *finalize-task-frame!-hook* finalize-task-frame!)
   (hook-set! *register-string-bound-for-type!-hook* register-string-bound-for-type!)
   (hook-set! *resume-suspended-tasks!-hook* resume-suspended-tasks!)
@@ -174,6 +178,45 @@
             frame)))))
    decls))
 
+(define (task-exception-frames task)
+  (let ((entry (assq task *task-exception-handlers*)))
+    (and entry (cdr entry))))
+(define (push-task-exception-frame! task frame)
+  (let ((entry (assq task *task-exception-handlers*)))
+    (if entry
+        (set-cdr! entry (cons frame (cdr entry)))
+        (state-set-task-exception-handlers!
+         (cons (list task frame) *task-exception-handlers*)))))
+(define (remove-task-exception-frame! task frame)
+  (state-set-task-exception-handlers!
+   (let loop ((es *task-exception-handlers*) (acc '()))
+     (cond
+       ((null? es) (reverse acc))
+       ((not (eq? (caar es) task)) (loop (cdr es) (cons (car es) acc)))
+       (else
+        (let ((remaining
+               (let rloop ((fs (cdar es)) (racc '()))
+                 (cond ((null? fs) (reverse racc))
+                       ((eq? (car fs) frame) (rloop (cdr fs) racc))
+                       (else (rloop (cdr fs) (cons (car fs) racc)))))))
+          (if (null? remaining)
+              (loop (cdr es) acc)
+              (loop (cdr es) (cons (cons task remaining) acc)))))))))
+(define (clear-task-exception-handlers! task)
+  (state-set-task-exception-handlers!
+   (let loop ((es *task-exception-handlers*) (acc '()))
+     (cond ((null? es) (reverse acc))
+           ((eq? (caar es) task) (loop (cdr es) acc))
+           (else (loop (cdr es) (cons (car es) acc)))))))
+(define (dispatch-task-exception! condition)
+  (let* ((task *current-task*)
+         (frame (and task (car (or (task-exception-frames task) '())))))
+    (if (not frame)
+        (raise condition)
+        (begin
+          (remove-task-exception-frame! task frame)
+          (let ((escape (list-ref frame 4)))
+            (escape (cons 'task-exception-escape condition)))))))
 (define (execute-body stmts env)
   (let ((reversed (reverse stmts)))
     (if (and (pair? reversed)
@@ -183,11 +226,38 @@
               (handlers (cadr (car reversed)))
               (saved-return-type *return-type*)
               (saved-stack *call-stack*))
-          (guard (e ((ada-exception-condition? e)
-                     (dispatch-exception e handlers env
-                                         saved-return-type saved-stack))
-                    (else (raise e)))
-            (execute-statements body env)))
+          (if *current-task*
+              (let ((result
+                     (call/cc
+                      (lambda (escape)
+                        (let ((frame (list handlers env saved-return-type
+                                           saved-stack escape)))
+                          (push-task-exception-frame! *current-task* frame)
+                          (let ((result
+                                 (guard
+                                     (e ((ada-exception-condition? e)
+                                         (remove-task-exception-frame!
+                                          *current-task* frame)
+                                         (dispatch-exception
+                                          e handlers env
+                                          saved-return-type saved-stack))
+                                        (else
+                                         (remove-task-exception-frame!
+                                          *current-task* frame)
+                                         (raise e)))
+                                   (execute-statements body env))))
+                            (remove-task-exception-frame! *current-task* frame)
+                            (cons 'normal result)))))))
+                (if (and (pair? result)
+                         (eq? (car result) 'task-exception-escape))
+                    (dispatch-exception (cdr result) handlers env
+                                        saved-return-type saved-stack)
+                    (cdr result)))
+              (guard (e ((ada-exception-condition? e)
+                         (dispatch-exception e handlers env
+                                             saved-return-type saved-stack))
+                        (else (raise e)))
+                (execute-statements body env))))
         (execute-statements stmts env))))
 (define (ast-has-target-name? expr)
   (cond ((not (pair? expr)) #f)
@@ -733,6 +803,11 @@
     ((delay-stmt)
      (if *current-task*
          (begin
+           (when (cadr stmt)
+             (expire-timed-entry-calls!
+              *current-task*
+              (eval-expr-typed (cadr stmt) env
+                               (lookup-type 'duration env))))
            (run-deferred-tasks! *current-task*)
            (clear-task-wait! *current-task*)
            (yield-current-task! #t))

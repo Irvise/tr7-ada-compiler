@@ -191,9 +191,6 @@
          ;; parent task finishes activation.  A task type body with no object
          ;; of that type is never executed at elaboration time.
          (when (and type (task-type? type)
-                    (null? (task-type-entries type))
-                    (null? (task-type-discriminants type))
-                    (not (assq name *task-type-priorities*))
                     (task-value? object-value)
                     (not (task-value-done? object-value))
                     *current-task*)
