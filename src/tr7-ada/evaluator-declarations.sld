@@ -305,7 +305,7 @@
                                                    and or xor not abs mod rem))
                                            target-name)
                                       (dotted-operator-suffix target-name))))
-                          (and op (list 'operator op)))
+                          (and op (list 'standard-operator op)))
                         (let ((suffix (symbol-last-suffix target-name)))
                           (and suffix
                                (compatible-rename-target

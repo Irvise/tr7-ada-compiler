@@ -484,4 +484,6 @@ Completed a second low-risk extraction/cleanup pass:
   and nongeneric package specs (`c85011a`).
 - Used renamed subprogram formal types/defaults correctly so constraints come
   from the renamed entity (`c85013a`).
-- Expanded the verified Ada 83 subset from 448 to 513 tests on TR7 and Guile.
+- Bound operator renames without a user homograph to the predefined
+  standard operator, avoiding recursive user-operator dispatch (`c85017a`).
+- Expanded the verified Ada 83 subset from 448 to 514 tests on TR7 and Guile.
