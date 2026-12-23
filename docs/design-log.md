@@ -463,4 +463,6 @@ Completed a second low-risk extraction/cleanup pass:
   (`c85019a`).
 - Avoided side-effecting nullary function evaluation while probing lvalue
   locations for renamed access designators (`c85005f`).
-- Expanded the verified Ada 83 subset from 448 to 488 tests on TR7 and Guile.
+- Fixed generic-package self-name visibility and formal-procedure
+  overloads inside generic bodies (`c94008d`).
+- Expanded the verified Ada 83 subset from 448 to 489 tests on TR7 and Guile.

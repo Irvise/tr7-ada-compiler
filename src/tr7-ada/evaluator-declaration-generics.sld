@@ -12,7 +12,7 @@
           (only (tr7-ada state) *generic-formal-type-names* *generic-subprogram-formals* *package-aliases* *package-instance-origins* state-set-generic-subprogram-formals! state-set-package-aliases! state-set-package-instance-origins!)
           (only (tr7-ada values) any builtin location-get make-cell make-procedure overload-set-procs overload-set? procedure-forward? procedure-params procedure-return procedure-value? raise-program-error! type-name)
           (only (tr7-ada types) access-type-designated access-type? make-access-type make-private-type record-value-set-constrained! record-value?)
-          (only (tr7-ada env) apply-use-clauses! define-in-frame! define-object! define-proc! define-type! expand-package-alias find-package-frame frame-lookup-entry import-package! lookup-object lookup-proc lookup-proc-local lookup-type make-frame mirror-package! package-parent-name package-scope-env register-package-frame! remove-qualified-bindings! symbol-last-suffix)
+          (only (tr7-ada env) apply-use-clauses! define-in-frame! define-object! define-proc! define-type! expand-package-alias find-package-frame frame-lookup-entry import-package! lookup-object lookup-proc lookup-proc-local lookup-type make-frame mirror-package! package-parent-name package-scope-env register-package-frame! remove-qualified-bindings! frame-slot symbol-last-suffix)
           (only (tr7-ada numerics) install-complex-types-package! install-discrete-random-package!)
           (only (tr7-ada element-io) install-element-io-package!)
           (only (tr7-ada text-io) install-numeric-io-package!)
@@ -139,6 +139,17 @@
 (define (record-package-origin! name origin)
   (when (and (symbol? name) (symbol? origin))
     (state-set-package-instance-origins! (cons (cons name origin) *package-instance-origins*))))
+
+(define (seed-qualified-formal-procedures! package-name source target)
+  (for-each
+   (lambda (entry)
+     (define-in-frame!
+      target 2
+      (string->symbol
+       (string-append (symbol->string package-name) "."
+                      (symbol->string (car entry))))
+      (cdr entry)))
+   (reverse (frame-slot source 2))))
 
 (define (resolve-package-template-target target)
   (if (not (symbol? target))
@@ -1097,6 +1108,12 @@
        (register-package-frame! name frame)
        (apply-use-clauses! (cadddr spec) frame env)
        (exec-declarations (caddr spec) penv)
+       ;; The generic's own package name is visible inside its body and
+       ;; denotes the current instance.  Mirror the qualified bindings into
+       ;; the instance's formal frame so it stays local to this instance.
+       (seed-qualified-formal-procedures! (vector-ref template 1)
+                                          formal-frame formal-frame)
+       (mirror-package! (vector-ref template 1) frame (list formal-frame))
        (when body-decls
          (let ((body-env
                 (let ((captured (vector-ref template 6)))
@@ -1107,6 +1124,7 @@
                                           (append captured env))))
                       penv))))
            (exec-declarations body-decls body-env)
+           (mirror-package! (vector-ref template 1) frame (list formal-frame))
            (let ((signal (execute-body body-stmts body-env)))
              (when (not (eq? signal 'normal))
                (ada-internal-error
