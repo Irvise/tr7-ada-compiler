@@ -121,6 +121,10 @@
           (loop (quotient x 2) (quotient y 2)
                 (* place 2)
                 (+ acc (* bit place)))))))
+(define (boolean-scalar-type? type)
+  (and (pair? type)
+       (scalar-type? type)
+       (eq? (scalar-base type) 'boolean)))
 (define (eval-unary op value)
   (if (and (memq op '(+ - abs))
            (or (complex-value? value) (imaginary-value? value)))
@@ -992,7 +996,15 @@
      (if (and (eq? op '&) expected
               (or (array-type? expected) (string-type? expected)))
          (eval-concat-expected expected left-expr right-expr env)
-     (let* ((operands (binary-operands left-expr right-expr env))
+     (let* ((boolean-expected
+             (and (memq op '(and or xor))
+                  (boolean-scalar-type? expected)
+                  expected))
+            (operands
+             (if boolean-expected
+                 (list (eval-expr-typed left-expr env boolean-expected)
+                       (eval-expr-typed right-expr env boolean-expected))
+                 (binary-operands left-expr right-expr env)))
             (left0 (car operands))
             (right0 (cadr operands))
             (left (cond ((and (char? left0) (enum-value? right0))
@@ -1160,8 +1172,7 @@
          calendar-proc
          (list (list 'pos left-expr) (list 'pos right-expr))
          env)
-        (if (and (memq op '(< <= > >= = /=))
-                 (not (and expected (eq? (type-name expected) 'boolean))))
+        (if (memq op '(< <= > >= = /=))
             (let ((fixed-type
                    (matching-fixed-comparison-type left-expr right-expr env)))
               (if fixed-type

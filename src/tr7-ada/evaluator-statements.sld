@@ -2,7 +2,7 @@
 ;;; to avoid import cycles with declarations and expression evaluation.
 (define-library (tr7-ada evaluator-statements)
   (export clear-task-exception-handlers! coerce-array-assignment
-          dispatch-task-exception! execute-body execute-statements
+          dispatch-task-exception! eval-condition execute-body execute-statements
           set-evaluator-statements-hooks!)
   (import
           (scheme base)
@@ -44,6 +44,7 @@
 (define *drain-runnable-tasks!-hook* (make-hook "evaluator-statements drain-runnable-tasks!"))
 (define *eval-expr-hook* (make-hook "evaluator-statements eval-expr"))
 (define *eval-expr-typed-hook* (make-hook "evaluator-statements eval-expr-typed"))
+(define *eval-condition-hook* (make-hook "evaluator-statements eval-condition"))
 (define *eval-name-hook* (make-hook "evaluator-statements eval-name"))
 (define *exec-declarations-hook* (make-hook "evaluator-statements exec-declarations"))
 (define *execute-accept-stmt-hook* (make-hook "evaluator-statements execute-accept-stmt"))
@@ -67,6 +68,7 @@
 (define (drain-runnable-tasks! . args) (apply hook-invoke *drain-runnable-tasks!-hook* args))
 (define (eval-expr expr env) (hook-invoke *eval-expr-hook* expr env))
 (define (eval-expr-typed expr env expected) (hook-invoke *eval-expr-typed-hook* expr env expected))
+(define (eval-condition expr env) (hook-invoke *eval-condition-hook* expr env))
 (define (eval-name name env) (hook-invoke *eval-name-hook* name env))
 (define (exec-declarations decls env) (hook-invoke *exec-declarations-hook* decls env))
 (define (execute-accept-stmt stmt env) (hook-invoke *execute-accept-stmt-hook* stmt env))
@@ -78,7 +80,7 @@
 (define (run-deferred-tasks! parent) (hook-invoke *run-deferred-tasks!-hook* parent))
 (define (yield-current-task! . args) (apply hook-invoke *yield-current-task!-hook* args))
 
-(define (set-evaluator-statements-hooks! abort-task-expression! activate-tasks-in-frame! array-canonical-offsets await-tasks-in-frame! bound-in-index-subtype? case-parsed-choice-matches? case-selector-type clear-task-wait! dim-null-range? drain-runnable-tasks! eval-expr eval-expr-typed eval-name exec-declarations execute-accept-stmt execute-select-stmt expire-timed-entry-calls! finalize-task-frame! register-string-bound-for-type! resume-suspended-tasks! run-deferred-tasks! yield-current-task!)
+(define (set-evaluator-statements-hooks! abort-task-expression! activate-tasks-in-frame! array-canonical-offsets await-tasks-in-frame! bound-in-index-subtype? case-parsed-choice-matches? case-selector-type clear-task-wait! dim-null-range? drain-runnable-tasks! eval-expr eval-expr-typed eval-name exec-declarations eval-condition execute-accept-stmt execute-select-stmt expire-timed-entry-calls! finalize-task-frame! register-string-bound-for-type! resume-suspended-tasks! run-deferred-tasks! yield-current-task!)
   (hook-set! *abort-task-expression!-hook* abort-task-expression!)
   (hook-set! *activate-tasks-in-frame!-hook* activate-tasks-in-frame!)
   (hook-set! *array-canonical-offsets-hook* array-canonical-offsets)
@@ -91,6 +93,7 @@
   (hook-set! *drain-runnable-tasks!-hook* drain-runnable-tasks!)
   (hook-set! *eval-expr-hook* eval-expr)
   (hook-set! *eval-expr-typed-hook* eval-expr-typed)
+  (hook-set! *eval-condition-hook* eval-condition)
   (hook-set! *eval-name-hook* eval-name)
   (hook-set! *exec-declarations-hook* exec-declarations)
   (hook-set! *execute-accept-stmt-hook* execute-accept-stmt)
@@ -515,7 +518,7 @@
        (if (null? branches)
            (execute-statements else-body env)
            (let* ((branch (car branches))
-                  (condition (eval-expr (car branch) env)))
+                  (condition (eval-condition (car branch) env)))
              (if (not (boolean-value? condition))
                  (ada-internal-error "if condition is not Boolean")
                  (if condition
@@ -735,9 +738,7 @@
           (ada-internal-error "for .. of requires an array or string")))))
     ((while)
      (let loop ()
-       (let ((condition (eval-expr (cadr stmt) env)))
-         (if (not (boolean-value? condition))
-             (ada-internal-error "while condition is not Boolean"))
+       (let ((condition (eval-condition (cadr stmt) env)))
          (if condition
              (let ((signal (execute-statements (caddr stmt) env)))
                (cond ((eq? signal 'normal) (loop))
@@ -756,7 +757,7 @@
                (else signal)))))
     ((exit)
      (let ((condition (caddr stmt)))
-       (if (and condition (not (eval-expr condition env)))
+       (if (and condition (not (eval-condition condition env)))
            'normal
            (list 'exit (cadr stmt)))))
     ((extended-return)
@@ -860,9 +861,7 @@
     ((null-stmt) 'normal)
     ((pragma-assert)
      (when (eq? *assert-check-policy* 'check)
-       (let ((condition (eval-expr (cadr stmt) env)))
-         (unless (boolean-value? condition)
-           (ada-internal-error "Assert condition is not Boolean"))
+       (let ((condition (eval-condition (cadr stmt) env)))
          (unless condition
            (let* ((message-expr (and (pair? (cddr stmt)) (caddr stmt)))
                   (message (if message-expr

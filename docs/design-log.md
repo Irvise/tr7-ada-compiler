@@ -507,4 +507,6 @@ Completed a second low-risk extraction/cleanup pass:
   deferred completion during rendezvous abort, and implemented open terminate
   alternatives with master/descendant completion rules (`c97301b`, `c9a011b`,
   `c94008c`, `c9a007a`).
-- Expanded the verified Ada 83 subset from 448 to 535 tests on TR7 and Guile.
+- Resolved overloaded conditions, short-circuit forms, and Boolean operators
+  against the common Boolean result type (`c87b33a`, `c87b42a`).
+- Expanded the verified Ada 83 subset from 448 to 537 tests on TR7 and Guile.

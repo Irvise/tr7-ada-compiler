@@ -45,7 +45,7 @@
           (only (tr7-ada hooks) hook-invoke hook-set! make-hook)
           (only (tr7-ada evaluator-types) derived-type-parent install-task-discriminants! resolve-type-spec)
           (only (tr7-ada evaluator-calls) bind-arguments! call-closure perform-argument-copy-outs! resolve-params)
-          (only (tr7-ada evaluator-statements) clear-task-exception-handlers! dispatch-task-exception! execute-body execute-statements)
+          (only (tr7-ada evaluator-statements) clear-task-exception-handlers! dispatch-task-exception! eval-condition execute-body execute-statements)
           (only (tr7-ada evaluator-expression-indexing) eval-positional-values)
           (only (tr7-ada evaluator-overloads) tagged-distance)
           )
@@ -1367,10 +1367,7 @@
 
 (define (select-guard-open? alt env)
   (if (and (pair? alt) (eq? (car alt) 'guard-alt))
-      (let ((condition (eval-expr (cadr alt) env)))
-        (if (not (or (eq? condition #t) (eq? condition #f)))
-            (ada-internal-error "select guard is not Boolean")
-            condition))
+      (eval-condition (cadr alt) env)
       #t))
 
 (define (select-unwrap-alt alt)
