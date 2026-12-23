@@ -517,4 +517,6 @@ Completed a second low-risk extraction/cleanup pass:
   target completes or is aborted (`c95040a`, `c95040b`).
 - Resolved a task type identifier within its own task body to the executing
   task value for membership tests and task attributes (`c91004b`).
-- Expanded the verified Ada 83 subset from 448 to 555 tests on TR7 and Guile.
+- Used predefined equality for generic formal types instead of capturing outer
+  user-defined equality operators (`c74409b`).
+- Expanded the verified Ada 83 subset from 448 to 556 tests on TR7 and Guile.

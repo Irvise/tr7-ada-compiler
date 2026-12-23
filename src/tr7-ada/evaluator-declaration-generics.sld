@@ -9,7 +9,7 @@
           (scheme inexact)
           (srfi 69)
           (only (tr7-ada util) ada-internal-error cadddr caddr cddddr package-parent-name replace-dotted-first-component)
-          (only (tr7-ada state) *generic-formal-type-names* *generic-subprogram-formals* *package-aliases* *package-instance-origins* state-set-generic-subprogram-formals! state-set-package-aliases! state-set-package-instance-origins!)
+          (only (tr7-ada state) *generic-formal-type-names* *generic-subprogram-formals* *package-aliases* *package-instance-origins* *active-generic-type-bindings* state-set-active-generic-type-bindings! state-set-generic-subprogram-formals! state-set-package-aliases! state-set-package-instance-origins!)
           (only (tr7-ada values) any builtin location-get make-cell make-procedure overload-set-procs overload-set? procedure-forward? procedure-params procedure-return procedure-value? raise-program-error! type-name)
           (only (tr7-ada types) access-type-designated access-type? make-access-type make-private-type record-value-set-constrained! record-value?)
           (only (tr7-ada env) apply-use-clauses! define-in-frame! define-object! define-proc! define-type! expand-package-alias find-package-frame frame-lookup-entry import-package! lookup-object lookup-proc lookup-proc-local lookup-type make-frame mirror-package! package-parent-name package-scope-env register-package-frame! remove-qualified-bindings! frame-slot symbol-last-suffix)
@@ -151,6 +151,13 @@
       (cdr entry)))
    (reverse (frame-slot source 2))))
 
+(define (with-generic-type-bindings bindings thunk)
+  (let ((saved *active-generic-type-bindings*))
+    (state-set-active-generic-type-bindings! (append bindings saved))
+    (guard (e (#t (state-set-active-generic-type-bindings! saved) (raise e)))
+      (let ((result (thunk)))
+        (state-set-active-generic-type-bindings! saved)
+        result))))
 (define (resolve-package-template-target target)
   (if (not (symbol? target))
       target
@@ -928,6 +935,7 @@
             (body-stmts (vector-ref template 5))
             (formal-frame (make-frame))
             (frame (make-frame))
+            (type-bindings '())
             (ancestor-frames (package-ancestor-frames name))
             (penv (cons frame (cons formal-frame
                                     (append ancestor-frames env)))))
@@ -980,10 +988,16 @@
                  ((type)
                   (unless actual-spec
                     (ada-internal-error "generic package actual count mismatch"))
-                  (define-in-frame! formal-frame 1 (cadr formal)
-                                    (resolve-type-spec
-                                     (generic-type-actual-spec actual-spec)
-                                     env)))
+                  (let ((actual-type
+                         (resolve-type-spec
+                          (generic-type-actual-spec actual-spec)
+                          env)))
+                    (define-in-frame! formal-frame 1 (cadr formal)
+                                      actual-type)
+                    (when (pair? actual-type)
+                      (set! type-bindings
+                            (cons (cons (type-name actual-type) frame)
+                                  type-bindings)))))
                  ((subprogram)
                   (let* ((default (and (>= (length formal) 6)
                                        (list-ref formal 5)))
@@ -1118,7 +1132,9 @@
          (when aliased?
            (state-set-package-aliases!
             (cons (cons generic-name name) *package-aliases*)))
-         (exec-declarations (caddr spec) penv)
+         (with-generic-type-bindings
+          type-bindings
+          (lambda () (exec-declarations (caddr spec) penv)))
          (when aliased?
            (state-set-package-aliases!
             (let loop ((aliases *package-aliases*) (acc '()))
@@ -1139,12 +1155,16 @@
                                   (append ancestor-frames
                                           (append captured env))))
                       penv))))
-           (exec-declarations body-decls body-env)
-           (mirror-package! (vector-ref template 1) frame (list formal-frame))
-           (let ((signal (execute-body body-stmts body-env)))
-             (when (not (eq? signal 'normal))
-               (ada-internal-error
-                "invalid control signal in generic package body")))))
+           (with-generic-type-bindings
+            type-bindings
+            (lambda ()
+              (exec-declarations body-decls body-env)
+              (mirror-package! (vector-ref template 1) frame
+                               (list formal-frame))
+              (let ((signal (execute-body body-stmts body-env)))
+                (when (not (eq? signal 'normal))
+                  (ada-internal-error
+                   "invalid control signal in generic package body")))))))
        (record-package-origin! name (vector-ref template 1))
        (mirror-package! name frame env)))))))
 ((subprogram-instantiation)
