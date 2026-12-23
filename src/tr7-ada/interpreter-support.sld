@@ -24,6 +24,7 @@
           (only (tr7-ada env) define-object! lookup-object lookup-type make-frame)
           (only (tr7-ada runtime-values) copy-value value-equal?)
           (only (tr7-ada names) dotted-name)
+          (only (tr7-ada attributes) discrete-compare)
           (only (tr7-ada evaluator-types) resolve-type-spec)
           (only (tr7-ada evaluator-defaults) default-value record-env-with-declaration)
           (only (tr7-ada evaluator-expressions) eval-expr eval-expr-typed)
@@ -191,12 +192,11 @@
                          (cond ((null? cs) #f)
                                ((eq? (caar cs) 'others-choice) #t)
                                ((eq? (caar cs) 'range-choice)
-                                (or (and (number-value? disc-value)
-                                         (>= disc-value
-                                             (eval-expr (car (cdar cs)) env))
-                                         (<= disc-value
-                                             (eval-expr (car (cddr (car cs))) env)))
-                                    (choice-loop (cdr cs))))
+                                (let ((low (eval-expr (car (cdar cs)) env))
+                                      (high (eval-expr (car (cddr (car cs))) env)))
+                                  (or (and (>= (discrete-compare disc-value low) 0)
+                                           (<= (discrete-compare disc-value high) 0))
+                                      (choice-loop (cdr cs)))))
                                (else
                                 (or (value-equal?
                                      (eval-expr (car (cdar cs)) env)

@@ -107,7 +107,7 @@
                message)))
 
 (define (calendar-entry entries name position)
-  (or (assq name entries) (assq position entries)))
+  (or (assq name entries) (assv position entries)))
 
 (define (calendar-named entries name position default)
   (let ((entry (calendar-entry entries name position)))
@@ -352,7 +352,7 @@
 
 (define (formatting-image entries types env expected)
   (let* ((date (calendar-named entries 'date 0 #f))
-         (type-entry (or (assq 'date types) (assq 0 types)))
+         (type-entry (or (assq 'date types) (assv 0 types)))
          (arg-type (and type-entry (cdr type-entry))))
     (cond
       ((and (pair? arg-type)

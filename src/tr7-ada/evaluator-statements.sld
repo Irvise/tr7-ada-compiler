@@ -14,7 +14,7 @@
           (only (tr7-ada state) *assert-check-policy* *assignment-rhs-expr* *assignment-target-location* *call-stack* *current-exception* *current-stmt* *current-task* *modular-types* *return-type* *share-next-aggregate-cache* *statement-call* *suspended-tasks*)
           (only (tr7-ada values) ada-exception-condition? any boolean-value? current-accessibility-level exact-integer-value? exception-object? location-get location-set! location-type make-cell make-location raise-assertion! raise-constraint! set-accessibility-level! type-name)
           (only (tr7-ada types) access-value? array-base-name array-element-type array-index-name array-type-dims array-type? array-value-dims array-value-elems array-value-type array-value? container-vector-value? dim-count dim-unbounded? enum-type? enum-value-type enum-value? make-array-type-dims make-array-value-dims make-string-type record-discriminants record-value-constrained? record-value-fields record-value-type record-value? scalar-type? string-high string-type? task-value-set-done!)
-          (only (tr7-ada env) define-object! lookup-object lookup-type make-frame mirror-package! symbol-last-suffix)
+          (only (tr7-ada env) define-object! find-package-frame lookup-object lookup-type make-frame mirror-package! register-package-frame! symbol-last-suffix)
           (only (tr7-ada strings) string-lower-bound string-upper-bound)
           (only (tr7-ada runtime-values) coerce-record-assignment controlled-contains? copy-value require-type value-equal?)
           (only (tr7-ada attributes) discrete-compare discrete-next discrete-prev range->bounds)
@@ -149,6 +149,26 @@
                     (set! *current-exception* saved-exception)
                     result))
                 (loop (cdr rest))))))))
+
+(define (register-expanded-block-packages! label decls)
+  ;; A package declared inside a labeled block has an expanded name
+  ;; (for example DD.P).  Register the label-qualified name for exact lookup
+  ;; without allowing arbitrary suffix aliasing between unrelated packages.
+  (for-each
+   (lambda (decl)
+     (when (and (pair? decl)
+                (memq (car decl) '(package-spec package-instantiation
+                                   package-rename))
+                (symbol? (cadr decl)))
+       (let* ((name (cadr decl))
+              (frame (find-package-frame name)))
+         (when frame
+           (register-package-frame!
+            (string->symbol
+             (string-append (symbol->string label) "." (symbol->string name)))
+            frame)))))
+   decls))
+
 (define (execute-body stmts env)
   (let ((reversed (reverse stmts)))
     (if (and (pair? reversed)
@@ -740,6 +760,7 @@
                                  (finalize-controlled-in-frame! frame)
                                  (raise e)))
                         (exec-declarations decls block-env)
+                        (register-expanded-block-packages! label decls)
                         (mirror-package! label frame block-env)
                         (execute-body body block-env))))
                  (set-accessibility-level! saved-level)

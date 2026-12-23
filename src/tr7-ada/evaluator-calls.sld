@@ -185,14 +185,27 @@
                 (list (list 'return (list 'name actual-name)))
                 env)))
         #f)))
+(define *standard-operator-symbols*
+  '(= /= < <= > >= + - * / ** & abs not and or xor mod rem))
+
+(define (standard-operator-arity-ok? op arity)
+  (and (memq op *standard-operator-symbols*)
+       (or (and (= arity 1) (memq op '(+ - abs not)))
+           (and (= arity 2) (not (eq? op 'not))))))
+
 (define (operator-actual-procedure expr formal env)
   ;; An operator symbol actual gets a procedure with the formal profile that
-  ;; dispatches through the standard operator path.
+  ;; dispatches through the standard operator path.  Only actual Ada operator
+  ;; symbols with a legal arity are accepted; arbitrary string literals must
+  ;; not be turned into callable procedures.
   (let* ((text (and (pair? expr) (eq? (car expr) 'string)
                     (string? (cadr expr))
                     (string-downcase (cadr expr))))
-         (op (and text (string->symbol text))))
-    (and op
+         (op (and text (string->symbol text)))
+         (arity (and formal (>= (length formal) 4)
+                     (let ((ps (list-ref formal 3)))
+                       (and (list? ps) (length ps))))))
+    (and op arity (standard-operator-arity-ok? op arity)
          (>= (length formal) 5)
          (let* ((params (resolve-params (list-ref formal 3) env))
                 (ret (let ((r (car (cddddr formal))))

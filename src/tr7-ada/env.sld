@@ -356,14 +356,7 @@
 
 (define (find-package-frame name)
   (let ((entry (assq name *package-frames*)))
-    (if entry
-        (cdr entry)
-        ;; Expanded names can qualify a package with a block or parent
-        ;; package name that is not part of its registered key.
-        (let ((suffix (symbol-last-suffix name)))
-          (and suffix
-               (let ((entry (assq suffix *package-frames*)))
-                 (and entry (cdr entry))))))))
+    (and entry (cdr entry))))
 
 (define (register-package-frame! name frame)
   (set! *package-frames* (cons (cons name frame) *package-frames*)))

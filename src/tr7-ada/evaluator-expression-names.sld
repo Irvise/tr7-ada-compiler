@@ -124,7 +124,8 @@
                                 (let ((prefix (package-parent-name name))
                                       (suffix (symbol-last-suffix name)))
                                   (and prefix
-                                       (guard (e (#t *name-resolution-failed*))
+                                       (guard (e ((ada-exception-condition? e) (raise e))
+                                                 (#t *name-resolution-failed*))
                                          (cons #t
                                                (eval-select
                                                 (list 'select

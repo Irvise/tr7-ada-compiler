@@ -13,10 +13,11 @@
           (only (tr7-ada values) builtin location-get location-set! location-type
                 make-cell make-procedure max-integer predefined-exception
                 raise-constraint! symbol-append type-name)
-          (only (tr7-ada types) access-value-cell access-value? enum-value-index
+          (only (tr7-ada types) access-value-cell access-value? array-type?
+                array-type-dims dim-unbounded? enum-value-index
                 make-access-type make-access-value make-enum-type make-enum-value
                 make-record-type make-scalar-type null-access null-access?
-                record-field-location record-value?)
+                record-field-location record-value? string-type?)
           (only (tr7-ada env) define-object! define-proc! define-type! lookup-type)
           (only (tr7-ada runtime-values) copy-value require-type)
           (only (tr7-ada evaluator-defaults) default-value)
@@ -266,8 +267,11 @@
   #f)
 
 (define (element-io-set-index! entry to)
-  (element-file-set-index! entry to)
-  #f)
+  (if (not (and (exact-integer? to) (>= to 1)))
+      (raise-constraint! "Set_Index: To must be positive")
+      (begin
+        (element-file-set-index! entry to)
+        #f)))
 
 ;;; Named-parameter helpers.
 (define (named-arg entries name position)
@@ -319,7 +323,18 @@
     (when (eq? kind 'direct)
       (define-proc! 'read (make-read #t) (list frame)))))
 
+(define (definite-element-type? type)
+  (cond ((string-type? type) #f)
+        ((array-type? type)
+         (let loop ((dims (array-type-dims type)))
+           (cond ((null? dims) #t)
+                 ((dim-unbounded? (car dims)) #f)
+                 (else (loop (cdr dims))))))
+        (else #t)))
+
 (define (install-element-io-package! name kind element-type frame env)
+  (unless (definite-element-type? element-type)
+    (ada-internal-error "Direct_IO/Sequential_IO Element_Type must be definite"))
   (let* ((pkg (symbol->string name))
          (mode-type (make-enum-type (symbol-append name '.file_mode)
                                     '(in_file inout_file out_file)))

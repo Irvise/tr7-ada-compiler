@@ -496,8 +496,8 @@
     (mirror-package! name frame env)))
 
 (define (text-io-put-argument entries text-of line?)
-  (let* ((file-entry (or (assq 'file entries) (assq 0 entries)))
-         (item-entry (or (assq 'item entries) (assq 1 entries)))
+  (let* ((file-entry (or (assq 'file entries) (assv 0 entries)))
+         (item-entry (or (assq 'item entries) (assv 1 entries)))
          (file (and file-entry (cdr file-entry)))
          (item (and item-entry (cdr item-entry)))
          (file (if (text-file? file) file #f))

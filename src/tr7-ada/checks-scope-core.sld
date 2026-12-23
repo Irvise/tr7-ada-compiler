@@ -69,7 +69,6 @@
           unit-decl-exports-entry
           package-spec-contexts-entry
           package-spec-uses-entry
-          package-spec-contexts-entry
           scope-push-value-frame
           scope-visible-name?
           static-check-use)
@@ -557,7 +556,6 @@
 (define (package-spec-uses-entry name) (assq name *package-spec-uses*))
 (define (package-spec-contexts-entry name)
   (assq name *package-spec-contexts*))
-(define (package-spec-contexts-entry name) (assq name *package-spec-contexts*))
 
 (define (make-scope values types)
   (list (list values types '() '() '())))
@@ -725,16 +723,22 @@
 
 (define (drop-ambiguous-value-types bindings)
   ;; An overloaded subprogram has several possible return types; recording one
-  ;; of them would give a bogus category to its name.
-  (let loop ((bs bindings) (acc '()))
-    (cond
-      ((null? bs) (reverse acc))
-      ((assq (caar bs) (cdr bs))
-       (let partition ((rest bs) (kept '()))
-         (cond ((null? rest) (loop '() acc))
-               ((eq? (caar rest) (caar bs)) (partition (cdr rest) kept))
-               (else (partition (cdr rest) (cons (car rest) kept))))))
-      (else (loop (cdr bs) (cons (car bs) acc))))))
+  ;; of them would give a bogus category to its name.  Count every name first
+  ;; and remove all bindings whose name occurs more than once, while preserving
+  ;; all other bindings.
+  (let ((counts (make-hash-table eq? hash)))
+    (for-each
+     (lambda (binding)
+       (let ((name (car binding)))
+         (hash-table-set! counts name
+                          (+ 1 (hash-table-ref/default counts name 0)))))
+     bindings)
+    (let loop ((bs bindings) (acc '()))
+      (cond
+        ((null? bs) (reverse acc))
+        ((> (hash-table-ref/default counts (caar bs) 0) 1)
+         (loop (cdr bs) acc))
+        (else (loop (cdr bs) (cons (car bs) acc)))))))
 
 (define (collect-decl-list-value-types decls)
   (let loop ((ds decls) (segments '()))

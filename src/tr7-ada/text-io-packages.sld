@@ -16,6 +16,13 @@
           )
   (begin
 
+(define (require-open-text-file file where)
+  (unless (and (text-file? file) (text-file-open? file))
+    (raise (list 'ada-exception
+                 (predefined-exception 'status_error)
+                 (string-append where ": file is not open"))))
+  file)
+
 (define (install-text-io-package! env)
   (let* ((frame (make-frame))
          (file-type (list 'file-type 'ada.text_io.file_type))
@@ -203,20 +210,23 @@
      'mode
      (builtin "ada.text_io.mode"
               (lambda (args)
-                (make-enum-value mode-type
-                                 (text-file-mode (car args)))))
+                (let ((file (require-open-text-file (car args) "Mode")))
+                  (make-enum-value mode-type
+                                   (text-file-mode file)))))
      (list frame))
     (define-proc!
      'name
      (builtin "ada.text_io.name"
               (lambda (args)
-                (let ((file (car args)))
+                (let ((file (require-open-text-file (car args) "Name")))
                   (or (text-file-name file) ""))))
      (list frame))
     (define-proc!
      'form
      (builtin "ada.text_io.form"
-              (lambda (args) ""))
+              (lambda (args)
+                (require-open-text-file (car args) "Form")
+                ""))
      (list frame))
     (define-proc!
      'is_open
