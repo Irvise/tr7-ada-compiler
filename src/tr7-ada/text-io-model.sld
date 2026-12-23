@@ -507,15 +507,319 @@
             (let ((value (string->number token)))
               (if value value #f))))))
 
-(define (text-input-number file)
-  (let ((token (text-file-read-token
-                (or file *current-input-file*))))
-    (if token
-        (let ((value (ada-parse-number token)))
-          (if value
-              value
-              (raise (list 'ada-exception *data-error*
-                           "invalid numeric input"))))
-        #f)))
+(define (numeric-digit-value ch base)
+  (cond
+    ((and (char>=? ch #\0) (char<=? ch #\9))
+     (let ((d (- (char->integer ch) (char->integer #\0))))
+       (and (< d base) d)))
+    ((or (and (char>=? ch #\a) (char<=? ch #\f))
+         (and (char>=? ch #\A) (char<=? ch #\F)))
+     (let ((d (+ 10 (- (char->integer (char-downcase ch))
+                        (char->integer #\a)))))
+       (and (< d base) d)))
+    (else #f)))
+
+(define (numeric-digits-value str base)
+  (let ((len (string-length str)))
+    (let loop ((i 0) (value 0) (any? #f))
+      (cond
+        ((= i len) (and any? value))
+        ((char=? (string-ref str i) #\_)
+         (and (> i 0)
+              (< (+ i 1) len)
+              (not (char=? (string-ref str (- i 1)) #\_))
+              (not (char=? (string-ref str (+ i 1)) #\_))
+              (numeric-digit-value (string-ref str (- i 1)) base)
+              (numeric-digit-value (string-ref str (+ i 1)) base)
+              (loop (+ i 1) value any?)))
+        (else
+         (let ((d (numeric-digit-value (string-ref str i) base)))
+           (and d (loop (+ i 1) (+ (* value base) d) #t))))))))
+
+(define (string-find-char str ch start)
+  (let ((len (string-length str)))
+    (let loop ((i start))
+      (cond ((>= i len) #f)
+            ((char=? (string-ref str i) ch) i)
+            (else (loop (+ i 1)))))))
+
+(define (string-find-exponent str)
+  (let ((len (string-length str)))
+    (let loop ((i 0))
+      (cond ((>= i len) #f)
+            ((or (char=? (string-ref str i) #\e)
+                 (char=? (string-ref str i) #\E))
+             i)
+            (else (loop (+ i 1)))))))
+
+(define (parse-exponent-value str)
+  (if (= (string-length str) 0)
+      0
+      (let* ((first (string-ref str 0))
+             (negative? (char=? first #\-))
+             (positive? (char=? first #\+))
+             (start (if (or negative? positive?) 1 0)))
+        (if (>= start (string-length str))
+            #f
+            (let ((digits (numeric-digits-value
+                           (substring str start (string-length str)) 10)))
+              (and digits
+                   (if negative? (- digits) digits)))))))
+
+(define (scaled-integer-value sig exp-adjust base kind)
+  (cond
+    ((>= exp-adjust 0)
+     (* sig (expt base exp-adjust)))
+    (else
+     (let ((denom (expt base (- exp-adjust))))
+       (if (eq? kind 'integer)
+           (and (= (modulo sig denom) 0) (quotient sig denom))
+           (/ (inexact sig) (inexact denom)))))))
+
+(define (parse-based-literal body delimiter-pos kind)
+  (let* ((delimiter (string-ref body delimiter-pos))
+         (base (numeric-digits-value
+                (substring body 0 delimiter-pos) 10))
+         (close (string-find-char body delimiter (+ delimiter-pos 1))))
+    (and base (>= base 2) (<= base 16) close
+         (let* ((num-text (substring body (+ delimiter-pos 1) close))
+                (dot (string-find-char num-text #\. 0))
+                (int-text (if dot (substring num-text 0 dot) num-text))
+                (frac-text (if dot
+                               (substring num-text (+ dot 1)
+                                          (string-length num-text))
+                               #f))
+                (int-val (and (> (string-length int-text) 0)
+                              (numeric-digits-value int-text base)))
+                (frac-len (if frac-text (string-length frac-text) 0))
+                (frac-val (and frac-text
+                               (> frac-len 0)
+                               (numeric-digits-value frac-text base)))
+                (exp-part (substring body (+ close 1) (string-length body)))
+                (exp (cond
+                       ((= (string-length exp-part) 0) 0)
+                       ((or (char=? (string-ref exp-part 0) #\e)
+                            (char=? (string-ref exp-part 0) #\E))
+                        (parse-exponent-value
+                         (substring exp-part 1 (string-length exp-part))))
+                       (else #f))))
+           (and int-val
+                (if dot frac-val #t)
+                exp
+                (let ((sig (if dot
+                               (+ (* int-val (expt base frac-len)) frac-val)
+                               int-val)))
+                  (scaled-integer-value sig (- exp frac-len) base kind)))))))
+
+(define (parse-decimal-literal body kind)
+  (let* ((e-pos (string-find-exponent body))
+         (mantissa (if e-pos (substring body 0 e-pos) body))
+         (exp-text (if e-pos
+                       (substring body (+ e-pos 1) (string-length body))
+                       ""))
+         (dot (string-find-char mantissa #\. 0))
+         (int-text (if dot (substring mantissa 0 dot) mantissa))
+         (frac-text (if dot
+                        (substring mantissa (+ dot 1) (string-length mantissa))
+                        #f))
+         (int-len (string-length int-text))
+         (int-val (cond ((> int-len 0) (numeric-digits-value int-text 10))
+                        (dot 0)
+                        (else #f)))
+         (frac-len (if frac-text (string-length frac-text) 0))
+         (frac-val (and frac-text
+                        (> frac-len 0)
+                        (numeric-digits-value frac-text 10)))
+         (exp (parse-exponent-value exp-text)))
+    (and int-val
+         (if dot frac-val #t)
+         exp
+         (let ((sig (if dot
+                        (+ (* int-val (expt 10 frac-len)) frac-val)
+                        int-val)))
+           (scaled-integer-value sig (- exp frac-len) 10 kind)))))
+
+(define (parse-ada-numeric-literal token kind)
+  (let* ((len (string-length token))
+         (negative? (and (> len 0) (char=? (string-ref token 0) #\-)))
+         (positive? (and (> len 0) (char=? (string-ref token 0) #\+)))
+         (start (if (or negative? positive?) 1 0)))
+    (and (> len start)
+         (let* ((body (substring token start len))
+                (bhash (string-find-char body #\# 0))
+                (bcolon (string-find-char body #\: 0))
+                (delimiter-pos
+                 (cond ((and bhash bcolon) (min bhash bcolon))
+                       (bhash bhash)
+                       (bcolon bcolon)
+                       (else #f)))
+                (magnitude
+                 (if delimiter-pos
+                     (parse-based-literal body delimiter-pos kind)
+                     (parse-decimal-literal body kind))))
+           (and magnitude
+                (if negative? (- magnitude) magnitude))))))
+
+(define (numeric-char-next-state ch state delim kind)
+  (let ((digit? (and (char>=? ch #\0) (char<=? ch #\9)))
+        (hex? (or (and (char>=? ch #\0) (char<=? ch #\9))
+                  (and (char>=? (char-downcase ch) #\a)
+                       (char<=? (char-downcase ch) #\f)))))
+    (case state
+      ((start)
+       (cond (digit? 'int)
+             ((or (char=? ch #\+) (char=? ch #\-)) 'sign)
+             (else #f)))
+      ((sign)
+       (and digit? 'int))
+      ((int)
+       (cond (digit? 'int)
+             ((char=? ch #\_) 'int)
+             ((or (char=? ch #\#) (char=? ch #\:)) 'base)
+             ((char=? ch #\.) (if (eq? kind 'integer) #f 'frac))
+             ((or (char=? ch #\e) (char=? ch #\E)) 'exp-sign)
+             (else #f)))
+      ((frac)
+       (cond (digit? 'frac)
+             ((char=? ch #\_) 'frac)
+             ((or (char=? ch #\e) (char=? ch #\E)) 'exp-sign)
+             (else #f)))
+      ((base)
+       (cond (hex? 'base-digits)
+             ((char=? ch #\.) (if (eq? kind 'integer) #f 'base-frac))
+             (else #f)))
+      ((base-digits)
+       (cond (hex? 'base-digits)
+             ((char=? ch #\_) 'base-digits)
+             ((and (or (char=? ch #\#) (char=? ch #\:))
+                   (equal? delim ch))
+              'base-after)
+             ((char=? ch #\.) (if (eq? kind 'integer) #f 'base-frac))
+             (else #f)))
+      ((base-frac)
+       (cond (hex? 'base-frac)
+             ((char=? ch #\_) 'base-frac)
+             ((and (or (char=? ch #\#) (char=? ch #\:))
+                   (equal? delim ch))
+              'base-after)
+             (else #f)))
+      ((base-after)
+       (cond ((or (char=? ch #\e) (char=? ch #\E)) 'exp-sign)
+             (else #f)))
+      ((exp-sign)
+       (cond (digit? 'exp-digits)
+             ((or (char=? ch #\+) (char=? ch #\-)) 'exp-start)
+             (else #f)))
+      ((exp-start)
+       (and digit? 'exp-digits))
+      ((exp-digits)
+       (cond (digit? 'exp-digits)
+             ((char=? ch #\_) 'exp-digits)
+             (else #f)))
+      (else #f))))
+
+(define (read-numeric-token file kind)
+  (let loop ((state 'start) (delim #f) (previous #f) (chars '()))
+    (let ((ch (text-file-input-char file)))
+      (if (not ch)
+          (list->string (reverse chars))
+          (let* ((delimiter-ch? (and (or (char=? ch #\#) (char=? ch #\:))
+                                     (memq state '(int))))
+                 (delim (if delimiter-ch? ch delim))
+                 (next
+                  (cond
+                    ((and (char=? ch #\_)
+                          (or (not previous)
+                              (char=? previous #\_)))
+                     #f)
+                    (else
+                     (numeric-char-next-state ch state delim kind))))
+                 (next (if (and next (char=? ch #\_))
+                           (if (memq state '(exp-sign exp-start)) #f state)
+                           next)))
+            (if next
+                (loop next delim ch (cons ch chars))
+                (begin
+                  (text-file-unread-char file)
+                  (list->string (reverse chars)))))))))
+
+(define (trim-numeric-field token)
+  (let* ((len (string-length token))
+         (start (let loop ((i 0))
+                  (cond ((>= i len) i)
+                        ((or (char=? (string-ref token i) #\space)
+                             (char=? (string-ref token i) #\tab))
+                         (loop (+ i 1)))
+                        (else i))))
+         (end (let loop ((i len))
+                (cond ((<= i start) i)
+                      ((or (char=? (string-ref token (- i 1)) #\space)
+                           (char=? (string-ref token (- i 1)) #\tab))
+                       (loop (- i 1)))
+                      (else i)))))
+    (substring token start end)))
+
+(define (numeric-get-token-value token kind)
+  (let ((value (and (> (string-length token) 0)
+                    (parse-ada-numeric-literal token kind))))
+    
+    (cond
+      ((not value)
+       (raise (list 'ada-exception *data-error*
+                    "invalid numeric input")))
+      ((and (eq? kind 'integer)
+            (or (string-find-char token #\. 0)
+                (not (integer? value))))
+       (raise (list 'ada-exception *data-error*
+                    "invalid numeric input")))
+      (else value))))
+
+(define (text-input-number file . optional)
+  (let* ((width (if (and (pair? optional) (number? (car optional)))
+                    (car optional)
+                    0))
+         (kind (cond ((and (pair? optional) (pair? (cdr optional)))
+                      (cadr optional))
+                     ((and (pair? optional) (symbol? (car optional)))
+                      (car optional))
+                     (else 'integer))))
+    (if (> width 0)
+        (let loop ((n 0) (chars '()) (hit-end? #f))
+          (cond
+            ((or (= n width) hit-end?)
+             (let ((token (trim-numeric-field
+                           (list->string (reverse chars)))))
+               (numeric-get-token-value token kind)))
+            (else
+             (let ((ch (text-file-input-char file)))
+               (cond
+                 ((not ch)
+                  (if (null? chars)
+                      #f
+                      (loop n chars #t)))
+                 ((and (= n 0) (null? chars)
+                       (char=? ch (integer->char 12)))
+                  (let ((next (text-file-input-char file)))
+                    (when (and next (not (char=? next #\newline)))
+                      (text-file-unread-char file)))
+                  (loop n chars #f))
+                 ((or (char=? ch #\newline)
+                      (char=? ch (integer->char 12)))
+                  (text-file-unread-char file)
+                  (loop n chars #t))
+                 (else
+                  (loop (+ n 1) (cons ch chars) #f)))))))
+        (let skip ()
+          (let ((ch (text-file-input-char file)))
+            (cond
+              ((not ch) #f)
+              ((or (char=? ch #\space) (char=? ch #\tab)
+                   (char=? ch #\newline)
+                   (char=? ch (integer->char 12)))
+               (skip))
+              (else
+               (text-file-unread-char file)
+               (let ((token (read-numeric-token file kind)))
+                 (numeric-get-token-value token kind)))))))))
 
 ))

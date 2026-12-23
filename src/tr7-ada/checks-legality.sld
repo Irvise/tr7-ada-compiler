@@ -7,6 +7,7 @@
           (only (tr7-ada util) cadddr caddr cddddr display-to-string)
           (only (tr7-ada values) any)
           (only (tr7-ada checks-core) access-type-name? add-declared-name check-error constant-decl-access? constant-object? declared-names dotted-symbol-suffix known-object-name? remove-names unwrap-limited-def)
+          (only (tr7-ada checks-scope-core) *predefined-value-names*)
           (only (tr7-ada checks-scope) static-check-use)
           )
   (begin
@@ -494,7 +495,8 @@
                          (symbol->string name) "'")))
        (let ((target (cadr stmt)))
          (when (and (pair? target) (eq? (car target) 'name)
-                    (not (known-object-name? (cadr target))))
+                    (not (known-object-name? (cadr target)))
+                    (not (memq (cadr target) *predefined-value-names*)))
            (check-error
             (string-append "undeclared assignment target '"
                            (symbol->string (cadr target)) "'"))))

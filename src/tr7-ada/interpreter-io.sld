@@ -40,10 +40,8 @@
              (or (and low (compare-values converted low <))
                  (and high (compare-values converted high >))))))
     (when (out-of-range? inst-type)
-      (if (memq kind '(float fixed decimal modular))
-          (raise (list 'ada-exception *data-error*
-                       "numeric input outside target range"))
-          (raise-constraint! "numeric input outside instantiated type")))
+      (raise (list 'ada-exception *data-error*
+                   "numeric input outside target range")))
     (when (out-of-range? type)
       (raise-constraint! "numeric input outside item subtype"))
     converted))
@@ -178,6 +176,14 @@
            (location-set! item-location value)
            #f))))))
 
+(define (string-has-substring? text part)
+  (let ((n (string-length text))
+        (m (string-length part)))
+    (let loop ((i 0))
+      (cond ((> (+ i m) n) #f)
+            ((string=? (substring text i (+ i m)) part) #t)
+            (else (loop (+ i 1)))))))
+
 (define (execute-numeric-get proc args env)
   (let* ((data (and proc (builtin-data proc)))
          (kind (and (pair? data) (cadr data))))
@@ -199,17 +205,32 @@
                                 (explicit-source? 1)
                                 (else 0))))
          (item-location (eval-lvalue item-expr env))
-         (_width-check
-          (when (not explicit-source?)
-            (let ((width-expr
-                   (assoc-arg-expr args 'width
-                                   (+ (cond (explicit-file? 1) (else 0)) 1))))
-              (when width-expr
-                (let ((width (eval-expr width-expr env)))
-                  (when (or (not (exact-integer-value? width))
-                            (< width 0) (> width max-integer))
-                    (raise-constraint!
-                     "numeric Get Width out of range"))))))))
+         (width
+          (if explicit-source?
+              0
+              (let ((width-expr
+                     (assoc-arg-expr args 'width
+                                     (+ (cond (explicit-file? 1) (else 0)) 1))))
+                (if width-expr
+                    (let ((width (eval-expr width-expr env)))
+                      (when (or (not (exact-integer-value? width))
+                                (< width 0) (> width max-integer))
+                        (raise-constraint! "numeric Get Width out of range"))
+                      width)
+                    0))))
+         (kind (let ((data (and proc (builtin-data proc)))
+                     (name (and proc (builtin-name proc))))
+                 (cond
+                   ((and (pair? data) (pair? (cdr data)) (symbol? (cadr data)))
+                    (cadr data))
+                   ((and name (string? name))
+                    (cond ((string-has-substring? name "float") 'float)
+                          ((string-has-substring? name "fixed") 'fixed)
+                          ((string-has-substring? name "decimal") 'decimal)
+                          ((string-has-substring? name "modular") 'modular)
+                          ((string-has-substring? name "enumeration") 'enumeration)
+                          (else 'integer)))
+                   (else 'integer)))))
     (cond
       (explicit-source?
        (let* ((last-expr (assoc-arg-expr args 'last 2))
@@ -237,7 +258,7 @@
                    (raise (list 'ada-exception
                                 (predefined-exception 'status_error)
                                 "Get: file is not open"))))
-              (value (text-input-number file)))
+              (value (text-input-number file width kind)))
          (if value
              (location-set! item-location
                             (numeric-get-target-value proc item-location value))
@@ -346,10 +367,7 @@
                      (pad-output-left text validated-width)
                      (pad-output-left text validated-width))))
               ((eq? kind 'enumeration)
-               (let ((text (ada-image item type)))
-                 (if to-mode
-                     (pad-output-right text validated-width)
-                     (pad-output-left text validated-width))))
+               (pad-output-right (ada-image item type) validated-width))
               (else
                (render-floating-image item fore aft exp)))))
       ;; Parameter checks precede the file-status check.

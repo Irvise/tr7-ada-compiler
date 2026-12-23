@@ -404,3 +404,19 @@ Completed a second low-risk extraction/cleanup pass:
   symbol defaults.
 - Added `cc1310a`, `cc3602a`, and `cc3607b` to the verified Ada 83 ACATS
   subset (436 entries on both TR7 and Guile).
+
+## 2026-12-23 -- Numeric Text_IO lexical and width handling
+
+- Reworked numeric Text_IO input scanning: Width now limits characters and
+  counts leading blanks/tabs, page/line terminators are handled correctly,
+  fixed-width fields stop at terminators, and invalid input leaves the
+  offending character unread for continued reading.
+- Added a strict Ada numeric literal parser with underscores, based literals
+  using `#` or `:`, based fractions/exponents, decimal fractions/exponents,
+  and validation of integer results; integer Get now treats values outside
+  the instantiated type range as Data_Error and item-subtype overflows as
+  Constraint_Error.
+- Enumeration_IO Put is left-justified (padded on the right) for files and
+  strings, and assignments to predefined library objects such as
+  Default_Width are accepted by the static checker.
+- Expanded the verified Ada 83 subset from 436 to 448 tests on TR7 and Guile.
