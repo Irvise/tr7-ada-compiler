@@ -420,3 +420,17 @@ Completed a second low-risk extraction/cleanup pass:
   strings, and assignments to predefined library objects such as
   Default_Width are accepted by the static checker.
 - Expanded the verified Ada 83 subset from 436 to 448 tests on TR7 and Guile.
+
+## 2026-12-23 -- Text_IO mode and status validation
+
+- Added open/status and input/output mode checks across Text_IO operations:
+  Set_Input/Set_Output/Set_Error, New_Line, Skip_Line, End_Of_Line/Page/File,
+  line/page length getters/setters, New_Page/Skip_Page, Line/Col/Page and
+  Reset restrictions on current default files.
+- Implemented Set_Line repositioning for input files, skipping page
+  terminators and treating a page terminator plus its model newline as one
+  page break; End_Of_Page now recognizes file termination.
+- Implemented implicit file-terminator handling in Skip_Line, page terminators
+  in input positioning and Set_Line, and file/page termination checks for
+  End_Of_File/End_Of_Page.
+- Expanded the verified Ada 83 subset from 448 to 462 tests on TR7 and Guile.

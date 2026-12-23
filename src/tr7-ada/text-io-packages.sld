@@ -12,7 +12,7 @@
           (only (tr7-ada values) builtin exact-integer-value? location-get make-cell make-exception-object max-integer predefined-exception)
           (only (tr7-ada types) enum-value-index make-enum-type make-enum-value make-scalar-type value->string-for-output)
           (only (tr7-ada env) define-object! define-proc! define-type! lookup-object lookup-type make-frame mirror-package! register-package-frame!)
-          (only (tr7-ada text-io-model) host-file-lines host-write-text-file join-lines make-text-file text-file-buffer text-file-col text-file-flush! text-file-input-char text-file-input-offset text-file-input-text text-file-kind text-file-line text-file-line-length text-file-lines text-file-lines-view text-file-mode text-file-name text-file-new-line! text-file-open? text-file-page text-file-page-length text-file-position text-file-put! text-file-require-input-mode! text-file-set-buffer! text-file-set-col! text-file-set-input-offset! text-file-set-input-text! text-file-set-kind! text-file-set-line! text-file-set-line-length! text-file-set-lines! text-file-set-mode! text-file-set-name! text-file-set-open! text-file-set-page! text-file-set-page-length! text-file-set-position! text-file-sync-position! text-file? text-io-new-line-args text-io-output-text! text-io-value-equal?)
+          (only (tr7-ada text-io-model) host-file-lines host-write-text-file join-lines make-text-file text-file-buffer text-file-col text-file-file-terminator? text-file-flush! text-file-input-char text-file-input-offset text-file-input-text text-file-kind text-file-line text-file-line-length text-file-lines text-file-lines-view text-file-mode text-file-name text-file-new-line! text-file-open? text-file-page text-file-page-length text-file-position text-file-put! text-file-require-input-mode! text-file-set-buffer! text-file-set-col! text-file-set-file-terminator! text-file-set-input-offset! text-file-set-input-text! text-file-set-kind! text-file-set-line! text-file-set-line-length! text-file-set-lines! text-file-set-mode! text-file-set-name! text-file-set-open! text-file-set-page! text-file-set-page-length! text-file-set-position! text-file-sync-position! text-file-unread-char text-file? text-io-new-line-args text-io-output-text! text-io-value-equal?)
           )
   (begin
 
@@ -22,6 +22,63 @@
                  (predefined-exception 'status_error)
                  (string-append where ": file is not open"))))
   file)
+
+(define (require-open-input-text-file file where)
+  (require-open-text-file file where)
+  (when (and (text-file? file) (not (= (text-file-mode file) 0)))
+    (raise (list 'ada-exception
+                 (predefined-exception 'mode_error)
+                 (string-append where ": file is not open for input"))))
+  file)
+
+(define (require-open-output-text-file file where)
+  (require-open-text-file file where)
+  (when (and (text-file? file) (= (text-file-mode file) 0))
+    (raise (list 'ada-exception
+                 (predefined-exception 'mode_error)
+                 (string-append where ": file is not open for output"))))
+  file)
+
+(define (set-input-line! file target)
+  (let* ((text (text-file-input-text file))
+         (n (string-length text))
+         (offset (text-file-input-offset file))
+         ;; Locate the start of the current page so Set_Line can move
+         ;; backward within a page as well as forward across page breaks.
+         (page-break
+          (let loop ((i (- offset 1)) (last #f))
+            (cond ((< i 0) last)
+                  ((char=? (string-ref text i) (integer->char 12)) i)
+                  (else (loop (- i 1) last)))))
+         (start
+          (if page-break
+              (if (and (< (+ page-break 1) n)
+                       (char=? (string-ref text (+ page-break 1)) #\newline))
+                  (+ page-break 2)
+                  (+ page-break 1))
+              0))
+         (start-page (if page-break (text-file-page file) 1)))
+    (let loop ((i start) (line 1) (page start-page))
+      (cond
+        ((>= i n)
+         (raise (list 'ada-exception
+                      (predefined-exception 'end_error)
+                      "Set_Line: line not found")))
+        ((char=? (string-ref text i) #\newline)
+         (loop (+ i 1) (+ line 1) page))
+        ((char=? (string-ref text i) (integer->char 12))
+         (let ((j (if (and (< (+ i 1) n)
+                           (char=? (string-ref text (+ i 1)) #\newline))
+                      (+ i 2) (+ i 1))))
+           (loop j 1 (+ page 1))))
+        ((= line target)
+         (text-file-set-input-offset! file i)
+         (text-file-set-line! file line)
+         (text-file-set-page! file page)
+         (text-file-set-col! file 1)
+         (text-file-sync-position! file)
+         #t)
+        (else (loop (+ i 1) line page))))))
 
 (define (install-text-io-package! env)
   (let* ((frame (make-frame))
@@ -82,6 +139,7 @@
        'set_input
        (builtin "ada.text_io.set_input"
                 (lambda (args)
+                  (require-open-input-text-file (car args) "Set_Input")
                   (state-set-current-input-file! (car args))
                   #f))
        (list frame))
@@ -94,6 +152,7 @@
        'set_output
        (builtin "ada.text_io.set_output"
                 (lambda (args)
+                  (require-open-output-text-file (car args) "Set_Output")
                   (state-set-current-output-file! (car args))
                   #f))
        (list frame))
@@ -101,6 +160,7 @@
        'set_error
        (builtin "ada.text_io.set_error"
                 (lambda (args)
+                  (require-open-output-text-file (car args) "Set_Error")
                   (state-set-current-error-file! (car args))
                   #f))
        (list frame))
@@ -309,6 +369,8 @@
                        (spacing (if (and (pair? rest)
                                          (number? (car rest)))
                                     (car rest) 1)))
+                  (when file
+                    (require-open-output-text-file file "New_Line"))
                   (let loop ((i 0))
                     (when (< i spacing)
                       (if file
@@ -329,15 +391,37 @@
                        (count (if (and (pair? rest)
                                        (number? (car rest)))
                                   (car rest) 1)))
+                  (require-open-input-text-file file "Skip_Line")
                   (let loop ((remaining count))
                     (when (> remaining 0)
+                      (let ((text (text-file-input-text file)))
+                        (when (and (>= (text-file-input-offset file)
+                                       (string-length text))
+                                   (text-file-file-terminator? file))
+                          (raise (list 'ada-exception
+                                       (predefined-exception 'end_error)
+                                       "Skip_Line: file terminator"))))
                       (let skip ()
                         (let ((ch (text-file-input-char file)))
                           (cond
-                            ((not ch) #f)
+                            ((not ch)
+                             (text-file-set-file-terminator! file #t)
+                             (text-file-set-page! file
+                                                  (+ (text-file-page file) 1))
+                             (text-file-set-line! file 1)
+                             (text-file-set-col! file 1)
+                             (text-file-sync-position! file))
                             ((char=? ch #\newline)
-                             (text-file-sync-position! file)
-                             #f)
+                             (let ((next (text-file-input-char file)))
+                               (cond
+                                 ((not next)
+                                  (text-file-set-file-terminator! file #t)
+                                  (text-file-sync-position! file))
+                                 ((char=? next (integer->char 12))
+                                  (text-file-sync-position! file))
+                                 (else
+                                  (text-file-unread-char file)
+                                  (text-file-sync-position! file)))))
                             (else (skip)))))
                       (loop (- remaining 1))))
                   #f)))
@@ -378,7 +462,7 @@
               (lambda (args)
                 (let ((file (if (pair? args) (car args)
                                 *current-input-file*)))
-                  (text-file-require-input-mode! file "End_Of_Line")
+                  (require-open-input-text-file file "End_Of_Line")
                   (if (and (text-file? file)
                            (eq? (text-file-kind file) 'file))
                       (let ((text (text-file-input-text file))
@@ -404,7 +488,7 @@
               (lambda (args)
                 (let ((file (if (pair? args) (car args)
                                 *current-input-file*)))
-                  (text-file-require-input-mode! file "End_Of_File")
+                  (require-open-input-text-file file "End_Of_File")
                   (if (and (text-file? file)
                            (eq? (text-file-kind file) 'file))
                       (let ((lines (or (text-file-lines-view
@@ -412,9 +496,16 @@
                                        '()))
                             (text (text-file-input-text file)))
                         (or (>= (text-file-position file) (length lines))
-                            (and (> (string-length text) 0)
-                                 (>= (text-file-input-offset file)
-                                     (string-length text)))))
+                            (let ((offset (text-file-input-offset file))
+                                  (n (string-length text)))
+                              (let loop ((i offset))
+                                (cond
+                                  ((>= i n) #t)
+                                  ((or (char=? (string-ref text i) #\newline)
+                                       (char=? (string-ref text i)
+                                               (integer->char 12)))
+                                   (loop (+ i 1)))
+                                  (else #f))))))
                       #f))))
      (list frame))
     (define-proc!
@@ -423,6 +514,7 @@
               (lambda (args)
                 (let ((file (if (and (pair? args) (text-file? (car args)))
                                 (car args) *current-output-file*)))
+                  (require-open-output-text-file file "Line_Length")
                   (text-file-line-length file))))
      (list frame))
     (define-proc!
@@ -431,6 +523,7 @@
               (lambda (args)
                 (let ((file (if (and (pair? args) (text-file? (car args)))
                                 (car args) *current-output-file*)))
+                  (require-open-output-text-file file "Page_Length")
                   (text-file-page-length file))))
      (list frame))
     (define-proc!
@@ -442,6 +535,7 @@
                                       (car args)))
                        (file (or explicit *current-output-file*))
                        (to (if explicit (cadr args) (car args))))
+                  (require-open-output-text-file file "Set_Line_Length")
                   (when (or (not (exact-integer-value? to))
                             (< to 0) (> to max-integer))
                     (raise (list 'ada-exception
@@ -459,6 +553,7 @@
                                       (car args)))
                        (file (or explicit *current-output-file*))
                        (to (if explicit (cadr args) (car args))))
+                  (require-open-output-text-file file "Set_Page_Length")
                   (when (or (not (exact-integer-value? to))
                             (< to 0) (> to max-integer))
                     (raise (list 'ada-exception
@@ -471,25 +566,28 @@
      'page
      (builtin "ada.text_io.page"
               (lambda (args)
-                (text-file-page
-                 (if (and (pair? args) (text-file? (car args)))
-                     (car args) *current-output-file*))))
+                (let ((file (if (and (pair? args) (text-file? (car args)))
+                                (car args) *current-output-file*)))
+                  (require-open-text-file file "Page")
+                  (text-file-page file))))
      (list frame))
     (define-proc!
      'line
      (builtin "ada.text_io.line"
               (lambda (args)
-                (text-file-line
-                 (if (and (pair? args) (text-file? (car args)))
-                     (car args) *current-output-file*))))
+                (let ((file (if (and (pair? args) (text-file? (car args)))
+                                (car args) *current-output-file*)))
+                  (require-open-text-file file "Line")
+                  (text-file-line file))))
      (list frame))
     (define-proc!
      'col
      (builtin "ada.text_io.col"
               (lambda (args)
-                (text-file-col
-                 (if (and (pair? args) (text-file? (car args)))
-                     (car args) *current-output-file*))))
+                (let ((file (if (and (pair? args) (text-file? (car args)))
+                                (car args) *current-output-file*)))
+                  (require-open-text-file file "Col")
+                  (text-file-col file))))
      (list frame))
     (define-proc!
      'set_line
@@ -500,11 +598,15 @@
                                       (car args)))
                        (file (or explicit *current-output-file*))
                        (to (if explicit (cadr args) (car args))))
-                  (let loop ()
-                    (when (< (text-file-line file) to)
-                      (text-file-new-line! file)
-                      (loop)))
-                  (text-file-set-line! file to)
+                  (require-open-text-file file "Set_Line")
+                  (if (= (text-file-mode file) 0)
+                      (set-input-line! file to)
+                      (begin
+                        (let loop ()
+                          (when (< (text-file-line file) to)
+                            (text-file-new-line! file)
+                            (loop)))
+                        (text-file-set-line! file to)))
                   #f)))
      (list frame))
     (define-proc!
@@ -517,6 +619,7 @@
                        (file (or explicit *current-output-file*))
                        (to (if explicit (cadr args) (car args)))
                        (col (text-file-col file)))
+                  (require-open-text-file file "Set_Col")
                   (when (< col to)
                     (text-file-set-buffer!
                      file
@@ -531,6 +634,7 @@
               (lambda (args)
                 (let ((file (if (and (pair? args) (text-file? (car args)))
                                 (car args) *current-output-file*)))
+                  (require-open-output-text-file file "New_Page")
                   (when (eq? (text-file-kind file) 'file)
                     (when (> (string-length (text-file-buffer file)) 0)
                       (text-file-new-line! file))
@@ -551,7 +655,7 @@
                 (let* ((file (if (and (pair? args)
                                       (text-file? (car args)))
                                  (car args) *current-input-file*)))
-                  (text-file-require-input-mode! file "Skip_Page")
+                  (require-open-input-text-file file "Skip_Page")
                   (if (eq? (text-file-kind file) 'file)
                       (let* ((text (text-file-input-text file))
                              (offset (text-file-input-offset file))
@@ -589,12 +693,17 @@
      'end_of_page
      (builtin "ada.text_io.end_of_page"
               (lambda (args)
-                (let* ((file (car args))
+                (let* ((file (if (and (pair? args) (text-file? (car args)))
+                                 (car args) *current-input-file*))
+                       (_ (require-open-input-text-file file "End_Of_Page"))
                        (lines (or (text-file-lines-view
                                    (text-file-name file))
                                   '()))
-                       (pos (text-file-position file)))
+                       (pos (text-file-position file))
+                       (offset (text-file-input-offset file))
+                       (text (text-file-input-text file)))
                   (or (>= pos (length lines))
+                      (>= offset (string-length text))
                       (let ((line (list-ref lines pos)))
                         (let scan ((j 0))
                           (cond ((>= j (string-length line)) #f)
@@ -623,6 +732,17 @@
                        (mode-index (if mode (enum-value-index mode)
                                        (text-file-mode file)))
                        (name (text-file-name file)))
+                  (when (and (eq? file *current-input-file*)
+                             (not (= mode-index 0)))
+                    (raise (list 'ada-exception
+                                 (predefined-exception 'mode_error)
+                                 "Reset: file is current default input")))
+                  (when (and (or (eq? file *current-output-file*)
+                                 (eq? file *current-error-file*))
+                             (= mode-index 0))
+                    (raise (list 'ada-exception
+                                 (predefined-exception 'mode_error)
+                                 "Reset: file is current default output")))
                   (when (and (text-file-open? file)
                              (not (= (text-file-mode file) 0)))
                     (text-file-flush! file))

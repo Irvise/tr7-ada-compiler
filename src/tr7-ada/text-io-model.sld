@@ -9,6 +9,7 @@
           make-text-file
           text-file-buffer
           text-file-col
+          text-file-file-terminator?
           text-file-flush!
           text-file-input-char
           text-file-input-offset
@@ -30,6 +31,7 @@
           text-file-require-input-mode!
           text-file-set-buffer!
           text-file-set-col!
+          text-file-set-file-terminator!
           text-file-set-input-offset!
           text-file-set-input-text!
           text-file-set-kind!
@@ -74,10 +76,17 @@
     ((and (string? a) (string? b)) (string=? a b))
     (else (eq? a b))))
 
-(define (make-text-file) (vector 'text-file #f 0 #f 0 '() 'file "" 0 0 0 1 1 1))
+(define (make-text-file) (vector 'text-file #f 0 #f 0 '() 'file "" 0 0 0 1 1 1 #f))
 
 (define (text-file? v)
   (and (vector? v) (eq? (vector-ref v 0) 'text-file)))
+
+(define (text-file-file-terminator? v)
+  (and (>= (vector-length v) 15) (vector-ref v 14)))
+
+(define (text-file-set-file-terminator! v flag)
+  (when (>= (vector-length v) 15)
+    (vector-set! v 14 (and flag #t))))
 
 (define (text-file-name v) (vector-ref v 1))
 
@@ -109,7 +118,11 @@
 
 (define (text-file-set-input-text! v text) (vector-set! v 7 text))
 
-(define (text-file-set-input-offset! v offset) (vector-set! v 8 offset))
+(define (text-file-set-input-offset! v offset)
+  (vector-set! v 8 offset)
+  (when (and (>= (vector-length v) 15)
+             (< offset (string-length (text-file-input-text v))))
+    (vector-set! v 14 #f)))
 
 (define (text-file-line-length v)
   (if (>= (vector-length v) 11) (vector-ref v 9) 0))
@@ -400,7 +413,10 @@
               ((char=? ch #\newline)
                (loop (+ i 1) (+ line 1) page 1))
               ((char=? ch (integer->char 12))
-               (loop (+ i 1) 1 (+ page 1) 1))
+               (let ((j (if (and (< (+ i 1) (string-length text))
+                                 (char=? (string-ref text (+ i 1)) #\newline))
+                            (+ i 2) (+ i 1))))
+                 (loop j 1 (+ page 1) 1)))
               (else
                (loop (+ i 1) line page (+ col 1)))))))))
 
@@ -440,8 +456,14 @@
      (let* ((text (text-file-input-text file))
             (offset (text-file-input-offset file)))
        (if (< offset (string-length text))
-           (let ((ch (string-ref text offset)))
-             (text-file-set-input-offset! file (+ offset 1))
+           (let* ((ch (string-ref text offset))
+                  (next-offset
+                   (if (and (char=? ch (integer->char 12))
+                            (< (+ offset 1) (string-length text))
+                            (char=? (string-ref text (+ offset 1)) #\newline))
+                       (+ offset 2)
+                       (+ offset 1))))
+             (text-file-set-input-offset! file next-offset)
              (text-file-advance-input-position! file ch)
              ch)
            #f)))))
