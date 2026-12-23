@@ -68,9 +68,12 @@
                            (eq? (token-kind (peek-token)) 'op))
                        (token-is-value? (peek-token-n 1) "=>"))
                   (let* ((tok (advance-token!))
-                         (name (if (symbol? (token-value tok))
-                                   (token-value tok)
-                                   (string->symbol (token-value tok)))))
+                         (raw (token-value tok))
+                         (name (string->symbol
+                                (string-downcase
+                                 (if (symbol? raw)
+                                     (symbol->string raw)
+                                     raw)))))
                     (expect-value! "=>")
                     (list 'generic-actual name (parse-expression))))
                  ((and (peek-ident?)

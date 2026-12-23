@@ -685,8 +685,8 @@
                    (modulo (- modulus 1 operand) modulus)
                    (eval-unary 'not operand))))
             ((eq? op 'not)
-              (let* ((target (or expected (lookup-type 'boolean env)))
-                     (operand (eval-expr-typed operand-expr env target))
+              (let* ((boolean-target
+                      (and (boolean-scalar-type? expected) expected))
                      (proc (lookup-proc 'not env))
                      (user-procs
                       (let ((ps (cond ((overload-set? proc)
@@ -699,11 +699,31 @@
                                       (not (builtin? (car rest))))
                                  (loop (cdr rest) (cons (car rest) acc)))
                                 (else (loop (cdr rest) acc))))))
+                     (user-param-type
+                      (let loop ((ps user-procs))
+                        (cond ((null? ps) #f)
+                              ((and (pair? (procedure-params (car ps)))
+                                    (caddr (car (procedure-params (car ps)))))
+                               (caddr (car (procedure-params (car ps)))))
+                              (else (loop (cdr ps))))))
+                     (operand
+                      (cond
+                        (boolean-target
+                         (eval-expr-typed operand-expr env boolean-target))
+                        ((pair? user-procs)
+                         (if user-param-type
+                             (eval-expr-typed operand-expr env user-param-type)
+                             (eval-expr operand-expr env)))
+                        (else
+                         (eval-expr-typed
+                          operand-expr env
+                          (or (standard-boolean-type env)
+                              (lookup-type 'boolean env))))))
                      (chosen
                       (and (pair? user-procs)
                            (select-operator
                             (make-overload-set user-procs)
-                            (list operand) target))))
+                            (list operand) expected))))
                 (if chosen
                     (eval-procedure-call
                      chosen (list (list 'pos operand-expr)) env)
