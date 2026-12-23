@@ -79,6 +79,9 @@
   (hook-set! *register-string-bound-for-type!-hook* register-string-bound-for-type!)
   #t)
 
+(define (ada-operator-name? name)
+  (memq name '(= /= < <= > >= + - * / ** & abs not and or xor mod rem)))
+
 (define (decimal-output-actual-named? actual name)
   (and (pair? actual) (eq? (car actual) 'generic-actual)
        (eq? (cadr actual) name)))
@@ -971,9 +974,25 @@
                                      (generic-type-actual-spec actual-spec)
                                      env)))
                  ((subprogram)
-                  (unless actual-spec
-                    (ada-internal-error "generic package actual count mismatch"))
-                  (let* ((expr (generic-actual-expression actual-spec))
+                  (let* ((default (and (>= (length formal) 6)
+                                       (list-ref formal 5)))
+                         (effective-spec
+                          (or actual-spec
+                              (and default
+                                   (list 'generic-actual-value
+                                         (cond
+                                           ((and (eq? default 'box)
+                                                 (ada-operator-name?
+                                                  (cadr formal)))
+                                            (list 'string
+                                                  (symbol->string (cadr formal))))
+                                           ((eq? default 'box)
+                                            (list 'name (cadr formal)))
+                                           (else
+                                            (list 'name default))))))))
+                    (unless effective-spec
+                      (ada-internal-error "generic package actual count mismatch"))
+                    (let* ((expr (generic-actual-expression effective-spec))
                          (profile-env (cons formal-frame env))
                          (proc (or (resolve-formal-subprogram-actual
                                     expr formal env profile-env)
@@ -1002,7 +1021,7 @@
                           "generic actual subprogram '"
                           (symbol->string (cadr formal))
                           "' does not match formal profile")))
-                    (define-proc! (cadr formal) proc (list formal-frame))))
+                    (define-proc! (cadr formal) proc (list formal-frame)))))
                  ((package)
                   (unless actual-spec
                     (ada-internal-error "generic package actual count mismatch"))

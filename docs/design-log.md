@@ -396,3 +396,11 @@ Completed a second low-risk extraction/cleanup pass:
   delayed target reach its accept.
 - Verified 351 differential + 351 Guile smoke tests and 433 Ada 83 subset
   tests on both TR7 and Guile.
+
+## 2026-12-23 -- Generic formal subprogram defaults
+
+- Generic package/subprogram instantiation now honors missing actuals that
+  have formal subprogram defaults (`IS <>` or `IS Name`), including operator
+  symbol defaults.
+- Added `cc1310a`, `cc3602a`, and `cc3607b` to the verified Ada 83 ACATS
+  subset (436 entries on both TR7 and Guile).
