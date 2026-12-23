@@ -470,4 +470,6 @@ Completed a second low-risk extraction/cleanup pass:
   equality literals (`c87b07a`-`c87b07e`, `c87b32a`, `c87b14d`, `c87b44a`).
 - Preserved predefined universal operator resolution and used subtype base
   types for qualified-expression operands (`c87b09c`, `c87b38a`).
-- Expanded the verified Ada 83 subset from 448 to 499 tests on TR7 and Guile.
+- Restricted unary universal-expression operator resolution to predefined
+  arithmetic and explicit renames (`c87b40a`).
+- Expanded the verified Ada 83 subset from 448 to 500 tests on TR7 and Guile.

@@ -130,9 +130,14 @@
                           (type-name expected)))
                 (loop (cdr ps)))
                (else #f)))))
+(define (procedure-rename? proc)
+  (and (procedure-value? proc)
+       (let ((body (procedure-body proc)))
+         (and (pair? body) (eq? (car body) 'rename)))))
 (define (filter-universal-candidates op proc operands expected)
   (if (and (memq op '(+ - * / ** mod rem abs))
-           (predefined-universal-expected? expected)
+           (or (predefined-universal-expected? expected)
+               (and (not expected) (= (length operands) 1)))
            (universal-operands? operands))
       (let* ((procs (cond ((overload-set? proc)
                            (overload-set-procs proc))
@@ -142,8 +147,10 @@
               (let loop ((ps procs) (acc '()))
                 (cond ((null? ps) (reverse acc))
                       ((and (procedure-value? (car ps))
-                            (parameter-types-match-expected?
-                             (car ps) expected))
+                            (if expected
+                                (parameter-types-match-expected?
+                                 (car ps) expected)
+                                (procedure-rename? (car ps))))
                        (loop (cdr ps) (cons (car ps) acc)))
                       (else (loop (cdr ps) acc))))))
         (and (pair? allowed)
