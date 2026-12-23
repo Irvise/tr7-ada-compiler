@@ -500,4 +500,6 @@ Completed a second low-risk extraction/cleanup pass:
   STC wait marking so dependent tasks finish before block/function/task exit (`c94001a`).
 - Distinguished overload homographs by formal parameter names so named
   associations select the correct use-visible subprogram (`c84005a`).
-- Expanded the verified Ada 83 subset from 448 to 527 tests on TR7 and Guile.
+- Resolved `STANDARD.*` qualified predefined names, honoring local `STANDARD`
+  packages, and added verified `c86006i`, `c83024a`, `c83027a`, and `c86003a`.
+- Expanded the verified Ada 83 subset from 448 to 531 tests on TR7 and Guile.

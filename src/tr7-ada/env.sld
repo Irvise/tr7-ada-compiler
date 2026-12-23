@@ -180,7 +180,19 @@
         (let ((expanded (expand-package-alias name)))
           (if expanded
               (lookup-binding expanded env namespace)
-              (let ((program-short (program-qualified-suffix name)))
+              (let* ((text (and (symbol? name) (symbol->string name)))
+                     (standard-short
+                      (and text
+                           (string-prefix? "standard." text)
+                           (> (string-length text) 9)
+                           (not (or (lookup-binding 'standard env 0)
+                                    (lookup-binding 'standard env 1)
+                                    (lookup-binding 'standard env 2)))
+                           (string->symbol
+                            (substring text 9 (string-length text))))))
+                (if standard-short
+                    (lookup-binding standard-short env namespace)
+                    (let ((program-short (program-qualified-suffix name)))
                 (if program-short
                     ;; An expanded name using the main program name denotes
                     ;; that program's declarative region, not the nearest
@@ -193,7 +205,7 @@
                                         root namespace program-short))))
                       (and entry (cdr entry)))
                     (let ((short (inherited-child-name name)))
-                      (and short (lookup-binding short env namespace)))))))
+                      (and short (lookup-binding short env namespace)))))))))
         (let ((entry (frame-lookup-entry (car frames) namespace name)))
           (if entry
               (cdr entry)
