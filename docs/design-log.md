@@ -437,4 +437,8 @@ Completed a second low-risk extraction/cleanup pass:
   line lengths, backward column movement starting a new line on output, and
   input repositioning that skips line/page terminators and raises End_Error
   at file termination; Set_Line validates page length with Layout_Error.
-- Expanded the verified Ada 83 subset from 448 to 468 tests on TR7 and Guile.
+- Implemented Text_IO Get status/mode validation and atomic string reads
+  preserving slice bounds; reworked Get_Line to read from the live input
+  position with correct Last/remainder handling, null-item behavior, and
+  end-of-file/file-terminator semantics; added Get/Put/Put_Line open checks.
+- Expanded the verified Ada 83 subset from 448 to 472 tests on TR7 and Guile.

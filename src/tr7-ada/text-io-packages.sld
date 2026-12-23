@@ -356,7 +356,9 @@
                            (item (if explicit (cadr args) (car args)))
                            (text (value->string-for-output item)))
                       (if file
-                          (begin (text-file-put! file text) #f)
+                          (begin
+                            (require-open-output-text-file file "Put")
+                            (text-file-put! file text) #f)
                           (begin (display text) #f))))))
      (list frame))
     (define-proc!
@@ -371,6 +373,8 @@
                        (spacing (if (and (pair? rest)
                                          (>= (length rest) 2))
                                     (cadr rest) 1)))
+                  (when file
+                    (require-open-output-text-file file "Put_Line"))
                   (when (and file (pair? rest))
                     (text-file-put!
                      file (value->string-for-output (car rest))))
@@ -728,9 +732,12 @@
                               (text-file-set-page! file
                                                    (+ (text-file-page file) 1))
                               (text-file-set-line! file 1)
-                              (text-file-set-col! file 1))
+                              (text-file-set-col! file 1)
+                              (when (>= j n)
+                                (text-file-set-file-terminator! file #t)))
                             (begin
                               (text-file-set-input-offset! file n)
+                              (text-file-set-file-terminator! file #t)
                               (text-file-sync-position! file)
                               (text-file-set-page! file
                                                    (+ (text-file-page file) 1)))))
