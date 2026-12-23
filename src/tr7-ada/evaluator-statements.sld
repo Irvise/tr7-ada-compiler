@@ -157,8 +157,7 @@
   (for-each
    (lambda (decl)
      (when (and (pair? decl)
-                (memq (car decl) '(package-spec package-instantiation
-                                   package-rename))
+                (memq (car decl) '(package-instantiation package-rename))
                 (symbol? (cadr decl)))
        (let* ((name (cadr decl))
               (frame (find-package-frame name)))

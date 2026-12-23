@@ -43,7 +43,7 @@
           (srfi 69)
           (only (tr7-ada util) ada-internal-error caddr package-parent-name string-prefix?)
           (only (tr7-ada state) *hidden-procedures* *main-program-name* *package-aliases* *package-frames* *private-scope* *type-qualified-names* *user-operator-defined?* state-set-hidden-procedures! state-set-package-frames! state-set-type-qualified-names! state-set-user-operator-defined-p!)
-          (only (tr7-ada values) builtin? make-overload-set overload-set-procs overload-set? procedure-params procedure-return procedure-value? same-procedure-binding? symbol-append type-name)
+          (only (tr7-ada values) builtin? location-get make-overload-set overload-set-procs overload-set? procedure-params procedure-return procedure-value? same-procedure-binding? symbol-append type-name)
           (only (tr7-ada types) access-type-designated access-type?)
           )
   (begin
@@ -354,21 +354,42 @@
   (define-in-frame! (car env) 2 name closure))
 
 
+(define (package-frame-canonical-name frame)
+  ;; Source package frames carry their canonical hierarchical name in a
+  ;; private object binding.  Fall back to a registered name for predefined
+  ;; or instantiated frames that predate the binding.
+  (let ((entry (frame-lookup-entry frame 0 '$package-name)))
+    (if entry
+        (location-get (cdr entry))
+        (let loop ((frames *package-frames*))
+          (cond ((null? frames) #f)
+                ((eq? (cdar frames) frame) (caar frames))
+                (else (loop (cdr frames))))))))
+
 (define (find-package-frame name)
   (let* ((name (or (expand-package-alias name) name))
          (entry (assq name *package-frames*)))
     (if entry
         (cdr entry)
-        ;; Allow a child package name such as Parent.Child only when the
-        ;; parent prefix resolves as a package and the leaf name is a
-        ;; registered package.  This supports nested packages and package
-        ;; renames without letting arbitrary Foo.Bar aliases match Bar.
+        ;; Resolve Parent.Child by resolving Parent to its frame and then
+        ;; looking up the child under Parent's canonical hierarchical name.
+        ;; This does not allow an unrelated package to match by leaf suffix.
         (let ((parent (package-parent-name name))
               (suffix (symbol-last-suffix name)))
           (and parent suffix
-               (let ((parent-frame (find-package-frame parent))
-                     (child-entry (assq suffix *package-frames*)))
-                 (and parent-frame child-entry (cdr child-entry))))))))
+               (let* ((parent-frame (find-package-frame parent))
+                      (parent-name (and parent-frame
+                                        (package-frame-canonical-name
+                                         parent-frame)))
+                      (child-name
+                       (and (symbol? parent-name)
+                            (string->symbol
+                             (string-append
+                              (symbol->string parent-name) "."
+                              (symbol->string suffix))))))
+                 (and child-name
+                      (let ((child-entry (assq child-name *package-frames*)))
+                        (and child-entry (cdr child-entry))))))))))
 
 (define (register-package-frame! name frame)
   (state-set-package-frames! (cons (cons name frame) *package-frames*)))

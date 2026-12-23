@@ -1184,16 +1184,28 @@
             (decls (caddr decl))
             (contexts (cadddr decl))
             (frame (make-frame))
-            (penv (package-scope-env frame name env)))
-       (register-package-frame! name frame)
-       (let* ((label-location (lookup-object '$block-label env))
-              (label (and label-location (location-get label-location))))
-         (when (symbol? label)
-           (register-package-frame!
-            (string->symbol
-             (string-append (symbol->string label) "."
-                            (symbol->string name)))
-            frame)))
+            (penv (package-scope-env frame name env))
+            (parent-location (lookup-object '$package-name env))
+            (parent-name (and parent-location (location-get parent-location)))
+            (label-location (lookup-object '$block-label env))
+            (label (and label-location (location-get label-location)))
+            (canonical-name
+             (if (symbol? parent-name)
+                 (string->symbol
+                  (string-append (symbol->string parent-name) "."
+                                 (symbol->string name)))
+                 name)))
+       (define-object! '$package-name
+                       (make-cell #f #f canonical-name) (list frame))
+       (register-package-frame! canonical-name frame)
+       (unless (eq? canonical-name name)
+         (register-package-frame! name frame))
+       (when (symbol? label)
+         (register-package-frame!
+          (string->symbol
+           (string-append (symbol->string label) "."
+                          (symbol->string canonical-name)))
+          frame))
        (apply-use-clauses! contexts frame env)
        (exec-declarations decls penv)
        (mirror-package! name frame env)))
