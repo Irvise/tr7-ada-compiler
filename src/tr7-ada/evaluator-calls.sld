@@ -1053,12 +1053,22 @@
                                   (cadddr target)))))
           ((and (pair? target)
                 (eq? (car target) 'task-entry-rename-current))
-           (let ((task (and *current-task*
-                            (task-value-from-value *current-task*))))
+           (let* ((task (and *current-task*
+                             (task-value-from-value *current-task*)))
+                  (family? (and (>= (length target) 3) (caddr target)))
+                  (first-arg (and family? (pair? arg-asts) (car arg-asts)))
+                  (index-expr (and first-arg
+                                   (if (eq? (car first-arg) 'named)
+                                       (caddr first-arg)
+                                       (cadr first-arg))))
+                  (index (and index-expr (eval-expr index-expr caller-env)))
+                  (call-args (if family?
+                                 (if (pair? arg-asts) (cdr arg-asts) '())
+                                 arg-asts)))
              (if (not task)
                  (ada-internal-error "task entry rename target not found")
-                 (call-task-entry task (cadr target) #f
-                                  arg-asts caller-env))))
+                 (call-task-entry task (cadr target) index
+                                  call-args caller-env))))
           ((and (pair? target)
                 (eq? (car target) 'task-entry-rename))
            (let* ((location (lookup-object (cadr target) caller-env))

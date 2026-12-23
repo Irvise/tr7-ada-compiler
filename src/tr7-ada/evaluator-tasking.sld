@@ -258,7 +258,8 @@
                 (proc (make-procedure
                        name params #f '()
                        (list 'rename
-                             (list 'task-entry-rename-current name))
+                             (list 'task-entry-rename-current name
+                                   (and family #t)))
                        env)))
            (define-proc! name proc (list frame)))))
      (if (list? entries) entries '()))))
