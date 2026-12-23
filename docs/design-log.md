@@ -524,5 +524,5 @@ Completed a second low-risk extraction/cleanup pass:
 - Disambiguated nested package-spec exports by qualified scope path so nested
   package bodies resolve their own declarations (`c83051a`).
 - Preserved generic subprogram template identities across homographic outer
-  subprograms and bound instantiated self-names in generic bodies (`c83030a`).
-- Expanded the verified Ada 83 subset from 448 to 559 tests on TR7 and Guile.
+  subprograms and bound instantiated self-names in generic bodies (`c83030a`); also added newly passing `c9a011a`.
+- Expanded the verified Ada 83 subset from 448 to 560 tests on TR7 and Guile.
