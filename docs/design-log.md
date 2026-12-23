@@ -453,4 +453,10 @@ Completed a second low-risk extraction/cleanup pass:
   added the Text_IO Number_Base subtype, corrected Direct_IO default Create
   mode to Inout_File, and made Sequential/Direct_IO Write a typed procedure
   so aggregate actuals inherit Element_Type.
-- Expanded the verified Ada 83 subset from 448 to 481 tests on TR7 and Guile.
+- Type definitions and subtypes now evaluate DIGITS expressions with expected
+  predefined integer type and DELTA/real range bounds with expected float
+  type, fixing overloaded operator resolution in floating/fixed point type
+  declarations and subtype indications.
+- Subtype range bounds use the explicit base subtype as expected type so
+  overloaded expressions resolve to the subtype's typemark; included c87b04b.
+- Expanded the verified Ada 83 subset from 448 to 486 tests on TR7 and Guile.
