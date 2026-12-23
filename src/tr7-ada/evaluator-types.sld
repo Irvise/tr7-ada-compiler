@@ -566,9 +566,13 @@
                       (list (eval-expr (cadr constraint) env)
                             (eval-expr (caddr constraint) env))
                       (let ((v (eval-expr constraint env)))
-                        (if (and (pair? v) (eq? (car v) 'range))
-                            (list (cadr v) (caddr v))
-                            (ada-internal-error "invalid string range"))))))
+                        (cond
+                          ((and (pair? v) (eq? (car v) 'range))
+                           (list (cadr v) (caddr v)))
+                          ((and (pair? v) (scalar-type? v))
+                           (list (scalar-low v) (scalar-high v)))
+                          (else
+                           (ada-internal-error "invalid string range")))))))
             (let ((low (car bounds))
                   (high (cadr bounds)))
               (when (and (number? low) (number? high) (<= low high)
@@ -624,9 +628,13 @@
                       (list (eval-expr (cadr constraint) env)
                             (eval-expr (caddr constraint) env))
                       (let ((v (eval-expr constraint env)))
-                        (if (and (pair? v) (eq? (car v) 'range))
-                            (list (cadr v) (caddr v))
-                            (ada-internal-error "invalid string range")))))
+                        (cond
+                          ((and (pair? v) (eq? (car v) 'range))
+                           (list (cadr v) (caddr v)))
+                          ((and (pair? v) (scalar-type? v))
+                           (list (scalar-low v) (scalar-high v)))
+                          (else
+                           (ada-internal-error "invalid string range"))))))
                  (designated (access-type-designated base)))
             (make-access-type
              (type-name base)

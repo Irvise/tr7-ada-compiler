@@ -1,7 +1,7 @@
 ;;; Operator evaluation and predefined/user-defined equality semantics,
 ;;; using evaluator hooks to avoid import cycles with expression evaluation.
 (define-library (tr7-ada evaluator-operators)
-  (export aggregate-expression? aggregate-type-for arith-add arith-div
+  (export aggregate-context-type aggregate-expression? aggregate-type-for arith-add arith-div
           arith-mod arith-mul arith-pow arith-rem arith-sub
           binary-modular-modulus binary-operands boolean-array-map
           boolean-array? call-procedure-with-values concat-values
@@ -20,7 +20,7 @@
           (only (tr7-ada exact-numbers) exact-rational-abs exact-rational-add exact-rational-div exact-rational-mul exact-rational-neg exact-rational-pow exact-rational-sub exact-rational-zero? exact-rational?)
           (only (tr7-ada numeric-support) as-exact-rational asan-flonum complex-safe-number exact-rational-operand? numeric-real?)
           (only (tr7-ada values) any boolean-value? bounded-as-text bounded-max bounded-text bounded-value? builtin? exact-integer-value? flonum-value? location-get location-type make-bounded-value make-cell max-integer min-integer number-value? overload-set-procs overload-set? primitive-procedures-of-type procedure-forward? procedure-name procedure-params procedure-primitive? procedure-return procedure-value? raise-constraint! symbol-append type-name)
-          (only (tr7-ada types) access-type-designated access-type? access-value-type access-value? array-base-name array-element-type array-index-name array-type-dims array-type? array-value-dims array-value-elems array-value-high array-value-low array-value-type array-value? character-array-type? class-wide-type? container-vector-type? dim-bounded? dim-count discrete-position enum-char-value enum-low enum-type? enum-value-type enum-value? make-array-type-base make-array-type-dims make-array-value make-array-value-dims make-class-wide-type make-enum-value make-scalar-type private-type? record-fields record-type? record-value-fields record-value-type record-value? scalar-base scalar-low scalar-type? string->character-array string-type? task-type?)
+          (only (tr7-ada types) access-type-designated access-type? access-value-type access-value? array-base-name array-element-type array-index-name array-type-dims array-type? array-value-dims array-value-elems array-value-high array-value-low array-value-type array-value? character-array-type? class-wide-type? container-vector-type? dim-bounded? dim-count discrete-position enum-char-value enum-low enum-type? enum-value-type enum-value? make-array-type-base make-array-type-dims make-array-value make-array-value-dims make-class-wide-type make-enum-value make-scalar-type private-type? record-discriminants record-fields record-type? record-value-fields record-value-type record-value? scalar-base scalar-low scalar-type? string->character-array string-type? task-type?)
           (only (tr7-ada env) define-object! find-package-frame frame-lookup-entry lookup-object lookup-proc lookup-type make-frame symbol-last-suffix)
           (only (tr7-ada numerics) complex-binary-op complex-unary-op complex-value? imaginary-value-type imaginary-value? math-pow random-generator-type random-generator? random-state-type random-state?)
           (only (tr7-ada strings) character-set-binary character-set-complement character-set-subset? character-set-value? make-unbounded register-string-lower-bound! register-string-upper-bound! string-lower-bound string-upper-bound unbounded-text unbounded-value?)
@@ -29,7 +29,7 @@
           (only (tr7-ada names) dotted-name)
           (only (tr7-ada package-runtime) assoc-value-expr)
           (only (tr7-ada hooks) hook-invoke hook-set! make-hook)
-          (only (tr7-ada evaluator-types) fresh-anonymous-type-name type-name-compatible?)
+          (only (tr7-ada evaluator-types) derived-type-parent fresh-anonymous-type-name type-name-compatible?)
           (only (tr7-ada evaluator-attributes) eval-attribute-base)
           (only (tr7-ada evaluator-defaults) advance-dimension-bound inferred-aggregate-array-type)
           )
@@ -204,8 +204,21 @@
                               (string-length (cadr first-nested))))
                   (infer-aggregate-dims (cadr first-nested) env
                                         (and rank (> rank 1) (- rank 1))))))))
+(define (aggregate-context-type base env)
+  ;; An aggregate for a derived discriminated record type is evaluated using
+  ;; the unconstrained parent type; constraint checks happen afterwards.
+  (let* ((parent-name (and (record-type? base)
+                           (derived-type-parent (type-name base))))
+         (parent (and parent-name
+                      (guard (e (#t #f))
+                        (lookup-type parent-name env)))))
+    (if (and (record-type? parent)
+             (pair? (record-discriminants parent)))
+        parent
+        base)))
 (define (aggregate-type-for assocs value env)
-  (let ((base (value-type-descriptor value)))
+  (let* ((base0 (value-type-descriptor value))
+         (base (aggregate-context-type base0 env)))
     (if (array-type? base)
         (let ((others? (any (lambda (assoc) (eq? (car assoc) 'others)) assocs))
               (nonpos? (any (lambda (assoc)

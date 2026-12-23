@@ -210,9 +210,13 @@
              (pair? first) (eq? (car first) 'range))
         (let* ((low (array-value-low base))
                (high (array-value-high base))
+               (low-pos (discrete-position low))
+               (high-pos (discrete-position high))
                (slice-low (cadr first))
                (slice-high (caddr first))
-               (count (max 0 (+ (- slice-high slice-low) 1)))
+               (slice-low-pos (discrete-position slice-low))
+               (slice-high-pos (discrete-position slice-high))
+               (count (max 0 (+ (- slice-high-pos slice-low-pos) 1)))
                (slice-type
                 (make-array-type-base
                  (type-name type) (array-index-name type)
@@ -220,7 +224,8 @@
                  (array-element-type type)
                  (array-base-name type))))
           (if (and (not (= count 0))
-                   (or (< slice-low low) (> slice-high high)))
+                   (or (< slice-low-pos low-pos)
+                       (> slice-high-pos high-pos)))
               (raise-constraint! "array slice out of range"))
           (make-location
            slice-type mutable
@@ -229,7 +234,7 @@
                (let loop ((i 0))
                  (when (< i count)
                    (vector-set! slice i
-                                (vector-ref elems (+ (- slice-low low) i)))
+                                (vector-ref elems (+ (- slice-low-pos low-pos) i)))
                    (loop (+ i 1))))
                (make-array-value slice-type slice-low slice-high slice)))
            (lambda (value)
@@ -239,7 +244,7 @@
                  (raise-constraint! "array slice length mismatch"))
              (let loop ((i 0))
                (when (< i count)
-                 (vector-set! elems (+ (- slice-low low) i)
+                 (vector-set! elems (+ (- slice-low-pos low-pos) i)
                               (vector-ref (array-value-elems value) i))
                  (loop (+ i 1)))))))
         (let ((offset (array-index-offset base indices "array index")))

@@ -229,14 +229,11 @@
               result))
            (else (ada-internal-error "cannot convert to string type"))))
         ((task-type? type)
+         ;; A task object is a single active entity; conversions between a
+         ;; derived task type and its parent must preserve its state.
          (if (not (task-value? value))
              (ada-internal-error "cannot convert to task type")
-             (let ((result (make-task-value type)))
-               (task-value-set-resume! result (task-value-resume value))
-               (task-value-set-done! result (task-value-done? value))
-               (task-value-set-frame! result (task-value-frame value))
-               (task-value-set-waiting! result (task-value-waiting? value))
-               result)))
+             value))
         (else (ada-internal-error "unsupported type conversion")))
 )
 (define (eval-conversion type args env . strict-arg)

@@ -187,22 +187,17 @@
               (type (or declared-type
                         (and (task-value? object-value)
                              (task-value-type object-value)))))
+         ;; A task body declared inside an active task is activated when its
+         ;; parent task finishes activation.  A task type body with no object
+         ;; of that type is never executed at elaboration time.
          (when (and type (task-type? type)
                     (null? (task-type-entries type))
                     (null? (task-type-discriminants type))
-                    (not (assq name *task-type-priorities*)))
-           (cond
-             ((and (task-value? object-value)
-                   (not (task-value-done? object-value))
-                   *current-task*)
-              (defer-task-activation! *current-task* object-value))
-             ((and (not object-value) (not *current-task*))
-              ;; Preserve eager elaboration for standalone task-type bodies
-              ;; declared outside an active task (allocator activation order
-              ;; tests depend on this).
-              (let ((task-env (cons (make-frame) env)))
-                (exec-declarations (caddr decl) task-env)
-                (execute-body (cadddr decl) task-env))))))))
+                    (not (assq name *task-type-priorities*))
+                    (task-value? object-value)
+                    (not (task-value-done? object-value))
+                    *current-task*)
+           (defer-task-activation! *current-task* object-value)))))
     (else (ada-internal-error "unexpected declaration tag in handler"))))
 
 ))

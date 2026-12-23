@@ -80,7 +80,7 @@
           (only (tr7-ada evaluator-attributes) eval-attribute eval-attribute-base)
           (only (tr7-ada evaluator-lvalues) eval-lvalue)
           (only (tr7-ada evaluator-defaults) call-with-shared-aggregate-choice-cache default-value eval-aggregate infer-array-dimensions)
-          (only (tr7-ada evaluator-operators) aggregate-expression? aggregate-type-for arith-add arith-div arith-mod arith-mul arith-pow arith-rem arith-sub binary-modular-modulus binary-operands boolean-array-map boolean-array? concat-values equality-type-names equality-value-dynamic-type eval-binary eval-unary infer-expression-type modulus-for-type predefined-equality?)
+          (only (tr7-ada evaluator-operators) aggregate-context-type aggregate-expression? aggregate-type-for arith-add arith-div arith-mod arith-mul arith-pow arith-rem arith-sub binary-modular-modulus binary-operands boolean-array-map boolean-array? concat-values equality-type-names equality-value-dynamic-type eval-binary eval-unary infer-expression-type modulus-for-type predefined-equality?)
           (only (tr7-ada evaluator-calls) call-closure set-call-standard-operator-hook!)
           (only (tr7-ada evaluator-expression-aggregates) box-expression? eval-delta-aggregate eval-extension-aggregate eval-fixed-binary fixed-scalar-type? set-evaluator-expression-aggregates-hooks!)
           (only (tr7-ada evaluator-expression-bounds) array-canonical-offsets bound-in-index-subtype? check-null-string-index-bounds! coerce-allocator-array-result constrained-access-subtype? dim-null-range? validate-array-dim-bounds!)
@@ -438,7 +438,8 @@
               (inner (caddr expr)))
           (if (not (or (scalar-type? type) (enum-type? type)
                        (array-type? type) (record-type? type)
-                       (string-type? type) (access-type? type)))
+                       (string-type? type) (access-type? type)
+                       (task-type? type)))
               (ada-internal-error "qualification requires a type"))
           (cond
             ((and (pair? inner) (eq? (car inner) 'aggregate))
@@ -577,17 +578,23 @@
                               ((membership-type-descriptor? (car rest))
                                (car rest))
                               (else (loop (cdr rest))))))
+                     (expected-type
+                      (if (and target-type (record-type? target-type))
+                          (aggregate-context-type target-type env)
+                          target-type))
                      (value
-                      (if (and target-type (array-type? target-type))
+                      (if (and expected-type (array-type? expected-type))
                           (eval-expr-typed
                            value-expr env
                            (aggregate-type-for
                             (cadr value-expr)
                             (make-array-value-dims
-                             target-type (array-type-dims target-type)
+                             expected-type (array-type-dims expected-type)
                              (make-vector 0))
                             env))
-                          (eval-expr value-expr env)))
+                          (if expected-type
+                              (eval-expr-typed value-expr env expected-type)
+                              (eval-expr value-expr env))))
                      (tested-type
                       (guard (e (#t #f))
                         (infer-expression-type value-expr env)))

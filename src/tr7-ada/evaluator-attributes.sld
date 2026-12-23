@@ -15,7 +15,7 @@
           (only (tr7-ada numeric-support) asan-flonum asan-flonum-if-number flonum-ulp)
           (only (tr7-ada values) any boolean-value? builtin? exact-integer-value? location-accessibility location-get location-type make-cell make-procedure number-value? overload-set-procs overload-set? procedure-params procedure-return procedure-value? raise-constraint! symbol-append type-name)
           (only (tr7-ada types) access-value? ada-character-image ada-character-value ada-image ada-wide-character-image array-element-type array-type-dims array-type? array-value-dims array-value? class-wide-type? decimal-aft decimal-fore dereference-access dim-count dim-unbounded? discrete-position discriminated-record-type? enum-base-name enum-high enum-literals enum-low enum-type? enum-value-index enum-value-type enum-value? integer-type-width make-access-type make-access-value make-class-wide-type make-enum-type make-enum-value make-scalar-float-full make-scalar-type-constrained null-access? private-type? protected-value-type protected-value? record-constraints record-type? record-value-constrained? record-value-fields record-value-tag record-value-type record-value? scalar-base scalar-base-delta scalar-base-digits scalar-base-high scalar-base-low scalar-delta scalar-digits scalar-high scalar-low scalar-small-delta scalar-type? string-high string-low string-type? task-type-entries task-type? task-value-done? task-value-type task-value?)
-          (only (tr7-ada env) lookup-object lookup-proc lookup-type)
+          (only (tr7-ada env) lookup-object lookup-proc lookup-type nearest-name-kind)
           (only (tr7-ada simple-packages) make-registered-tag tag-name-for-type tag-type?)
           (only (tr7-ada strings) string-lower-bound string-upper-bound)
           (only (tr7-ada runtime-values) require-type type-accepts?)
@@ -103,7 +103,28 @@
             (let loop ((literals (enum-literals base)) (index 0))
               (cond ((null? literals) (eval-expr expr env))
                     ((equal? (car literals) literal)
-                     (make-enum-value base index))
+                     ;; A local object (for example a parameter named C)
+                     ;; can hide an enumeration literal with the same name.
+                     (if (and (pair? expr) (eq? (car expr) 'name))
+                         (let* ((name (cadr expr))
+                                (location (lookup-object name env))
+                                (value (and location (location-get location))))
+                           (cond
+                             ((not (enum-value? value))
+                              ;; A non-enumeration local object hides the
+                              ;; literal.
+                              value)
+                             ((eq? (enum-base-name
+                                    (enum-value-type value))
+                                   (enum-base-name base))
+                              (if (= (enum-value-index value) index)
+                                  (make-enum-value base index)
+                                  value))
+                             (else
+                              ;; A homograph literal from another
+                              ;; enumeration type does not hide this literal.
+                              (make-enum-value base index))))
+                         (make-enum-value base index)))
                     (else (loop (cdr literals) (+ index 1)))))
             (eval-expr expr env)))))
 (define (static-predicate-candidates pred)
@@ -440,6 +461,13 @@
       ((count)
        (if (and (pair? base) (eq? (car base) 'task-entry-reference))
            (let* ((entry-name (cadr base))
+                  (entry-index (and (>= (length base) 3) (caddr base)))
+                  (index-matches?
+                   (lambda (candidate)
+                     (or (not entry-index)
+                         (and (not candidate)
+                              (not entry-index))
+                         (equal? candidate entry-index))))
                   (entry (and *current-task*
                               (assq *current-task* *task-pending-calls*)))
                   (pending
@@ -447,12 +475,14 @@
                      (cond
                        ((null? cs) n)
                        ((and (pair? (car cs))
-                             (eq? (car (car cs)) entry-name))
+                             (eq? (car (car cs)) entry-name)
+                             (index-matches? (cadr (car cs))))
                         (loop (cdr cs) (+ n 1)))
                        (else (loop (cdr cs) n)))))
                   (active
                    (if (and *current-task-entry*
-                            (eq? (car *current-task-entry*) entry-name))
+                            (eq? (car *current-task-entry*) entry-name)
+                            (index-matches? (cadr *current-task-entry*)))
                        1 0)))
              (+ pending active))
            (ada-internal-error "'Count requires an entry name")))
@@ -801,7 +831,9 @@
          (if entry (cadddr entry)
              (max 0 (- (value-size-bits base) 1)))))
       ((pos)
-       (let ((value (attribute-argument base arg-exprs env)))
+       (let ((value (if (enum-type? base)
+                        (attribute-discrete-argument base arg-exprs env)
+                        (attribute-argument base arg-exprs env))))
          (cond ((char? value) (char->integer value))
                ((boolean-value? value) (if value 1 0))
                ((enum-value? value) (enum-value-index value))
@@ -916,10 +948,14 @@
   (cond
     ((and (pair? base-expr) (eq? (car base-expr) 'name))
      (let* ((name (cadr base-expr))
+            (nearest (nearest-name-kind name env))
             (location (lookup-object name env))
             (proc (lookup-proc name env))
             (type (lookup-type name env)))
-       (cond (location (location-get location))
+       (cond ((and (eq? nearest 'type) type) type)
+             ((and (eq? nearest 'object) location)
+              (location-get location))
+             (location (location-get location))
              ((and (not skip-nullary-call?)
                    proc
                    (procedure-value? proc)
@@ -932,6 +968,22 @@
              (else (ada-internal-error
                     (string-append "unknown attribute prefix "
                                    (symbol->string name)))))))
+    ((and (pair? base-expr) (eq? (car base-expr) 'apply)
+          (pair? (cadr base-expr))
+          (eq? (car (cadr base-expr)) 'name)
+          (current-task-has-entry? (cadr (cadr base-expr))))
+     (let* ((name (cadr (cadr base-expr)))
+            (args (caddr base-expr))
+            (first (and (pair? args) (car args)))
+            (index-expr
+             (and (pair? first)
+                  (if (eq? (car first) 'pos)
+                      (cadr first)
+                      (and (eq? (car first) 'named)
+                           (>= (length first) 3)
+                           (caddr first)))))
+            (index (and index-expr (eval-expr index-expr env))))
+       (list 'task-entry-reference name index)))
     ((and (pair? base-expr) (eq? (car base-expr) 'select))
      (let ((full (dotted-name base-expr)))
        (if full

@@ -211,6 +211,13 @@
                       (list 'char (token-value (advance-token!)))
                       (loop (list 'select base
                                   (expect-selected-component-name!)))))
+                 ((eq? (token-kind (peek-token)) 'tick)
+                  (advance-token!)
+                  (if (peek-value? "(")
+                      (loop (list 'qualified base (parse-parenthesized)))
+                      (let ((attr (expect-any-name!)))
+                        (loop (list 'attr base attr
+                                    (parse-optional-attribute-args))))))
                  (else base)))
              (list 'string value))))
       ((char) (advance-token!) (list 'char (token-value tok)))

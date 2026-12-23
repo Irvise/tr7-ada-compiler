@@ -1,6 +1,7 @@
 ;;; AST traversal walkers for declarations, statements, expressions and generic formals.
 (define-library (tr7-ada checks-scope-walkers)
   (export generic-body-formals-entry
+          initialize-task-maps!
           set-generic-body-formals!
           call-with-current-package
           collect-package-spec-contexts
@@ -332,12 +333,47 @@
         acc
         (loop (cdr ds)
               (if (and (pair? (car ds))
-                       (eq? (car (car ds)) 'task-decl)
+                       (memq (car (car ds)) '(task-decl task-type-decl))
                        (symbol? (cadr (car ds))))
                   (cons (cons (cadr (car ds))
                               (task-decl-entry-names (car ds)))
                         acc)
                   acc)))))
+
+(define (task-decl-discriminant-names decl)
+  (let* ((tag (car decl))
+         (discs (if (eq? tag 'task-type-decl)
+                    (and (>= (length decl) 5) (list-ref decl 4))
+                    (and (>= (length decl) 4) (list-ref decl 3)))))
+    (discriminant-names discs)))
+
+(define (initialize-task-maps! units)
+  ;; Task bodies may live in a different compilation unit (for example a
+  ;; package body) from their task type declaration, so seed the maps from
+  ;; the whole compilation before walking individual units.
+  (let ((entries '())
+        (discs '()))
+    (define (walk tree)
+      (cond
+        ((not (pair? tree)) #f)
+        ((and (symbol? (car tree))
+              (memq (car tree) '(task-decl task-type-decl))
+              (>= (length tree) 2)
+              (symbol? (cadr tree)))
+         (set! entries
+               (cons (cons (cadr tree) (task-decl-entry-names tree))
+                     entries))
+         (set! discs
+               (cons (cons (cadr tree)
+                           (task-decl-discriminant-names tree))
+                     discs))
+         (walk (cdr tree)))
+        (else
+         (walk (car tree))
+         (walk (cdr tree)))))
+    (for-each walk units)
+    (set! *task-entry-map* entries)
+    (set! *task-discriminant-map* discs)))
 
 (define (walk-scope-decls decls scope)
   (let ((saved-task-entry-map *task-entry-map*)

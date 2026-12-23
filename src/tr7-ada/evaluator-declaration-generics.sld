@@ -12,7 +12,7 @@
           (only (tr7-ada state) *generic-formal-type-names* *generic-subprogram-formals* *package-aliases* *package-instance-origins* state-set-generic-subprogram-formals! state-set-package-aliases! state-set-package-instance-origins!)
           (only (tr7-ada values) any builtin location-get make-cell make-procedure overload-set-procs overload-set? procedure-forward? procedure-params procedure-return procedure-value? type-name)
           (only (tr7-ada types) access-type-designated access-type? make-access-type make-private-type record-value-set-constrained! record-value?)
-          (only (tr7-ada env) apply-use-clauses! define-in-frame! define-object! define-proc! define-type! expand-package-alias find-package-frame frame-lookup-entry import-package! lookup-object lookup-proc lookup-type make-frame mirror-package! package-parent-name package-scope-env register-package-frame! remove-qualified-bindings! symbol-last-suffix)
+          (only (tr7-ada env) apply-use-clauses! define-in-frame! define-object! define-proc! define-type! expand-package-alias find-package-frame frame-lookup-entry import-package! lookup-object lookup-proc lookup-proc-local lookup-type make-frame mirror-package! package-parent-name package-scope-env register-package-frame! remove-qualified-bindings! symbol-last-suffix)
           (only (tr7-ada numerics) install-complex-types-package! install-discrete-random-package!)
           (only (tr7-ada element-io) install-element-io-package!)
           (only (tr7-ada text-io) install-numeric-io-package!)
@@ -213,23 +213,27 @@
   (case (car decl)
 ((generic-declaration)
      (let* ((formals (cadr decl))
-            (unit (caddr decl)))
+            (unit (caddr decl))
+            (genv (cons (make-frame) env)))
+       ;; Generic formal declarations belong to the generic unit's own
+       ;; declarative region; they must not hide declarations in the
+       ;; enclosing region.
        (for-each
         (lambda (formal)
           (cond
             ((and (pair? formal) (eq? (car formal) 'generic-package-decl))
-             (install-placeholder-formal-package! formal env))
+             (install-placeholder-formal-package! formal genv))
             ((and (pair? formal)
                   (memq (car formal)
                         '(use-clause use-type-clause use-all-type-clause)))
              #f)
-            (else (exec-declaration formal env))))
+            (else (exec-declaration formal genv))))
         formals)
        (for-each
         (lambda (formal)
           (when (and (pair? formal)
                      (eq? (car formal) 'use-clause))
-            (import-package! (cadr formal) (car env) env)))
+            (import-package! (cadr formal) (car genv) genv)))
         formals)
        (cond
          ((eq? (car unit) 'package-spec)
@@ -257,10 +261,12 @@
             (state-set-generic-subprogram-formals! (cons (cons name target-formals)
                         *generic-subprogram-formals*))))
          (else
-          (exec-declaration unit env)
+          (exec-declaration unit genv)
           (if (memq (car unit)
                     '(subprogram subprogram-forward subprogram-rename))
-              (let* ((registered-formals
+              (let* ((unit-name (cadr unit))
+                     (binding (lookup-proc-local unit-name genv))
+                     (registered-formals
                       (if (and (null? formals)
                                (eq? (car unit) 'subprogram-rename)
                                (>= (length unit) 6))
@@ -275,7 +281,9 @@
                                                          *generic-subprogram-formals*))))))
                             (if entry (cdr entry) formals))
                           formals)))
-                (state-set-generic-subprogram-formals! (cons (cons (cadr unit) registered-formals)
+                (when binding
+                  (define-proc! unit-name binding env))
+                (state-set-generic-subprogram-formals! (cons (cons unit-name registered-formals)
                             *generic-subprogram-formals*))))))))
 ((package-instantiation)
      (let* ((name (cadr decl))
