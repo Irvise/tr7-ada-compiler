@@ -486,4 +486,6 @@ Completed a second low-risk extraction/cleanup pass:
   from the renamed entity (`c85013a`).
 - Bound operator renames without a user homograph to the predefined
   standard operator, avoiding recursive user-operator dispatch (`c85017a`).
-- Expanded the verified Ada 83 subset from 448 to 514 tests on TR7 and Guile.
+- Deferred nested task activation in timed/conditional entry-call scopes and
+  drove remaining tasks for blocking environment entry calls (`c97203c`, `c97303c`).
+- Expanded the verified Ada 83 subset from 448 to 516 tests on TR7 and Guile.

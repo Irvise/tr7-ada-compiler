@@ -17,6 +17,7 @@
           run-deferred-tasks!
           set-evaluator-tasking-hooks!
           start-task!
+          task-activating?
           task-completing?
           task-entry-call-info
           terminate-tasks-in-frame!
@@ -49,6 +50,7 @@
 
 (define *select-force-delay-tasks* '())
 (define *select-entry-call-context* #f)
+(define *activating-tasks* '())
 
 (define *eval-expr-hook* (make-hook "evaluator-tasking eval-expr"))
 (define (eval-expr expr env) (hook-invoke *eval-expr-hook* expr env))
@@ -178,6 +180,8 @@
     (state-set-task-completing! (cons task *task-completing*))))
 (define (unmark-task-completing! task)
   (state-set-task-completing! (remove-eq task *task-completing*)))
+(define (task-activating? task)
+  (and task (memq task *activating-tasks*) #t))
 (define (defer-task-activation! parent task)
   (let ((entry (assq parent *deferred-task-activations*)))
     (if entry
@@ -185,6 +189,24 @@
           (set-cdr! entry (append (cdr entry) (list task))))
         (state-set-deferred-task-activations! (cons (cons parent (list task))
                     *deferred-task-activations*)))))
+(define (ast-contains-entry-call-alt? tree)
+  (cond
+    ((not (pair? tree)) #f)
+    ((eq? (car tree) 'entry-call-alt) #t)
+    (else
+     (or (ast-contains-entry-call-alt? (car tree))
+         (ast-contains-entry-call-alt? (cdr tree))))))
+(define (defer-frame-tasks! parent frame)
+  (for-each
+   (lambda (entry)
+     (let ((value (location-get (cdr entry))))
+       (when (and (task-value? value)
+                  (let ((type (task-value-type value)))
+                    (and (pair? type) (task-type? type)))
+                  (not (task-value-done? value))
+                  (not (memq value *activated-tasks*)))
+         (defer-task-activation! parent value))))
+   (frame-slot frame 0)))
 (define (run-deferred-tasks! parent)
   (let ((entry (assq parent *deferred-task-activations*)))
     (when entry
@@ -317,7 +339,13 @@
                                    (install-task-entry-procedures!
                                     type decls body frame task-env)
                                    (set-active-priority! activation-active)
+                                   (set! *activating-tasks*
+                                         (cons task *activating-tasks*))
                                    (exec-declarations decls task-env)
+                                   (set! *activating-tasks*
+                                         (remove-eq task *activating-tasks*))
+                                   (when (ast-contains-entry-call-alt? body)
+                                     (defer-frame-tasks! task frame))
                                    ;; Activation is complete once the
                                    ;; declarative part has been elaborated;
                                    ;; statements may suspend the new task.
@@ -338,6 +366,10 @@
                             activation-pending?)
                        (loop)
                        step-result)))))
+          (when (and (eq? result 'yielded)
+                     (not (task-value-done? task))
+                     (ast-contains-entry-call-alt? body))
+            (run-deferred-tasks! task))
           (set-active-priority! saved-active)
           (state-set-current-task! saved-task)
           (state-set-current-task-entry! saved-entry)
@@ -567,6 +599,29 @@
         (raise (list 'ada-exception
                      (predefined-exception 'tasking_error)
                      "entry call on terminated task")))
+    ;; The environment task can block on an entry call; drive other tasks
+    ;; until the target reaches a matching accept.
+    (when (and (not *current-task*)
+               (task-value-waiting? task)
+               (task-wait-info task)
+               (not (task-waiting-for-entry? task entry-name index)))
+      (let loop ((attempts 0))
+        (cond
+          ((or (task-value-done? task) (task-completing? task))
+           (raise (list 'ada-exception
+                        (predefined-exception 'tasking_error)
+                        "entry call on terminated task")))
+          ((task-waiting-for-entry? task entry-name index)
+           #t)
+          ((or (>= attempts 1000)
+               (and (null? *suspended-tasks*)
+                    (not (task-value-resume task))))
+           (raise (list 'ada-exception
+                        (predefined-exception 'tasking_error)
+                        "entry call cannot be accepted")))
+          (else
+           (resume-suspended-tasks! task)
+           (loop (+ attempts 1))))))
     (state-set-suspended-tasks! (remove-eq task *suspended-tasks*))
     (let ((saved-task *current-task*)
           (saved-entry *current-task-entry*)
