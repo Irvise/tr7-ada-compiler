@@ -558,9 +558,6 @@
                          (cond
                            ((null? ps) (reverse acc))
                            ((and (procedure-value? (car ps))
-                                 (not (and (predefined-integer-expected? expected)
-                                           (operator-rename-to-predefined?
-                                            (car ps))))
                                  (not (and (memq op '(+ - * / ** mod rem abs))
                                            (predefined-universal-expected? expected)
                                            (universal-expression? left-expr)

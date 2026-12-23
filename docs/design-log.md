@@ -488,4 +488,6 @@ Completed a second low-risk extraction/cleanup pass:
   standard operator, avoiding recursive user-operator dispatch (`c85017a`).
 - Deferred nested task activation in timed/conditional entry-call scopes and
   drove remaining tasks for blocking environment entry calls (`c97203c`, `c97303c`).
-- Expanded the verified Ada 83 subset from 448 to 516 tests on TR7 and Guile.
+- Evaluated untyped universal numeric initializers with predefined operators
+  (`c87b03a`) and added verified `c85005a`-`c85005e`.
+- Expanded the verified Ada 83 subset from 448 to 522 tests on TR7 and Guile.
