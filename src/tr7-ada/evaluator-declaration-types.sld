@@ -220,10 +220,15 @@
             (descriptor
              (case (car def)
                ((range-def)
-                (let ((low (coerce-integral-exact
-                            (eval-expr (cadr def) env)))
-                      (high (coerce-integral-exact
-                             (eval-expr (caddr def) env))))
+                (let* ((int-type (unconstrained-integer-type))
+                       (eval-bound
+                        (lambda (expr)
+                          (guard (e (#t (eval-expr expr env)))
+                            (eval-expr-typed expr env int-type))))
+                       (low (coerce-integral-exact
+                             (eval-bound (cadr def))))
+                       (high (coerce-integral-exact
+                              (eval-bound (caddr def)))))
                   (if (and (exact-integer-value? low) (exact-integer-value? high))
                       (make-scalar-type name 'integer low high)
                       (if (and (char? low) (char? high))

@@ -490,4 +490,6 @@ Completed a second low-risk extraction/cleanup pass:
   drove remaining tasks for blocking environment entry calls (`c97203c`, `c97303c`).
 - Evaluated untyped universal numeric initializers with predefined operators
   (`c87b03a`) and added verified `c85005a`-`c85005e`.
-- Expanded the verified Ada 83 subset from 448 to 522 tests on TR7 and Guile.
+- Typed integer range-definition bounds as integral so overloaded bounds
+  select predefined operators (`c87b05a`).
+- Expanded the verified Ada 83 subset from 448 to 523 tests on TR7 and Guile.
