@@ -478,4 +478,6 @@ Completed a second low-risk extraction/cleanup pass:
   and Boolean-false family indices (`c85018a`, `c85018b`).
 - Stopped draining unrelated delayed selects at block exit so task masters
   retain dependent tasks (`c94006a`).
-- Expanded the verified Ada 83 subset from 448 to 504 tests on TR7 and Guile.
+- Typed membership expressions as predefined Boolean for overload resolution
+  (`c87b34a`); added verified passing `c85006a`-`c85006e`, `c87b35c`.
+- Expanded the verified Ada 83 subset from 448 to 511 tests on TR7 and Guile.

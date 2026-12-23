@@ -466,6 +466,8 @@
      (infer-expression-type (caddr expr) env))
     ((and (pair? expr) (eq? (car expr) 'quantified))
      (lookup-type 'boolean env))
+    ((and (pair? expr) (eq? (car expr) 'membership))
+     (lookup-type 'boolean env))
     ((and (pair? expr) (eq? (car expr) 'binary))
      (or (infer-binary-operator-type (cadr expr)
                                      (caddr expr) (cadddr expr) env)
