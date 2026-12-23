@@ -1,0 +1,147 @@
+# Session handoff (2026-12-23)
+
+## Snapshot
+
+- Repository: `/home/fernando/Build/tr7-ada-compiler`
+- Branch: `main`
+- HEAD: `e621023` ("Allow null enum subtype ranges outside the parent range")
+- Working tree: clean at the time of writing.
+
+Verified on this revision:
+
+```
+differential: 344 passed, 0 failed, 0 skipped, 0 timed out
+Guile smoke:  344 passed, 0 failed, 0 timed out
+ACATS-TR7:    1113 passed, 0 failed, 0 skipped, 0 timed out
+ACATS-Guile:  1113 passed, 0 failed, 0 skipped, 0 timed out
+
+Legacy Ada 83 ACATS subset: 71 passed, 0 failed, 0 skipped, 0 timed out
+Extended Ada 83 subset:     101 passed, 0 failed, 0 skipped, 0 timed out
+```
+
+The two hosts are TR7 (primary) and Guile (`guile --r7rs`).
+
+## What was completed in this session
+
+Ada 83 language support was extended and verified against the legacy ACATS
+`a*` suite and a growing curated subset:
+
+- Ada 83 lexical alternatives: `%` string brackets (with `%%` escape) and
+  `:` based-literal delimiters.
+- `!` as a synonym for `|` in choices (case alternatives, aggregates,
+  exception handlers, discriminant and index constraints).
+- Multi-choice variant-part matching (and the empty-choice base case fix).
+- Exception renaming, package/object renaming, and subprogram renaming with
+  operator-symbol targets.
+- Expanded names through block labels and package renames.
+- `Standard.ASCII` and Latin-1 names via the shared
+  `src/tr7-ada/character-names.sld`.
+- `System.Name`, `System.System_Name`, `System.Memory_Size`.
+- Text_IO `Mode`, `Name`, `Form`, `Type_Set`, and unqualified `Integer_IO`.
+- Separate task bodies (`task body T is separate;`) and separate task bodies
+  as implicit declarations.
+- Entry-family accept arguments for both `T.F (Index, Param)` and
+  `T.F (Index) (Param)`.
+- `Direct_IO` and `Sequential_IO` (`src/tr7-ada/element-io.sld`) with real
+  in-memory element storage, file management, and out-parameter `Read`.
+- Expanded record names in type marks, lvalues and expressions.
+- Renamed task entries bound inside task bodies.
+- Attribute fixes: base-range `'Val`/`'Succ`/`'Pred`, `'Width` for null
+  Boolean/Character ranges, space-only `'Value` trimming, graphic `'Image`
+  quoting, case-sensitive character-literal matching, enum-literal
+  resolution for `'Succ`/`'Pred`, fixed-point `'Fore`/`'Aft`, and null-range
+  enum subtypes.
+
+Harness work:
+
+- Per-test `TIMEOUT` for the differential and ACATS runners, in TR7 and
+  `--guile` modes.
+- Parallel Guile smoke runs with per-test directories and optional
+  TR7-vs-Guile stdout comparison.
+- `wait_for_slot` now waits for **any** finished worker (completion-token
+  fifo) instead of the oldest pid, removing head-of-line blocking.
+- `make acats-ada83` / `make acats-ada83-guile` run the curated Ada 83
+  subset in `tests/acats/ada83.txt`.
+
+## Known remaining gaps
+
+The broader ACATS `c*` set mixes Ada 83, Ada 95, 2005, 2012 and 2022 tests.
+A `gcc -gnat83` applicability pass on 93 unlisted failures classified
+**49 as Ada 83-applicable**, 29 as definitively Ada 95+, and 15 inconclusive.
+Many of the 49 have since been fixed; the remaining known Ada 83-applicable
+failures include:
+
+- Discriminant/per-object expressions: `c37213b`, `c37213d`, `c37213f`,
+  `c37213h`, `c37211c`, `c37211d`, `c37217b`, `c37010b`, `c37405a`,
+  `c371001`, `c371002`, `c371003`.
+- `c35102a` (private type/generic `'Val` visibility).
+- `c38102e` (`'Last` on a type derived from a generic formal/incomplete type).
+- `c36104a/b`, `c36204b`, `c37002a`, `c37209b` (parser/runtime edge cases).
+- Tasking: `c39006d`, `c39007a/b`, `c39008a/b/c`.
+- Record/constraint cases: `c34006d`, `c34008a`.
+- `c35507k/m` (`'Pos` homograph resolution). A `'Pos`-only literal
+  resolution was attempted and fixed them, but it regressed `c35505e`, so it
+  was reverted.
+
+## Experiments not integrated
+
+These were developed in `/tmp` copies and are **not** in the main tree; they
+may not survive the session:
+
+- `/tmp/opencode/disc`: an attempt to freeze discriminant-independent
+  constraint expressions at type elaboration with a `frozen-value` AST form.
+  It did not fix the `c37213*` cluster and was not merged.
+- `/tmp/opencode/a87b`: profile-aware generic actual resolution for enum
+  literals, operator symbols and task entries. It passes the targeted tests
+  but has not been fully integrated/verified.
+- `/tmp/opencode/cfix`: an attribute-fix workspace; most of its changes were
+  integrated, but the `'Pos`-only literal resolution was deliberately
+  reverted.
+
+## Useful commands
+
+```sh
+make host                 # build build/tr7i
+make test                 # differential suite (GNAT oracle)
+make guile-smoke          # differential corpus through Guile
+make acats                # curated ACATS (tests/acats/passing.txt)
+make acats-guile          # same through Guile
+make acats-ada83          # legacy Ada 83 subset
+make acats-ada83-guile    # same through Guile
+tools/run-acats.sh --guile c35505e   # one ACATS test through Guile
+```
+
+For arbitrary ACATS prefixes, `tools/run-acats.sh` copies the test and the
+matching foundation support files. `JOBS=N`, `TIMEOUT=seconds`,
+`PACKAGE_TIMEOUT`, `WARMUP_TIMEOUT` and `CHECK_OUTPUT=0` tune the harnesses.
+
+## Gotchas and lessons
+
+- TR7's `dynamic-wind` returns the value of the **after** thunk, not the body.
+  Capture body results explicitly in a variable when code must be portable.
+- Mutating an imported binding is not R7RS. Guile's optimizer can constant-fold
+  a module's view of it; the checker now mutates its state through setters in
+  the owning module.
+- Enumeration literals are homographs across enum types. Resolution must use
+  the expected type or the nearest declaration, not simply the last object
+  bound in the environment.
+- A recursive choice matcher must return `#f` on an exhausted choice list;
+  `#t` silently selects non-matching variant alternatives.
+- `eq?` on numbers is not portable; use `assv`/`memv` for integer/character
+  association lists.
+- In `tools/run-acats.sh --guile`, Guile is a second host for the same
+  pure-R7RS source; GNAT support files are still copied for the tests.
+- `docs/review-findings.md` was intentionally removed from the tree (the full
+  review history remains in git history).
+
+## Suggested next steps
+
+1. Re-run `make acats-ada83-guile` and all four full suites to confirm the
+   snapshot.
+2. Continue `c*` triage with the `-gnat83` applicability filter before
+   investing in a failure.
+3. Start with the discriminant/per-object cluster; it is the largest
+   Ada 83-applicable group and needs a design for partially evaluating
+   component subtype constraints at type elaboration and deferring
+   discriminant-dependent checks to object elaboration.
+4. Then tackle `c35102a`, `c38102e`, tasking, and representation/IO cases.
