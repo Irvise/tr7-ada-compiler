@@ -83,6 +83,7 @@ init_job_runner() {
   TMP=$(mktemp -d "${TMPDIR:-/tmp}/$TMP_PREFIX.XXXXXX")
   active_pids=""
   running=0
+  job_seq=0
   # A fifo of completion tokens lets wait_for_slot wait for *any* finished
   # worker instead of the oldest pid, so one slow test cannot stall the pool.
   SLOT_FIFO=""
@@ -137,15 +138,30 @@ init_job_runner() {
   trap 'exit 143' TERM
   trap 'exit 129' HUP
 
+  remove_active_pid() {
+    rap_target=$1
+    rap_new=""
+    for rap_pid in $active_pids; do
+      if [ "$rap_pid" != "$rap_target" ]; then
+        rap_new="${rap_new:+$rap_new }$rap_pid"
+      fi
+    done
+    active_pids=$rap_new
+  }
+
   start_job() {
+    job_seq=$((job_seq + 1))
+    sj_seq=$job_seq
     (
       trap - EXIT INT TERM HUP
       if [ -n "$SLOT_FIFO" ]; then
-        trap 'printf "done\n" >&3 2>/dev/null || :' EXIT
+        trap 'printf "%s\n" "'"$sj_seq"'" >&3 2>/dev/null || :' EXIT
       fi
       "$@"
     ) &
-    active_pids="${active_pids:+$active_pids }$!"
+    sj_pid=$!
+    eval "job_pid_$sj_seq=$sj_pid"
+    active_pids="${active_pids:+$active_pids }$sj_pid"
     running=$((running + 1))
   }
 
@@ -154,7 +170,15 @@ init_job_runner() {
       return 0
     fi
     if [ -n "$SLOT_FIFO" ]; then
-      read -r slot_token <&3 || :
+      read -r slot_seq <&3 || slot_seq=
+      if [ -n "$slot_seq" ]; then
+        eval "slot_pid=\${job_pid_$slot_seq:-}"
+        if [ -n "$slot_pid" ]; then
+          remove_active_pid "$slot_pid"
+          wait "$slot_pid" 2>/dev/null || :
+          eval "unset job_pid_$slot_seq" 2>/dev/null || :
+        fi
+      fi
       running=$((running - 1))
       return 0
     fi

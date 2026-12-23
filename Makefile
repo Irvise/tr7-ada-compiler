@@ -42,7 +42,7 @@ acats-guile:
 	tools/run-acats.sh --guile
 
 # Legacy Ada 83 ACATS subset (tests/acats/ada83.txt).
-ADA83_TESTS := $(shell cat tests/acats/ada83.txt 2>/dev/null)
+ADA83_TESTS := $(shell awk '!/^[[:space:]]*#/ && NF { print $$1 }' tests/acats/ada83.txt 2>/dev/null)
 
 acats-ada83: host
 	tools/run-acats.sh $(ADA83_TESTS)
