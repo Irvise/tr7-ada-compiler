@@ -14,7 +14,7 @@
           (scheme inexact)
           (srfi 69)
           (only (tr7-ada util) ada-internal-error cadddr caddr display-to-string)
-          (only (tr7-ada state) *aggregate-base-dims* *aggregate-choice-cache* *array-subtype-descriptors* *component-default-override* *current-stmt* *deferred-constrained-types* *private-subtype-copies* *record-type-envs* *share-next-aggregate-cache* *task-type-priorities*)
+          (only (tr7-ada state) *aggregate-base-dims* *aggregate-choice-cache* *array-subtype-descriptors* *component-default-override* *current-stmt* *deferred-constrained-types* *private-subtype-copies* *record-type-envs* *share-next-aggregate-cache* *task-type-priorities* state-set-aggregate-base-dims! state-set-aggregate-choice-cache! state-set-component-default-override! state-set-share-next-aggregate-cache!)
           (only (tr7-ada values) any boolean-value? exact-integer-value? flonum-value? location-get location-set! make-bounded-value make-cell make-exception-object make-location number-value? predefined-exception raise-constraint! type-name type-tag)
           (only (tr7-ada types) access-type-designated access-type? array-base-name array-element-type array-high array-index-name array-low array-type-dims array-type? container-vector-type-capacity dim-bounded? dim-count dim-unbounded? dims-length discrete-position discriminated-record-type? enum-high enum-low enum-type? enum-value-index enum-value? make-array-type-dims make-array-value-dims make-container-cursor-value make-container-storage make-container-vector-value make-enum-value make-record-full make-record-value make-task-value null-access private-type? record-constraints record-discriminants record-fields record-type? scalar-base scalar-delta scalar-high scalar-low scalar-type? string-high string-low string-type? task-value-set-priority!)
           (only (tr7-ada env) define-object! lookup-object lookup-type)
@@ -288,8 +288,7 @@
         (if entry
             (cdr entry)
             (let ((value (index-choice-value index-expr env)))
-              (set! *aggregate-choice-cache*
-                    (cons (cons index-expr value)
+              (state-set-aggregate-choice-cache! (cons (cons index-expr value)
                           *aggregate-choice-cache*))
               value)))
       (index-choice-value index-expr env)))
@@ -302,16 +301,15 @@
         (if entry
             (cdr entry)
             (let ((value (eval-expr-typed expr env type)))
-              (set! *aggregate-choice-cache*
-                    (cons (cons expr value) *aggregate-choice-cache*))
+              (state-set-aggregate-choice-cache! (cons (cons expr value) *aggregate-choice-cache*))
               value)))
       (eval-expr-typed expr env type)))
 (define (call-with-aggregate-choice-cache thunk)
   (let ((saved *aggregate-choice-cache*))
-    (set! *aggregate-choice-cache* '())
-    (guard (e (#t (set! *aggregate-choice-cache* saved) (raise e)))
+    (state-set-aggregate-choice-cache! '())
+    (guard (e (#t (state-set-aggregate-choice-cache! saved) (raise e)))
       (let ((result (thunk)))
-        (set! *aggregate-choice-cache* saved)
+        (state-set-aggregate-choice-cache! saved)
         result))))
 (define (call-with-shared-aggregate-choice-cache thunk)
   ;; Bound inference and the subsequent top-level aggregate evaluation share
@@ -322,7 +320,7 @@
 (define (call-with-current-aggregate-cache thunk)
   (if *share-next-aggregate-cache*
       (begin
-        (set! *share-next-aggregate-cache* #f)
+        (state-set-share-next-aggregate-cache! #f)
         (call-with-shared-aggregate-choice-cache thunk))
       (call-with-aggregate-choice-cache thunk)))
 (define (precheck-row-bounds! value-expr env)
@@ -1031,8 +1029,7 @@
                   (array-element-type type)
                   (array-base-name type)
                   dims)))
-            (set! *aggregate-base-dims*
-                  (cons (cons result base-dims) *aggregate-base-dims*))
+            (state-set-aggregate-base-dims! (cons (cons result base-dims) *aggregate-base-dims*))
             result)))))
 (define (eval-aggregate assocs type env)
   (cond
@@ -1083,14 +1080,13 @@
                            "array aggregate bounds outside type"))))
                   (loop (cdr ds) (cdr bs))))))
           (let ((saved *component-default-override*))
-            (set! *component-default-override*
-                  (type-default-component-value (type-name type)))
+            (state-set-component-default-override! (type-default-component-value (type-name type)))
             (let* ((origin-entry (assq type *aggregate-base-dims*))
                    (origin-dims (if origin-entry (cdr origin-entry) base-dims))
                    (elems (eval-array-dim assocs dims
                                           (array-element-type type) env
                                           origin-dims)))
-              (set! *component-default-override* saved)
+              (state-set-component-default-override! saved)
               (make-array-value-dims type dims elems)))))))
     ((record-type? type)
      (if (discriminated-record-type? type)
@@ -1099,12 +1095,12 @@
             (let ((concrete
                    (concrete-record-type-for-aggregate type assocs env))
                   (saved-share *share-next-aggregate-cache*))
-              (set! *share-next-aggregate-cache* #t)
+              (state-set-share-next-aggregate-cache! #t)
               (guard (e (#t
-                         (set! *share-next-aggregate-cache* saved-share)
+                         (state-set-share-next-aggregate-cache! saved-share)
                          (raise e)))
                 (let ((result (eval-aggregate assocs concrete env)))
-                  (set! *share-next-aggregate-cache* saved-share)
+                  (state-set-share-next-aggregate-cache! saved-share)
                   result)))))
      (call-with-current-aggregate-cache
       (lambda ()

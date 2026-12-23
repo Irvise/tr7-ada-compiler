@@ -9,7 +9,7 @@
           (scheme inexact)
           (srfi 69)
           (only (tr7-ada util) ada-internal-error cadddr caddr cddddr)
-          (only (tr7-ada state) *array-subtype-descriptors* *constrained-record-types* *fortran-array-types* *generic-formal-type-names* *implicit-dereference-discriminants* *interface-types* *limited-types* *modular-types* *private-scope* *private-subtype-copies* *record-type-envs* *type-default-component-values* *type-default-values*)
+          (only (tr7-ada state) *array-subtype-descriptors* *constrained-record-types* *fortran-array-types* *generic-formal-type-names* *implicit-dereference-discriminants* *interface-types* *limited-types* *modular-types* *private-scope* *private-subtype-copies* *record-type-envs* *type-default-component-values* *type-default-values* state-set-array-subtype-descriptors! state-set-constrained-record-types! state-set-fortran-array-types! state-set-generic-formal-type-names! state-set-implicit-dereference-discriminants! state-set-interface-types! state-set-limited-types! state-set-modular-types! state-set-private-scope! state-set-private-subtype-copies! state-set-record-type-envs! state-set-type-default-component-values! state-set-type-default-values!)
           (only (tr7-ada exact-numbers) exact-rational->flonum exact-rational?)
           (only (tr7-ada numeric-support) asan-flonum-if-number coerce-integral-exact)
           (only (tr7-ada values) exact-integer-value? make-cell max-integer min-integer overload-set-procs overload-set? procedure-forward? procedure-return procedure-value? type-name type-tag)
@@ -152,8 +152,7 @@
                                     65536
                                     (eval-expr mod-expr env))))
                   (when (not formal-mod?)
-                    (set! *modular-types*
-                          (cons (cons name modulus) *modular-types*)))
+                    (state-set-modular-types! (cons (cons name modulus) *modular-types*)))
                   (make-scalar-type name 'integer 0 (- modulus 1))))
                ((access-def)
                 (make-access-type name (resolve-type-spec (cadr def) env)))
@@ -208,7 +207,7 @@
                 (make-private-type name))
                ((task-interface-def)
                 (register-type-interfaces! name (list name))
-                (set! *interface-types* (cons name *interface-types*))
+                (state-set-interface-types! (cons name *interface-types*))
                 (make-task-type name '()))
                ((interface-def)
                 (let* ((progenitors (map (lambda (p) (resolve-type-spec p env))
@@ -219,7 +218,7 @@
                                       (cons (type-name p)
                                             (or (interfaces-of (type-name p)) '())))
                                     progenitors))))
-                  (set! *interface-types* (cons name *interface-types*))
+                  (state-set-interface-types! (cons name *interface-types*))
                   (register-type-interfaces! name (cons name interfaces))
                   (mark-tagged-type! name #f)
                   (make-record-type name '())))
@@ -400,8 +399,7 @@
                      (let ((desc
                             (cond
                               ((record-type-constrained? base)
-                               (set! *constrained-record-types*
-                                     (cons name *constrained-record-types*))
+                               (state-set-constrained-record-types! (cons name *constrained-record-types*))
                                (make-specialized-record-type
                                 name (record-fields base)
                                 (record-constraints base)))
@@ -439,8 +437,7 @@
              (define-type! name descriptor env)))
        (when (and (pair? descriptor) (eq? (type-tag descriptor) 'record)
                   (not (assq descriptor *record-type-envs*)))
-         (set! *record-type-envs*
-               (cons (cons descriptor
+         (state-set-record-type-envs! (cons (cons descriptor
                            (record-declaration-env def env))
                      *record-type-envs*)))
        (let ((descriptor-limited?
@@ -464,10 +461,9 @@
                               (memq (type-name base) *limited-types*)))))))
          (when descriptor-limited?
            (unless (memq name *limited-types*)
-             (set! *limited-types* (cons name *limited-types*)))))
+             (state-set-limited-types! (cons name *limited-types*)))))
        (when (memq (car def) '(generic-range-def generic-enum-def))
-         (set! *generic-formal-type-names*
-               (cons name *generic-formal-type-names*)))
+         (state-set-generic-formal-type-names! (cons name *generic-formal-type-names*)))
        (cond
          ((eq? (car def) 'record-extension-def)
           (let* ((base (resolve-type-spec (cadr def) env))
@@ -525,18 +521,15 @@
                              (eq? (car v) 'name)
                              (eq? (cadr v) 'fortran))))
              (unless (memq name *fortran-array-types*)
-               (set! *fortran-array-types*
-                     (cons name *fortran-array-types*)))))
+               (state-set-fortran-array-types! (cons name *fortran-array-types*)))))
          (let ((default-aspect (assq 'default_value aspects)))
            (when default-aspect
-             (set! *type-default-values*
-                   (cons (cons name (eval-expr (cdr default-aspect) env))
+             (state-set-type-default-values! (cons (cons name (eval-expr (cdr default-aspect) env))
                          *type-default-values*))))
          (let ((component-aspect
                 (assq 'default_component_value aspects)))
            (when component-aspect
-             (set! *type-default-component-values*
-                   (cons (cons name
+             (state-set-type-default-component-values! (cons (cons name
                                (eval-expr (cdr component-aspect) env))
                          *type-default-component-values*))))
          (let ((predicate-aspect (or (assq 'static_predicate aspects)
@@ -552,8 +545,7 @@
                                  ((symbol? raw) raw)
                                  (else #f))))
                (when field
-                 (set! *implicit-dereference-discriminants*
-                       (cons (cons name field)
+                 (state-set-implicit-dereference-discriminants! (cons (cons name field)
                              *implicit-dereference-discriminants*)))))))))
 ((subtype-decl)
      (let* ((name (cadr decl))
@@ -628,8 +620,7 @@
                   (array-element-type base)
                   (array-base-name base)
                   (array-type-dims base))))
-            (set! *array-subtype-descriptors*
-                  (cons desc *array-subtype-descriptors*))
+            (state-set-array-subtype-descriptors! (cons desc *array-subtype-descriptors*))
             (define-type! name desc env)))
          ((string-type? base)
           (define-type! name
@@ -652,8 +643,7 @@
                   (assq 'dynamic_predicate aspects))
               (let ((copy (append base '())))
                 (when (private-type? base)
-                  (set! *private-subtype-copies*
-                        (cons (cons copy base) *private-subtype-copies*)))
+                  (state-set-private-subtype-copies! (cons (cons copy base) *private-subtype-copies*)))
                 (define-type! name copy env))
               (define-type! name base env))))
        (let ((desc (guard (e (#t #f)) (lookup-type name env))))
@@ -663,17 +653,16 @@
              (register-access-type-level! desc))))
        (let ((base-default (type-default-value (type-name base))))
          (when (and base-default (not (type-default-value name)))
-           (set! *type-default-values*
-                 (cons (cons name base-default) *type-default-values*))))))
+           (state-set-type-default-values! (cons (cons name base-default) *type-default-values*))))))
 ((incomplete-type-decl)
      (define-type! (cadr decl) (make-private-type (cadr decl)) env))
 ((extension-private-def)
      (define-type! (cadr decl) (make-private-type (cadr decl)) env))
 ((private-part)
      (let ((saved *private-scope*))
-       (set! *private-scope* #t)
+       (state-set-private-scope! #t)
        (exec-declarations (cadr decl) env)
-       (set! *private-scope* saved)))
+       (state-set-private-scope! saved)))
 ((representation-attribute)
      (let* ((target (cadr decl))
             (attr (caddr decl))

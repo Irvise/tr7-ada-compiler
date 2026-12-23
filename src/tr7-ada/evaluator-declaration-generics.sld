@@ -9,7 +9,7 @@
           (scheme inexact)
           (srfi 69)
           (only (tr7-ada util) ada-internal-error cadddr caddr cddddr package-parent-name replace-dotted-first-component)
-          (only (tr7-ada state) *generic-formal-type-names* *generic-subprogram-formals* *package-aliases* *package-instance-origins*)
+          (only (tr7-ada state) *generic-formal-type-names* *generic-subprogram-formals* *package-aliases* *package-instance-origins* state-set-generic-subprogram-formals! state-set-package-aliases! state-set-package-instance-origins!)
           (only (tr7-ada values) any builtin make-cell make-procedure overload-set-procs overload-set? procedure-forward? procedure-params procedure-return procedure-value? type-name)
           (only (tr7-ada types) access-type-designated access-type? make-access-type make-private-type record-value-set-constrained! record-value?)
           (only (tr7-ada env) apply-use-clauses! define-in-frame! define-object! define-proc! define-type! expand-package-alias find-package-frame frame-lookup-entry import-package! lookup-proc lookup-type make-frame mirror-package! package-parent-name package-scope-env register-package-frame! remove-qualified-bindings! symbol-last-suffix)
@@ -135,8 +135,7 @@
 
 (define (record-package-origin! name origin)
   (when (and (symbol? name) (symbol? origin))
-    (set! *package-instance-origins*
-          (cons (cons name origin) *package-instance-origins*))))
+    (state-set-package-instance-origins! (cons (cons name origin) *package-instance-origins*))))
 
 (define (resolve-package-template-target target)
   (if (not (symbol? target))
@@ -255,8 +254,7 @@
                                                 *generic-subprogram-formals*))))))
                     (and entry (cdr entry)))))
             (define-proc! name target env)
-            (set! *generic-subprogram-formals*
-                  (cons (cons name target-formals)
+            (state-set-generic-subprogram-formals! (cons (cons name target-formals)
                         *generic-subprogram-formals*))))
          (else
           (exec-declaration unit env)
@@ -277,8 +275,7 @@
                                                          *generic-subprogram-formals*))))))
                             (if entry (cdr entry) formals))
                           formals)))
-                (set! *generic-subprogram-formals*
-                      (cons (cons (cadr unit) registered-formals)
+                (state-set-generic-subprogram-formals! (cons (cons (cadr unit) registered-formals)
                             *generic-subprogram-formals*))))))))
 ((package-instantiation)
      (let* ((name (cadr decl))
@@ -1173,7 +1170,7 @@
                        ada.strings.wide_wide_unbounded
                        ada.text_io.editing.decimal_output)))
            (begin
-             (set! *package-aliases* (cons (cons name target) *package-aliases*))
+             (state-set-package-aliases! (cons (cons name target) *package-aliases*))
              (when frame
                (register-package-frame! name frame)
                (record-package-origin! name

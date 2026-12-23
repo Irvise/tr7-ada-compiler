@@ -56,7 +56,7 @@
           (scheme char)
           (scheme write)
           (scheme file)
-          (only (tr7-ada state) *current-input-file* *current-output-file* *data-error* *standard-input-buffer* *standard-input-offset* *text-files*)
+          (only (tr7-ada state) *current-input-file* *current-output-file* *data-error* *standard-input-buffer* *standard-input-offset* *text-files* state-set-standard-input-buffer! state-set-standard-input-offset! state-set-text-files!)
           (only (tr7-ada values) boolean-value? number-value? predefined-exception)
           (only (tr7-ada types) enum-base-name enum-value-index enum-value-type enum-value?)
           )
@@ -173,8 +173,7 @@
         (begin
           (set-car! (cdr entry) lines)
           (set-cdr! (cdr entry) (and (pair? lines) (last-pair lines))))
-        (set! *text-files*
-              (cons (cons name
+        (state-set-text-files! (cons (cons name
                           (cons lines (and (pair? lines) (last-pair lines))))
                     *text-files*)))))
 
@@ -400,16 +399,15 @@
              (string-length *standard-input-buffer*))
           (let ((ch (string-ref *standard-input-buffer*
                                 *standard-input-offset*)))
-            (set! *standard-input-offset* (+ *standard-input-offset* 1))
+            (state-set-standard-input-offset! (+ *standard-input-offset* 1))
             ch))
          (else
           (let ((line (read-line (current-input-port))))
             (if (eof-object? line)
                 #f
                 (begin
-                  (set! *standard-input-buffer*
-                        (string-append line "\n"))
-                  (set! *standard-input-offset* 0)
+                  (state-set-standard-input-buffer! (string-append line "\n"))
+                  (state-set-standard-input-offset! 0)
                   (loop))))))))
     (else
      (let* ((text (text-file-input-text file))
@@ -423,7 +421,7 @@
 (define (text-file-unread-char file)
   (if (eq? (text-file-kind file) 'standard-input)
       (when (> *standard-input-offset* 0)
-        (set! *standard-input-offset* (- *standard-input-offset* 1)))
+        (state-set-standard-input-offset! (- *standard-input-offset* 1)))
       (let ((offset (text-file-input-offset file)))
         (when (> offset 0)
           (text-file-set-input-offset! file (- offset 1))))))

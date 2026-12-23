@@ -75,7 +75,7 @@
           (scheme base)
           (scheme char)
           (only (tr7-ada util) ada-internal-error caddr string-suffix?)
-          (only (tr7-ada state) *argument-error* *builtin-bounded-max* *derived-procedures* *encoding-error* *predefined-exceptions* *primitive-procedures*)
+          (only (tr7-ada state) *argument-error* *builtin-bounded-max* *derived-procedures* *encoding-error* *predefined-exceptions* *primitive-procedures* state-set-builtin-bounded-max! state-set-derived-procedures! state-set-primitive-procedures!)
           )
   (begin
 
@@ -202,8 +202,7 @@
 
 (define (mark-primitive! proc type-name)
   (unless (assq proc *primitive-procedures*)
-    (set! *primitive-procedures*
-          (cons (cons proc type-name) *primitive-procedures*))))
+    (state-set-primitive-procedures! (cons (cons proc type-name) *primitive-procedures*))))
 
 (define (procedure-primitive? proc)
   (and (assq proc *primitive-procedures*) #t))
@@ -225,8 +224,7 @@
   (let ((entry (assq original *derived-procedures*)))
     (if entry
         (set-cdr! entry (cons derived (cdr entry)))
-        (set! *derived-procedures*
-              (cons (cons original (list derived)) *derived-procedures*)))))
+        (state-set-derived-procedures! (cons (cons original (list derived)) *derived-procedures*)))))
 
 (define (propagate-completion! original decls body)
   (let ((entry (assq original *derived-procedures*)))
@@ -307,7 +305,7 @@
       (else #f))))
 
 (define (register-builtin-bounded-max! proc max)
-  (set! *builtin-bounded-max* (cons (cons proc max) *builtin-bounded-max*)))
+  (state-set-builtin-bounded-max! (cons (cons proc max) *builtin-bounded-max*)))
 (define (builtin-bounded-max proc)
   (let ((entry (assq proc *builtin-bounded-max*)))
     (and entry (cdr entry))))

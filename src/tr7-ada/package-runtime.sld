@@ -27,7 +27,7 @@
           (scheme base)
           (scheme char)
           (only (tr7-ada util) ada-internal-error caddr)
-          (only (tr7-ada state) *current-input-file* *current-task* *data-error* *layout-error* *modular-types*)
+          (only (tr7-ada state) *current-input-file* *current-task* *data-error* *layout-error* *modular-types* state-set-modular-types!)
           (only (tr7-ada values) builtin builtin-data builtin? find-raw-entry location-get location-set! location-type make-cell procedure-value? raise-constraint! raise-program-error! type-name)
           (only (tr7-ada types) access-value-cell access-value? make-scalar-type null-access? pad-output-left record-field-location scalar-digits task-value?)
           (only (tr7-ada env) define-in-frame! define-object! define-proc! define-type! expand-package-alias find-package-frame frame-lookup-type frame-slot lookup-object lookup-type make-frame mirror-package! register-package-frame!)
@@ -625,16 +625,14 @@
            (make-scalar-type 'system.storage_elements.storage_element
                              'integer 0 255)))
       (define-type! 'storage_element se-type (list se-frame))
-      (set! *modular-types*
-            (cons (cons 'system.storage_elements.storage_element 256)
+      (state-set-modular-types! (cons (cons 'system.storage_elements.storage_element 256)
                   *modular-types*))
       (register-package-frame! 'system.storage_elements se-frame)
       (mirror-package! 'system.storage_elements se-frame env))
     (let ((stream-type
            (make-scalar-type 'ada.streams.stream_element 'integer 0 255)))
       (define-type! 'stream_element stream-type (list stream-frame))
-      (set! *modular-types*
-            (cons (cons 'ada.streams.stream_element 256)
+      (state-set-modular-types! (cons (cons 'ada.streams.stream_element 256)
                   *modular-types*))
       (register-package-frame! 'ada.streams stream-frame)
       (mirror-package! 'ada.streams stream-frame env))
@@ -646,8 +644,7 @@
                              0 4294967295)))
       (define-type! 'count_type count-type (list containers-frame))
       (define-type! 'hash_type hash-type (list containers-frame))
-      (set! *modular-types*
-            (cons (cons 'ada.containers.hash_type 4294967296)
+      (state-set-modular-types! (cons (cons 'ada.containers.hash_type 4294967296)
                   *modular-types*))
       (register-package-frame! 'ada.containers containers-frame)
       (mirror-package! 'ada.containers containers-frame env))))

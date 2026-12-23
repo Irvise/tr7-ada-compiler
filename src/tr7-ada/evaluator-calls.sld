@@ -18,7 +18,7 @@
           (scheme inexact)
           (srfi 69)
           (only (tr7-ada util) ada-internal-error cadddr caddr cddddr display-to-string package-parent-name)
-          (only (tr7-ada state) *assignment-target-location* *call-stack* *current-task* *generic-formal-type-names* *invoke-mapping-function* *package-frames* *return-type* *tagged-type-parents* *trace?* record-subprogram-origin!)
+          (only (tr7-ada state) *assignment-target-location* *call-stack* *current-task* *generic-formal-type-names* *invoke-mapping-function* *package-frames* *return-type* *tagged-type-parents* *trace?* record-subprogram-origin! state-set-assignment-target-location! state-set-call-stack! state-set-invoke-mapping-function! state-set-return-type!)
           (only (tr7-ada values) builtin-function builtin? current-accessibility-level location-accessibility location-get location-identity location-set! location-type make-cell make-location make-overload-set make-procedure mark-primitive! overload-set-procs overload-set? procedure-body procedure-decls procedure-env procedure-forward? procedure-name procedure-params procedure-primitive? procedure-return procedure-value? raise-constraint! raise-program-error! register-derived-procedure! set-accessibility-level! type-name)
           (only (tr7-ada types) access-type-designated access-type-null-excluding? access-type? access-value-cell access-value? array-type-dims array-type? array-value-dims array-value? dim-unbounded? enum-type? enum-value-type enum-value? make-access-type null-access null-access? record-type? record-value-set-constrained! record-value? scalar-type? task-value-done? task-value? task-type? task-type-entries task-value-type enum-literals make-enum-value)
           (only (tr7-ada env) define-object! define-proc! define-type! expand-package-alias find-package-frame frame-slot hidden-name? import-package! lookup-object lookup-proc lookup-proc-local lookup-type make-frame mirror-package! procedure-hidden? procedure-profile-matches? procedure-same-profile? register-package-frame! symbol-last-suffix)
@@ -949,7 +949,7 @@
      (call-closure proc (list (list 'pos value)) '()))
     (else
      (ada-internal-error "mapping function value is not callable"))))
-(set! *invoke-mapping-function* invoke-function-value)
+(state-set-invoke-mapping-function! invoke-function-value)
 
 (define (find-completed-derived-original proc)
   (let* ((name (procedure-name proc))
@@ -1104,31 +1104,31 @@
         (saved-target *assignment-target-location*))
     (when *trace?*
       (trace-line "CALL" (procedure-name proc) (length saved-stack)))
-    (set! *call-stack* (cons (procedure-name proc) saved-stack))
+    (state-set-call-stack! (cons (procedure-name proc) saved-stack))
     (let ((copy-outs (bind-arguments! proc arg-asts caller-env frame)))
     ;; A target name in the caller's assignment RHS is not visible in the
     ;; callee's body.
-    (set! *assignment-target-location* #f)
+    (state-set-assignment-target-location! #f)
     (let ((call-env (cons frame (procedure-env proc)))
           (saved-accessibility (current-accessibility-level)))
       (set-accessibility-level! (+ saved-accessibility 1))
       (let ((signal
              (guard (e (#t
                         (set-accessibility-level! saved-accessibility)
-                        (set! *return-type* saved-return-type)
-                        (set! *call-stack* saved-stack)
-                        (set! *assignment-target-location* saved-target)
+                        (state-set-return-type! saved-return-type)
+                        (state-set-call-stack! saved-stack)
+                        (state-set-assignment-target-location! saved-target)
                         (terminate-tasks-in-frame! frame)
                         (finalize-controlled-in-frame! frame)
                         (raise e)))
                (exec-declarations (procedure-decls proc) call-env)
                (activate-tasks-in-frame! frame)
-               (set! *return-type* (procedure-return proc))
+               (state-set-return-type! (procedure-return proc))
                (execute-body (procedure-body proc) call-env))))
         (set-accessibility-level! saved-accessibility)
-        (set! *return-type* saved-return-type)
-        (set! *call-stack* saved-stack)
-        (set! *assignment-target-location* saved-target)
+        (state-set-return-type! saved-return-type)
+        (state-set-call-stack! saved-stack)
+        (state-set-assignment-target-location! saved-target)
         (when *trace?*
           (trace-line "RET " (procedure-name proc) (length saved-stack)))
         (let ((result

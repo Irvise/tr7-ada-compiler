@@ -11,7 +11,7 @@
           (scheme inexact)
           (srfi 69)
           (only (tr7-ada util) ada-internal-error cadddr caddr cddddr remove-eq)
-          (only (tr7-ada state) *assert-check-policy* *assignment-rhs-expr* *assignment-target-location* *call-stack* *current-exception* *current-stmt* *current-task* *modular-types* *return-type* *share-next-aggregate-cache* *statement-call* *suspended-tasks*)
+          (only (tr7-ada state) *assert-check-policy* *assignment-rhs-expr* *assignment-target-location* *call-stack* *current-exception* *current-stmt* *current-task* *modular-types* *return-type* *share-next-aggregate-cache* *statement-call* *suspended-tasks* state-set-assignment-rhs-expr! state-set-assignment-target-location! state-set-call-stack! state-set-current-exception! state-set-current-stmt! state-set-return-type! state-set-share-next-aggregate-cache! state-set-statement-call! state-set-suspended-tasks!)
           (only (tr7-ada values) ada-exception-condition? any boolean-value? current-accessibility-level exact-integer-value? exception-object? location-get location-set! location-type make-cell make-location raise-assertion! raise-constraint! set-accessibility-level! type-name)
           (only (tr7-ada types) access-value? array-base-name array-element-type array-index-name array-type-dims array-type? array-value-dims array-value-elems array-value-type array-value? container-vector-value? dim-count dim-unbounded? enum-type? enum-value-type enum-value? make-array-type-dims make-array-value-dims make-string-type record-discriminants record-value-constrained? record-value-fields record-value-type record-value? scalar-type? string-high string-type? task-value-set-done!)
           (only (tr7-ada env) define-object! find-package-frame lookup-object lookup-type make-frame mirror-package! register-package-frame! symbol-last-suffix)
@@ -142,11 +142,11 @@
                                              (list frame))
                              (cons frame env))
                            env)))
-                  (set! *return-type* saved-return-type)
-                  (set! *call-stack* saved-stack)
-                  (set! *current-exception* condition)
+                  (state-set-return-type! saved-return-type)
+                  (state-set-call-stack! saved-stack)
+                  (state-set-current-exception! condition)
                   (let ((result (execute-body body handler-env)))
-                    (set! *current-exception* saved-exception)
+                    (state-set-current-exception! saved-exception)
                     result))
                 (loop (cdr rest))))))))
 
@@ -207,12 +207,12 @@
        (lambda ()
          (let* ((inferred (inferred-aggregate-array-type type (cadr expr) env))
                 (saved-share *share-next-aggregate-cache*))
-           (set! *share-next-aggregate-cache* #t)
+           (state-set-share-next-aggregate-cache! #t)
            (guard (e (#t
-                      (set! *share-next-aggregate-cache* saved-share)
+                      (state-set-share-next-aggregate-cache! saved-share)
                       (raise e)))
              (let ((result (eval-aggregate (cadr expr) inferred env)))
-               (set! *share-next-aggregate-cache* saved-share)
+               (state-set-share-next-aggregate-cache! saved-share)
                result)))))
       (eval-expr-typed expr env type)))
 (define (coerce-array-assignment type value env)
@@ -342,23 +342,23 @@
         (container-iterator-end! token)
         result))))
 (define (execute-statement stmt env)
-  (set! *current-stmt* stmt)
+  (state-set-current-stmt! stmt)
   (case (car stmt)
     ((assign)
      (let* ((rhs-expr (caddr stmt))
             (saved-rhs-hint *assignment-rhs-expr*)
             (target
              (begin
-               (set! *assignment-rhs-expr* rhs-expr)
+               (state-set-assignment-rhs-expr! rhs-expr)
                (if (and (pair? (cadr stmt)) (eq? (car (cadr stmt)) 'name))
                    (let ((loc (eval-lvalue (cadr stmt) env)))
-                     (set! *assignment-rhs-expr* saved-rhs-hint)
+                     (state-set-assignment-rhs-expr! saved-rhs-hint)
                      loc)
                    (guard (e (#t
-                              (set! *assignment-rhs-expr* saved-rhs-hint)
+                              (state-set-assignment-rhs-expr! saved-rhs-hint)
                               (raise e)))
                      (let ((loc (eval-lvalue (cadr stmt) env)))
-                       (set! *assignment-rhs-expr* saved-rhs-hint)
+                       (state-set-assignment-rhs-expr! saved-rhs-hint)
                        loc)))))
             (nominal-type (location-type target))
             (old-value (location-get target)))
@@ -369,15 +369,14 @@
                   (value
                    (if (ast-has-target-name? rhs-expr)
                        (let ((saved-target *assignment-target-location*))
-                         (set! *assignment-target-location* target)
+                         (state-set-assignment-target-location! target)
                          (guard (e (#t
-                                    (set! *assignment-target-location*
-                                          saved-target)
+                                    (state-set-assignment-target-location! saved-target)
                                     (raise e)))
                            (let ((result
                                   (eval-assignment-source
                                    type rhs-expr env)))
-                             (set! *assignment-target-location* saved-target)
+                             (state-set-assignment-target-location! saved-target)
                              result)))
                        (eval-assignment-source type rhs-expr env))))
              (location-set! target
@@ -388,15 +387,14 @@
                   (value
                    (if (ast-has-target-name? rhs-expr)
                        (let ((saved-target *assignment-target-location*))
-                         (set! *assignment-target-location* target)
+                         (state-set-assignment-target-location! target)
                          (guard (e (#t
-                                    (set! *assignment-target-location*
-                                          saved-target)
+                                    (state-set-assignment-target-location! saved-target)
                                     (raise e)))
                            (let ((result
                                   (eval-assignment-source
                                    type rhs-expr env)))
-                             (set! *assignment-target-location* saved-target)
+                             (state-set-assignment-target-location! saved-target)
                              result)))
                        (eval-assignment-source type rhs-expr env)))
                   (value (let ((entry (and (scalar-type? type)
@@ -430,10 +428,10 @@
      ;; callbacks, defaults) run with no statement context, so only the
      ;; outermost call performs in-out write-back.
      (let ((saved *statement-call*))
-       (set! *statement-call* (cons #f 'statement-call))
-       (guard (e (#t (set! *statement-call* saved) (raise e)))
+       (state-set-statement-call! (cons #f 'statement-call))
+       (guard (e (#t (state-set-statement-call! saved) (raise e)))
          (eval-expr (cadr stmt) env)
-         (set! *statement-call* saved)
+         (state-set-statement-call! saved)
          'normal)))
     ((if)
      (let loop ((branches (cadr stmt)) (else-body (caddr stmt)))
@@ -740,7 +738,7 @@
           (if task
               (begin
                 (task-value-set-done! task #t)
-                (set! *suspended-tasks* (remove-eq task *suspended-tasks*))
+                (state-set-suspended-tasks! (remove-eq task *suspended-tasks*))
                 (finalize-task-frame! task)))))
       (cadr stmt))
      'normal)

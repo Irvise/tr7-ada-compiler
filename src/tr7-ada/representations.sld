@@ -19,7 +19,7 @@
   (import
           (scheme base)
           (only (tr7-ada util) cadddr caddr)
-          (only (tr7-ada state) *type-representations*)
+          (only (tr7-ada state) *type-representations* state-set-type-representations!)
           (only (tr7-ada values) boolean-value? exact-integer-value? flonum-value? type-name type-tag)
           (only (tr7-ada types) access-value? array-element-type array-type-dims array-value-high array-value-low array-value-type array-value? dims-length discriminated-record-type? enum-value? record-fields record-value-type record-value? scalar-base scalar-high scalar-low)
           )
@@ -48,8 +48,7 @@
                         (else (loop (cdr as) (cons (car as) acc))))))))
     (if entry
         (set-cdr! entry new-alist)
-        (set! *type-representations*
-              (cons (cons name new-alist) *type-representations*)))))
+        (state-set-type-representations! (cons (cons name new-alist) *type-representations*)))))
 
 (define (inherit-type-representations! source target)
   (let ((entry (assq source *type-representations*)))

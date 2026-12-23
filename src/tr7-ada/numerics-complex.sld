@@ -69,7 +69,7 @@
           (scheme inexact)
           (only (tr7-ada numerics-elementary) math-pi)
           (only (tr7-ada util) ada-internal-error cadddr caddr)
-          (only (tr7-ada state) *complex-type-registry*)
+          (only (tr7-ada state) *complex-type-registry* state-set-complex-type-registry!)
           (only (tr7-ada numeric-support) numeric-real?)
           (only (tr7-ada values) builtin exact-integer-value? find-raw-entry location-get make-cell raise-argument-error! raise-constraint!)
           (only (tr7-ada types) make-record-type make-record-value record-field-location record-value-type record-value?)
@@ -79,8 +79,7 @@
   (begin
 
 (define (register-complex-record-type! complex-type real-type imaginary-type)
-  (set! *complex-type-registry*
-        (cons (list complex-type real-type imaginary-type)
+  (state-set-complex-type-registry! (cons (list complex-type real-type imaginary-type)
               *complex-type-registry*)))
 
 (define (complex-type-info type)

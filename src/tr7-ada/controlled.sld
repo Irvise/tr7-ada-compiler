@@ -9,7 +9,7 @@
   (import
           (scheme base)
           (only (tr7-ada util) cadddr caddr)
-          (only (tr7-ada state) *controlled-allocations* *controlled-objects*)
+          (only (tr7-ada state) *controlled-allocations* *controlled-objects* state-set-controlled-allocations! state-set-controlled-objects!)
           (only (tr7-ada values) ada-exception-condition? location-get make-location raise-program-error!)
           (only (tr7-ada types) array-element-type array-type? array-value-elems array-value? protected-type-env protected-type-template protected-type? protected-value-frame protected-value? record-fields record-type? record-value-fields record-value?)
           (only (tr7-ada env) lookup-object)
@@ -157,8 +157,8 @@
          (controlled-tree-operation! 'finalize (cadr entry) (car entry)
                                      (cadddr entry))))
      *controlled-allocations*)
-    (set! *controlled-objects* '())
-    (set! *controlled-allocations* '())
+    (state-set-controlled-objects! '())
+    (state-set-controlled-allocations! '())
     (when failed?
       (raise-program-error! "exception raised during controlled finalization"))))
 
@@ -177,7 +177,7 @@
                     (controlled-tree-operation! 'finalize type cell env)))
                 (loop (cdr entries) keep))
                (else (loop (cdr entries) (cons (car entries) keep)))))))
-      (set! *controlled-allocations* remaining))
+      (state-set-controlled-allocations! remaining))
     (when failed?
       (raise-program-error! "exception raised during controlled finalization"))))
 
@@ -198,7 +198,7 @@
                       (controlled-tree-operation! 'finalize type location env))))
                 (loop (cdr entries) keep))
                (else (loop (cdr entries) (cons (car entries) keep)))))))
-      (set! *controlled-objects* remaining))
+      (state-set-controlled-objects! remaining))
     (guard (e (#t (set! failed? #t)))
       (finalize-controlled-allocations-in-frame! frame))
     (when failed?

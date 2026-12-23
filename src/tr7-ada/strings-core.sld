@@ -27,7 +27,7 @@
           (scheme write)
           (srfi 69)
           (only (tr7-ada util) ada-internal-error caddr string-ci<? string-ci=?)
-          (only (tr7-ada state) *identity-mapping-templates* *invoke-mapping-function* *string-lower-bounds* *string-upper-bounds* *strings-index-error* *strings-length-error*)
+          (only (tr7-ada state) *identity-mapping-templates* *invoke-mapping-function* *string-lower-bounds* *string-upper-bounds* *strings-index-error* *strings-length-error* state-set-identity-mapping-templates!)
           (only (tr7-ada values) boolean-value? bounded-text bounded-value? location-get number-value?)
           (only (tr7-ada types) access-value? array-element-type array-index-name array-type-dims array-value-dims array-value-elems array-value-type array-value? dereference-access discrete-position enum-value-index enum-value? make-array-value-dims record-field-location record-value? scalar-base scalar-type?)
           )
@@ -275,8 +275,7 @@
                                #\nul
                                (integer->char i)))
               (loop (+ i 1))))
-          (set! *identity-mapping-templates*
-                (cons (cons size template) *identity-mapping-templates*))
+          (state-set-identity-mapping-templates! (cons (cons size template) *identity-mapping-templates*))
           template))))
 
 (define (identity-character-mapping type)

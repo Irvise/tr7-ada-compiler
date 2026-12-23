@@ -8,7 +8,7 @@
           (scheme write)
           (scheme file)
           (only (tr7-ada util) ada-internal-error caddr)
-          (only (tr7-ada state) *current-error-file* *current-input-file* *current-output-file* *text-files*)
+          (only (tr7-ada state) *current-error-file* *current-input-file* *current-output-file* *text-files* state-set-current-error-file! state-set-current-input-file! state-set-current-output-file! state-set-text-files!)
           (only (tr7-ada values) builtin exact-integer-value? location-get make-cell make-exception-object max-integer predefined-exception)
           (only (tr7-ada types) enum-value-index make-enum-type make-enum-value make-scalar-type value->string-for-output)
           (only (tr7-ada env) define-object! define-proc! define-type! lookup-object lookup-type make-frame mirror-package! register-package-frame!)
@@ -71,14 +71,14 @@
                       (list frame))
       (define-object! 'standard_error (make-cell file-type #f stderr)
                       (list frame))
-      (set! *current-output-file* stdout)
-      (set! *current-error-file* stderr)
-      (set! *current-input-file* stdin)
+      (state-set-current-output-file! stdout)
+      (state-set-current-error-file! stderr)
+      (state-set-current-input-file! stdin)
       (define-proc!
        'set_input
        (builtin "ada.text_io.set_input"
                 (lambda (args)
-                  (set! *current-input-file* (car args))
+                  (state-set-current-input-file! (car args))
                   #f))
        (list frame))
       (define-proc!
@@ -90,14 +90,14 @@
        'set_output
        (builtin "ada.text_io.set_output"
                 (lambda (args)
-                  (set! *current-output-file* (car args))
+                  (state-set-current-output-file! (car args))
                   #f))
        (list frame))
       (define-proc!
        'set_error
        (builtin "ada.text_io.set_error"
                 (lambda (args)
-                  (set! *current-error-file* (car args))
+                  (state-set-current-error-file! (car args))
                   #f))
        (list frame))
       (define-proc!
@@ -196,8 +196,7 @@
                   (when (text-file-name file)
                     (when (file-exists? (text-file-name file))
                       (delete-file (text-file-name file)))
-                    (set! *text-files*
-                          (let loop ((fs *text-files*))
+                    (state-set-text-files! (let loop ((fs *text-files*))
                             (cond ((null? fs) '())
                                   ((equal? (car (car fs))
                                            (text-file-name file))

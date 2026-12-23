@@ -18,7 +18,7 @@
           (scheme inexact)
           (srfi 69)
           (only (tr7-ada util) ada-internal-error cadddr caddr cddddr)
-          (only (tr7-ada state) *call-stack* *trace?*)
+          (only (tr7-ada state) *call-stack* *trace?* state-set-trace-p!)
           (only (tr7-ada values) location-get make-cell number-value? type-name)
           (only (tr7-ada types) make-field-default make-protected-type make-protected-value protected-type-bindings protected-type-components protected-type-discriminants protected-type-env protected-type-ops protected-type-template record-fields record-variants)
           (only (tr7-ada env) define-object! lookup-object lookup-type make-frame)
@@ -37,7 +37,7 @@
        (eq? (car value) 'box)
        (null? (cdr value))))
 
-(define (set-trace! value) (set! *trace?* value))
+(define (set-trace! value) (state-set-trace-p! value))
 
 (define (call-stack) *call-stack*)
 

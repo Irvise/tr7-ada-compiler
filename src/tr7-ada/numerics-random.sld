@@ -33,7 +33,7 @@
           (scheme write)
           (scheme inexact)
           (only (tr7-ada util) ada-internal-error caddr)
-          (only (tr7-ada state) *random-reset-count*)
+          (only (tr7-ada state) *random-reset-count* state-set-random-reset-count!)
           (only (tr7-ada values) boolean-value? builtin exact-integer-value? make-cell raise-constraint! type-name)
           (only (tr7-ada types) enum-high enum-low enum-type? enum-value-index enum-value? make-enum-value make-scalar-type scalar-base scalar-high scalar-low scalar-type?)
           (only (tr7-ada env) define-object! define-proc! define-type! lookup-type make-frame mirror-package! register-package-frame!)
@@ -220,7 +220,7 @@
                       (ada-internal-error "Reset needs a Generator"))
                   (cond
                     ((null? rest)
-                     (set! *random-reset-count* (+ *random-reset-count* 1))
+                     (state-set-random-reset-count! (+ *random-reset-count* 1))
                      (random-generator-set-state!
                       generator
                       (random-seed-value (+ 7919 (* 104729

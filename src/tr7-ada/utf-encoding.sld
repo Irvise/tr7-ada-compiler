@@ -16,7 +16,7 @@
   (import
           (scheme base)
           (scheme char)
-          (only (tr7-ada state) *encoding-error*)
+          (only (tr7-ada state) *encoding-error* state-set-encoding-error!)
           (only (tr7-ada values) any builtin make-cell make-exception-object raise-encoding-error!)
           (only (tr7-ada types) enum-value-index enum-value? make-enum-type make-enum-value)
           (only (tr7-ada env) define-object! define-proc! define-type! lookup-type make-frame mirror-package! register-package-frame!)
@@ -200,7 +200,7 @@
                     (list frame))
     (define-object! 'encoding_error
                     (make-cell #f #f encoding-error) (list frame))
-    (set! *encoding-error* encoding-error)
+    (state-set-encoding-error! encoding-error)
     (define-proc!
      'encode
      (builtin "ada.strings.utf_encoding.encode"

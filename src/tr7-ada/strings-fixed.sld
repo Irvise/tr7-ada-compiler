@@ -7,7 +7,7 @@
           (scheme write)
           (srfi 69)
           (only (tr7-ada util) cadddr caddr cddddr)
-          (only (tr7-ada state) *statement-call* *strings-index-error* *strings-length-error* *strings-pattern-error* *translation-error*)
+          (only (tr7-ada state) *statement-call* *strings-index-error* *strings-length-error* *strings-pattern-error* *translation-error* state-set-strings-index-error! state-set-strings-length-error! state-set-strings-pattern-error! state-set-translation-error!)
           (only (tr7-ada values) builtin make-cell make-exception-object)
           (only (tr7-ada types) array-value-elems enum-value-index enum-value? make-access-type make-array-type-dims make-array-value-dims make-enum-type make-enum-value make-field-default make-record-type make-record-value make-string-type)
           (only (tr7-ada env) define-object! define-proc! define-type! find-package-frame lookup-type make-frame mirror-package! register-package-frame!)
@@ -105,9 +105,9 @@
      (lambda (name)
        (let ((exception (make-exception-object name)))
          (case name
-           ((length_error) (set! *strings-length-error* exception))
-           ((index_error) (set! *strings-index-error* exception))
-           ((pattern_error) (set! *strings-pattern-error* exception)))
+           ((length_error) (state-set-strings-length-error! exception))
+           ((index_error) (state-set-strings-index-error! exception))
+           ((pattern_error) (state-set-strings-pattern-error! exception)))
          (define-object! name
                          (make-cell #f #f exception)
                          (list strings-frame))))
@@ -189,7 +189,7 @@
                     (list maps-frame))
     (let ((translation-error
            (make-exception-object 'ada.strings.maps.translation_error)))
-      (set! *translation-error* translation-error)
+      (state-set-translation-error! translation-error)
       (define-object! 'translation_error
                       (make-cell #f #f translation-error)
                       (list maps-frame))

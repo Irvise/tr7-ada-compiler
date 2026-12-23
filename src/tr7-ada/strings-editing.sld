@@ -15,7 +15,7 @@
           (scheme char)
           (scheme write)
           (srfi 69)
-          (only (tr7-ada state) *picture-error*)
+          (only (tr7-ada state) *picture-error* state-set-picture-error!)
           (only (tr7-ada values) builtin make-cell make-exception-object)
           (only (tr7-ada env) define-object! define-proc! define-type! lookup-type make-frame mirror-package! register-package-frame!)
           )
@@ -120,7 +120,7 @@
          (picture-type (list 'picture-type 'ada.text_io.editing.picture)))
     (define-type! 'picture picture-type (list frame))
     (let ((error (make-exception-object 'ada.text_io.editing.picture_error)))
-      (set! *picture-error* error)
+      (state-set-picture-error! error)
       (define-object! 'picture_error (make-cell #f #f error) (list frame)))
     (define-object! 'max_picture_length
                     (make-cell (lookup-type 'integer env) #f 64)

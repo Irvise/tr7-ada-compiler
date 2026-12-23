@@ -20,7 +20,7 @@
           (scheme inexact)
           (srfi 69)
           (only (tr7-ada util) ada-internal-error cadddr caddr package-parent-name)
-          (only (tr7-ada state) *access-type-levels* *access-type-owners* *anonymous-type-counter* *array-subtype-descriptors* *controlled-allocations* *deferred-constrained-types* *derived-type-parents* *dynamic-predicate-policy* *record-specialized-from* *record-type-envs* *static-predicate-policy* *static-predicates* *suppress-predicate-checks* *type-base-descriptors* *type-default-component-values* *type-default-values* *type-qualified-names*)
+          (only (tr7-ada state) *access-type-levels* *access-type-owners* *anonymous-type-counter* *array-subtype-descriptors* *controlled-allocations* *deferred-constrained-types* *derived-type-parents* *dynamic-predicate-policy* *record-specialized-from* *record-type-envs* *static-predicate-policy* *static-predicates* *suppress-predicate-checks* *type-base-descriptors* *type-default-component-values* *type-default-values* *type-qualified-names* state-set-access-type-levels! state-set-access-type-owners! state-set-anonymous-type-counter! state-set-array-subtype-descriptors! state-set-controlled-allocations! state-set-deferred-constrained-types! state-set-derived-type-parents! state-set-record-specialized-from! state-set-static-predicates! state-set-type-base-descriptors! state-set-type-default-values! state-set-type-qualified-names!)
           (only (tr7-ada exact-numbers) exact-rational->flonum exact-rational?)
           (only (tr7-ada numeric-support) coerce-integral-exact)
           (only (tr7-ada values) boolean-value? current-accessibility-level exact-integer-value? location-type make-cell max-integer number-value? raise-assertion! raise-constraint! symbol-append type-name)
@@ -63,8 +63,7 @@
   (let ((entry (assq name *type-default-component-values*)))
     (and entry (cdr entry))))
 (define (record-derived-type-parent! name parent-name)
-  (set! *derived-type-parents*
-        (cons (cons name parent-name) *derived-type-parents*)))
+  (state-set-derived-type-parents! (cons (cons name parent-name) *derived-type-parents*)))
 (define (derived-type-parent name)
   (let ((entry (assq name *derived-type-parents*)))
     (and entry (cdr entry))))
@@ -72,7 +71,7 @@
   (or (eq? expected actual)
       (eq? expected (derived-type-parent actual))))
 (define (fresh-anonymous-type-name)
-  (set! *anonymous-type-counter* (+ *anonymous-type-counter* 1))
+  (state-set-anonymous-type-counter! (+ *anonymous-type-counter* 1))
   (string->symbol (string-append "anonymous-" (number->string *anonymous-type-counter*))))
 (define (resolve-index-definition index env)
   (cond
@@ -179,12 +178,10 @@
                   (reverse (map (lambda (b) (cons (car b) (caddr b)))
                                 bindings)))))
             (unless (assq result *record-specialized-from*)
-              (set! *record-specialized-from*
-                    (cons (cons result base) *record-specialized-from*)))
+              (state-set-record-specialized-from! (cons (cons result base) *record-specialized-from*)))
             (let ((entry (assq base *type-qualified-names*)))
               (when entry
-                (set! *type-qualified-names*
-                      (cons (cons result (cdr entry))
+                (state-set-type-qualified-names! (cons (cons result (cdr entry))
                             *type-qualified-names*))))
             result)
           (let* ((d (car ds))
@@ -267,14 +264,12 @@
                    (scalar-base base) low high base-low base-high))))
          (let ((base-default (type-default-value (type-name base))))
            (when base-default
-             (set! *type-default-values*
-                   (cons (cons (type-name result) base-default)
+             (state-set-type-default-values! (cons (cons (type-name result) base-default)
                          *type-default-values*))))
          (record-subtype-base! result base)
          (let ((preds (static-predicates-for base)))
            (when (pair? preds)
-             (set! *static-predicates*
-                   (cons (cons result preds) *static-predicates*))))
+             (state-set-static-predicates! (cons (cons result preds) *static-predicates*))))
          result)))
     ((enum-type? base)
      (let* ((literal-index
@@ -311,8 +306,7 @@
                (record-subtype-base! result base)
                (let ((preds (static-predicates-for base)))
                  (when (pair? preds)
-                   (set! *static-predicates*
-                         (cons (cons result preds) *static-predicates*))))
+                   (state-set-static-predicates! (cons (cons result preds) *static-predicates*))))
                result))
            (ada-internal-error
             "enumeration range bounds must be enumeration values"))))
@@ -396,26 +390,22 @@
     (let ((entry (type-assoc-eq type *access-type-levels*)))
       (if entry
           (set-cdr! entry (current-accessibility-level))
-          (set! *access-type-levels*
-                (cons (cons type (current-accessibility-level))
+          (state-set-access-type-levels! (cons (cons type (current-accessibility-level))
                       *access-type-levels*))))))
 (define (register-access-type-owner! type frame)
   (when (and type (access-type? type) frame)
     (let ((entry (type-assoc-eq type *access-type-owners*)))
       (if entry
           (set-cdr! entry frame)
-          (set! *access-type-owners*
-                (cons (cons type frame) *access-type-owners*))))))
+          (state-set-access-type-owners! (cons (cons type frame) *access-type-owners*))))))
 (define (access-type-owner-frame type)
   (let ((entry (and type (type-assoc-eq type *access-type-owners*))))
     (and entry (cdr entry))))
 (define (register-controlled-allocation! cell type owner env)
   (when (and cell owner)
-    (set! *controlled-allocations*
-          (cons (list cell type owner env) *controlled-allocations*))))
+    (state-set-controlled-allocations! (cons (list cell type owner env) *controlled-allocations*))))
 (define (unregister-controlled-allocation! cell)
-  (set! *controlled-allocations*
-        (let loop ((entries *controlled-allocations*) (keep '()))
+  (state-set-controlled-allocations! (let loop ((entries *controlled-allocations*) (keep '()))
           (cond ((null? entries) (reverse keep))
                 ((eq? (car (car entries)) cell)
                  (loop (cdr entries) keep))
@@ -442,8 +432,7 @@
               t)))))
 (define (record-subtype-base! desc base)
   (unless (eq? desc base)
-    (set! *type-base-descriptors*
-          (cons (cons desc (subtype-ultimate-base base))
+    (state-set-type-base-descriptors! (cons (cons desc (subtype-ultimate-base base))
                 *type-base-descriptors*))))
 (define (static-predicates-for type)
   (let ((entry (type-assoc-eq type *static-predicates*)))
@@ -491,8 +480,7 @@
         (let ((existing (type-assoc-eq desc *static-predicates*)))
           (if existing
               (set-cdr! existing preds)
-              (set! *static-predicates*
-                    (cons (cons desc preds) *static-predicates*))))))))
+              (state-set-static-predicates! (cons (cons desc preds) *static-predicates*))))))))
 (define (value-satisfies-enabled-predicates? type value)
   (let ((preds (static-predicates-for type)))
     (if (not (pair? preds))
@@ -565,8 +553,7 @@
                (and (access-type? base)
                     (private-type? (access-type-designated base))))
            (let ((placeholder (make-private-type base-name)))
-             (set! *deferred-constrained-types*
-                   (cons (list placeholder spec env base)
+             (state-set-deferred-constrained-types! (cons (list placeholder spec env base)
                          *deferred-constrained-types*))
              placeholder)
        (cond
@@ -711,8 +698,7 @@
                       (if (access-type? base)
                           (make-access-type (type-name base) array-desc)
                           array-desc)))
-                (set! *array-subtype-descriptors*
-                      (cons array-desc *array-subtype-descriptors*))
+                (state-set-array-subtype-descriptors! (cons array-desc *array-subtype-descriptors*))
                 result))))))))
     ((array-spec)
      (let* ((indices (cadr spec))

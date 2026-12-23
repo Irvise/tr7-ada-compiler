@@ -20,7 +20,7 @@
           (scheme inexact)
           (srfi 69)
           (only (tr7-ada util) ada-internal-error cadddr caddr)
-          (only (tr7-ada state) *current-task* *data-error* *layout-error* *predefined-exceptions*)
+          (only (tr7-ada state) *current-task* *data-error* *layout-error* *predefined-exceptions* state-set-data-error! state-set-layout-error! state-set-predefined-exceptions!)
           (only (tr7-ada numeric-support) asan-flonum numeric-real?)
           (only (tr7-ada values) builtin-data location-get location-set! make-cell make-exception-object max-integer min-integer overload-set-procs overload-set? predefined-exception procedure-value? raise-argument-error!)
           (only (tr7-ada types) make-record-type make-scalar-float-type make-scalar-type make-string-type)
@@ -357,7 +357,7 @@
                         call-container-procedure-on-key-element
                         eval-expr-typed
                         container-current-task-hook)
-  (set! *predefined-exceptions* '())
+  (state-set-predefined-exceptions! '())
   (let ((env (list (make-frame))))
     (define-type! 'integer
                  (make-scalar-type 'integer 'integer min-integer max-integer) env)
@@ -485,8 +485,7 @@
      (lambda (name)
        (let ((object (make-exception-object name))
              (text-frame (find-package-frame 'ada.text_io)))
-         (set! *predefined-exceptions*
-               (cons (cons name object) *predefined-exceptions*))
+         (state-set-predefined-exceptions! (cons (cons name object) *predefined-exceptions*))
          (define-object! name (make-cell #f #f object) env)
          (when (and text-frame
                     (memq name '(status_error mode_error name_error use_error
@@ -515,8 +514,8 @@
       (when text-frame
         (mirror-package! 'ada.text_io text-frame env)
         (mirror-package! 'text_io text-frame env)))
-    (set! *layout-error* (predefined-exception 'layout_error))
-    (set! *data-error* (predefined-exception 'data_error))
+    (state-set-layout-error! (predefined-exception 'layout_error))
+    (state-set-data-error! (predefined-exception 'data_error))
     (define-object! 'ada.text_io.layout_error
                     (make-cell #f #f (predefined-exception 'layout_error))
                     env)

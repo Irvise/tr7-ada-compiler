@@ -42,7 +42,7 @@
           (scheme char)
           (srfi 69)
           (only (tr7-ada util) ada-internal-error caddr package-parent-name string-prefix?)
-          (only (tr7-ada state) *hidden-procedures* *main-program-name* *package-aliases* *package-frames* *private-scope* *type-qualified-names* *user-operator-defined?*)
+          (only (tr7-ada state) *hidden-procedures* *main-program-name* *package-aliases* *package-frames* *private-scope* *type-qualified-names* *user-operator-defined?* state-set-hidden-procedures! state-set-package-frames! state-set-type-qualified-names! state-set-user-operator-defined-p!)
           (only (tr7-ada values) builtin? make-overload-set overload-set-procs overload-set? procedure-params procedure-return procedure-value? same-procedure-binding? symbol-append type-name)
           (only (tr7-ada types) access-type-designated access-type?)
           )
@@ -96,7 +96,7 @@
 
 (define (hide-procedure! proc)
   (unless (memq proc *hidden-procedures*)
-    (set! *hidden-procedures* (cons proc *hidden-procedures*))))
+    (state-set-hidden-procedures! (cons proc *hidden-procedures*))))
 
 (define (procedure-hidden? proc)
   (and (memq proc *hidden-procedures*) #t))
@@ -350,7 +350,7 @@
   (when (and (memq name '(= /= < <= > >= + - * / ** & and or xor not
                          abs mod rem))
              (or (procedure-value? closure) (overload-set? closure)))
-    (set! *user-operator-defined?* #t))
+    (state-set-user-operator-defined-p! #t))
   (define-in-frame! (car env) 2 name closure))
 
 
@@ -359,7 +359,7 @@
     (and entry (cdr entry))))
 
 (define (register-package-frame! name frame)
-  (set! *package-frames* (cons (cons name frame) *package-frames*)))
+  (state-set-package-frames! (cons (cons name frame) *package-frames*)))
 
 (define (remove-qualified-bindings! frame prefix)
   (let ((text (string-append (symbol->string prefix) ".")))
@@ -382,8 +382,7 @@
        (lambda (entry)
          (when (and (= namespace 1)
                     (not (assq (cdr entry) *type-qualified-names*)))
-           (set! *type-qualified-names*
-                 (cons (cons (cdr entry)
+           (state-set-type-qualified-names! (cons (cons (cdr entry)
                              (symbol->string
                               (symbol-append package-name "." (car entry))))
                        *type-qualified-names*)))

@@ -15,7 +15,7 @@
           (scheme process-context)
           (only (tr7-ada util) ada-internal-error caddr string-prefix?)
           (only (tr7-ada representations) type-representation-get)
-          (only (tr7-ada state) *ada-tag-error* *current-task* *main-program-name* *record-specialized-from* *tag-registry* *tagged-type-parents* *type-default-values* *type-qualified-names* object-address-value)
+          (only (tr7-ada state) *ada-tag-error* *current-task* *main-program-name* *record-specialized-from* *tag-registry* *tagged-type-parents* *type-default-values* *type-qualified-names* object-address-value state-set-ada-tag-error! state-set-tag-registry! state-set-tagged-type-parents! state-set-type-default-values!)
           (only (tr7-ada values) ada-exception-condition? builtin exception-object-name exception-object? location-get location-set! make-cell make-exception-object raise-program-error! type-name)
           (only (tr7-ada types) make-record-type make-task-value record-field-location task-value-priority task-value-set-priority! task-value?)
           (only (tr7-ada env) define-object! define-proc! define-type! lookup-type make-frame mirror-package! register-package-frame!)
@@ -144,8 +144,7 @@
     (define-object! 'null_id
                     (make-cell exception-id-type #f null-id)
                     (list frame))
-    (set! *type-default-values*
-          (cons (cons 'ada.exceptions.exception_id null-id)
+    (state-set-type-default-values! (cons (cons 'ada.exceptions.exception_id null-id)
                 *type-default-values*))
     (define-proc!
      'exception_name
@@ -196,8 +195,7 @@
     (define-object! 'null_task_id
                     (make-cell task-id-type #f null-task)
                     (list frame))
-    (set! *type-default-values*
-          (cons (cons 'ada.task_identification.task_id null-task)
+    (state-set-type-default-values! (cons (cons 'ada.task_identification.task_id null-task)
                 *type-default-values*))
     (define-proc!
      'image
@@ -222,7 +220,7 @@
         (tag-type (list 'tag-type 'ada.tags.tag)))
     (define-type! 'tag tag-type (list frame))
     (let ((error (make-exception-object 'ada.tags.tag_error)))
-      (set! *ada-tag-error* error)
+      (state-set-ada-tag-error! error)
       (define-object! 'tag_error (make-cell #f #f error) (list frame)))
     (define-proc!
      'external_tag
@@ -351,7 +349,7 @@
     (if existing
         (cdr existing)
         (let ((tag (make-tag type name)))
-          (set! *tag-registry* (cons (cons name tag) *tag-registry*))
+          (state-set-tag-registry! (cons (cons name tag) *tag-registry*))
           tag))))
 
 (define (lookup-tag-name name)
@@ -367,8 +365,7 @@
   ;; Package-local types can share a bare type name with their parent type.
   ;; Never overwrite an inherited parent chain with a self-cycle.
   (unless (eq? name parent-name)
-    (set! *tagged-type-parents*
-          (cons (cons name parent-name) *tagged-type-parents*))))
+    (state-set-tagged-type-parents! (cons (cons name parent-name) *tagged-type-parents*))))
 
 (define (tagged-type-parent name)
   (let ((entry (assq name *tagged-type-parents*)))

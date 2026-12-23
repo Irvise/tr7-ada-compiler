@@ -9,7 +9,7 @@
           (scheme inexact)
           (srfi 69)
           (only (tr7-ada util) ada-internal-error cadddr caddr cddddr)
-          (only (tr7-ada state) *current-task* *protected-bodies* *protected-ceilings* *task-bodies* *task-type-priorities*)
+          (only (tr7-ada state) *current-task* *protected-bodies* *protected-ceilings* *task-bodies* *task-type-priorities* state-set-protected-bodies! state-set-protected-ceilings! state-set-task-bodies! state-set-task-type-priorities!)
           (only (tr7-ada values) location-get make-cell make-procedure type-name)
           (only (tr7-ada types) make-protected-type make-task-type make-task-value private-type? task-type-discriminants task-type-entries task-type? task-value-done? task-value-set-priority! task-value-type task-value?)
           (only (tr7-ada env) define-object! define-type! lookup-object lookup-type make-frame)
@@ -80,8 +80,7 @@
                (else (ada-internal-error
                       "invalid protected body operation"))))
            items)))
-    (set! *protected-bodies*
-          (cons (cons name ops) *protected-bodies*))))
+    (state-set-protected-bodies! (cons (cons name ops) *protected-bodies*))))
 
 (define (exec-tasking-declaration decl env)
   (case (car decl)
@@ -94,8 +93,7 @@
             (components (car (cddddr decl)))
             (ceiling-expr (and (>= (length decl) 6) (list-ref decl 5)))
             (_ (when ceiling-expr
-                 (set! *protected-ceilings*
-                       (cons (cons name (eval-expr ceiling-expr env))
+                 (state-set-protected-ceilings! (cons (cons name (eval-expr ceiling-expr env))
                              *protected-ceilings*))))
             (template
              (preelaborate-protected-components
@@ -122,8 +120,7 @@
             (components (car (cddddr decl)))
             (ceiling-expr (and (>= (length decl) 6) (list-ref decl 5)))
             (_ (when ceiling-expr
-                 (set! *protected-ceilings*
-                       (cons (cons name (eval-expr ceiling-expr env))
+                 (state-set-protected-ceilings! (cons (cons name (eval-expr ceiling-expr env))
                              *protected-ceilings*))))
             (template
              (preelaborate-protected-components
@@ -157,8 +154,7 @@
                          progenitors))))
        (register-type-interfaces! (cadr decl) interfaces)
        (when priority-expr
-         (set! *task-type-priorities*
-               (cons (cons (cadr decl) (eval-expr priority-expr env))
+         (state-set-task-type-priorities! (cons (cons (cadr decl) (eval-expr priority-expr env))
                      *task-type-priorities*)))
        (define-type! (cadr decl)
                      (make-task-type (cadr decl) (caddr decl)
@@ -171,8 +167,7 @@
                                   discriminants '()))
             (task (make-task-value type)))
        (when priority-expr
-         (set! *task-type-priorities*
-               (cons (cons (cadr decl) (eval-expr priority-expr env))
+         (state-set-task-type-priorities! (cons (cons (cadr decl) (eval-expr priority-expr env))
                      *task-type-priorities*)))
        (task-value-set-priority!
         task (if priority-expr (eval-expr priority-expr env)
@@ -184,7 +179,7 @@
 ((task-body-decl)
      (let* ((name (cadr decl))
             (info (vector (caddr decl) (cadddr decl) env)))
-       (set! *task-bodies* (cons (cons name info) *task-bodies*))
+       (state-set-task-bodies! (cons (cons name info) *task-bodies*))
        (let* ((declared-type (lookup-type name env))
               (object-location (lookup-object name env))
               (object-value (and object-location
