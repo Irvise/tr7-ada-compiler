@@ -9,7 +9,7 @@
           (scheme inexact)
           (srfi 69)
           (only (tr7-ada util) ada-internal-error cadddr caddr cddddr package-parent-name replace-dotted-first-component)
-          (only (tr7-ada state) *generic-formal-type-names* *generic-subprogram-formals* *package-aliases* *package-instance-origins* *active-generic-type-bindings* state-set-active-generic-type-bindings! state-set-generic-subprogram-formals! state-set-package-aliases! state-set-package-instance-origins!)
+          (only (tr7-ada state) *generic-formal-type-names* *generic-subprogram-formals* *generic-subprogram-templates* *package-aliases* *package-instance-origins* *active-generic-type-bindings* state-set-active-generic-type-bindings! state-set-generic-subprogram-formals! state-set-generic-subprogram-templates! state-set-package-aliases! state-set-package-instance-origins!)
           (only (tr7-ada values) any builtin location-get make-cell make-procedure overload-set-procs overload-set? procedure-forward? procedure-params procedure-return procedure-value? raise-program-error! type-name)
           (only (tr7-ada types) access-type-designated access-type? make-access-type make-private-type record-value-set-constrained! record-value?)
           (only (tr7-ada env) apply-use-clauses! define-in-frame! define-object! define-proc! define-type! expand-package-alias find-package-frame frame-lookup-entry import-package! lookup-object lookup-proc lookup-proc-local lookup-type make-frame mirror-package! package-parent-name package-scope-env register-package-frame! remove-qualified-bindings! frame-slot symbol-last-suffix)
@@ -305,7 +305,11 @@
                 (when binding
                   (define-proc! unit-name binding env))
                 (state-set-generic-subprogram-formals! (cons (cons unit-name registered-formals)
-                            *generic-subprogram-formals*))))))))
+                            *generic-subprogram-formals*))
+                (when binding
+                  (state-set-generic-subprogram-templates!
+                   (cons (cons unit-name binding)
+                         *generic-subprogram-templates*)))))))))
 ((package-instantiation)
      (let* ((name (cadr decl))
             (target (caddr decl))
@@ -1260,7 +1264,19 @@
                               (cons (cadr spec)
                                     (eval-expr (caddr spec) env)))
                             object-specs)))
-                  (target (or (lookup-proc target-name env)
+                  (template
+                   (and (symbol? target-name)
+                        (not (package-parent-name target-name))
+                        (let ((entry (or (assq target-name
+                                               *generic-subprogram-templates*)
+                                         (let ((suffix (symbol-last-suffix
+                                                        target-name)))
+                                           (and suffix
+                                                (assq suffix
+                                                      *generic-subprogram-templates*))))))
+                          (and entry (cdr entry)))))
+                  (target (or template
+                              (lookup-proc target-name env)
                               (ada-internal-error
                                (string-append "generic subprogram not found: "
                                               (symbol->string target-name))))))

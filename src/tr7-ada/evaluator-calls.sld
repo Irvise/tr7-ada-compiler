@@ -540,6 +540,8 @@
                     (procedure-decls target)
                     (procedure-body target)
                     clone-env)))
+        (when (symbol? unit-name)
+          (define-proc! unit-name proc clone-env))
         (define-proc! name proc env)))))
 (define (subprogram-instance target actuals env name . object-actuals)
   (let* ((params (procedure-params target))
@@ -577,20 +579,21 @@
        (car object-actuals)))
     (define-object! '*generic-instance*
                     (make-cell #f #f #t) clone-env)
-    (define-proc!
-     name
-     (make-procedure
-      name
-      (map (lambda (p)
-             (list (car p) (cadr p)
-                   (substitute-type (caddr p) subst)
-                   (cadddr p)))
-           params)
-      (and ret (substitute-type ret subst))
-      (procedure-decls target)
-      (procedure-body target)
-      clone-env)
-     env)))
+    (let ((proc
+           (make-procedure
+            name
+            (map (lambda (p)
+                   (list (car p) (cadr p)
+                         (substitute-type (caddr p) subst)
+                         (cadddr p)))
+                 params)
+            (and ret (substitute-type ret subst))
+            (procedure-decls target)
+            (procedure-body target)
+            clone-env)))
+      (when (symbol? unit-name)
+        (define-proc! unit-name proc clone-env))
+      (define-proc! name proc env))))
 (define (type-mentions-base? type base-name)
   (cond
     ((not (pair? type)) #f)
