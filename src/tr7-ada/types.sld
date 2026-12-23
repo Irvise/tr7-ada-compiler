@@ -55,6 +55,7 @@
     task-type-discriminants
     task-type-constraints
     make-task-value
+    make-task-value-like
     task-value?
     task-value-type
     task-value-resume
@@ -306,23 +307,23 @@
   (if (>= (length t) 4) (cadddr t) '()))
 (define (task-type-constraints t)
   (if (>= (length t) 5) (car (cddddr t)) '()))
-(define (make-task-value type) (vector 'task type #f #f #f #f 15))
+(define (make-task-value type)
+  (vector 'task type (vector #f #f #f #f 15)))
+(define (make-task-value-like type value)
+  ;; A conversion keeps the same task entity but uses the converted type.
+  (vector 'task type (vector-ref value 2)))
 (define (task-value? v) (and (vector? v) (eq? (vector-ref v 0) 'task)))
 (define (task-value-type v) (vector-ref v 1))
-(define (task-value-resume v) (vector-ref v 2))
-(define (task-value-done? v) (vector-ref v 3))
-(define (task-value-frame v) (vector-ref v 4))
-(define (task-value-waiting? v) (vector-ref v 5))
-(define (task-value-set-resume! v k) (vector-set! v 2 k))
-(define (task-value-set-done! v flag) (vector-set! v 3 flag))
-(define (task-value-set-frame! v frame) (vector-set! v 4 frame))
-(define (task-value-set-waiting! v flag) (vector-set! v 5 flag))
-(define (task-value-priority v)
-  (if (>= (vector-length v) 7) (vector-ref v 6) 15))
-(define (task-value-set-priority! v p)
-  (if (>= (vector-length v) 7)
-      (vector-set! v 6 p)
-      (vector-set! v 6 15)))
+(define (task-value-resume v) (vector-ref (vector-ref v 2) 1))
+(define (task-value-done? v) (vector-ref (vector-ref v 2) 2))
+(define (task-value-frame v) (vector-ref (vector-ref v 2) 0))
+(define (task-value-waiting? v) (vector-ref (vector-ref v 2) 3))
+(define (task-value-set-resume! v k) (vector-set! (vector-ref v 2) 1 k))
+(define (task-value-set-done! v flag) (vector-set! (vector-ref v 2) 2 flag))
+(define (task-value-set-frame! v frame) (vector-set! (vector-ref v 2) 0 frame))
+(define (task-value-set-waiting! v flag) (vector-set! (vector-ref v 2) 3 flag))
+(define (task-value-priority v) (vector-ref (vector-ref v 2) 4))
+(define (task-value-set-priority! v p) (vector-set! (vector-ref v 2) 4 p))
 
 (define (make-protected-type name discriminants ops components env
                             bindings template)

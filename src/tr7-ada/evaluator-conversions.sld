@@ -14,7 +14,7 @@
           (only (tr7-ada exact-numbers) exact-rational? numeric-compare)
           (only (tr7-ada numeric-support) asan-flonum numeric-real?)
           (only (tr7-ada values) exact-integer-value? flonum-value? location-get location-type make-cell procedure-value? raise-constraint! raise-program-error! type-name)
-          (only (tr7-ada types) access-type-designated access-type? access-value-cell access-value-level access-value? array-type-dims array-type? array-value-dims array-value-elems array-value? class-wide-base class-wide-type? dim-count enum-char-value enum-high enum-low enum-type? enum-value-index enum-value? make-access-value make-array-value-dims make-enum-value make-record-value make-record-value-with-constrained make-task-value null-access? record-type? record-value-constrained? record-value-fields record-value-set-tag! record-value-tag record-value? scalar-base scalar-high scalar-low scalar-type? string-high string-low string-type? task-type? task-value-done? task-value-frame task-value-resume task-value-set-done! task-value-set-frame! task-value-set-resume! task-value-set-waiting! task-value-type task-value-waiting? task-value?)
+          (only (tr7-ada types) access-type-designated access-type? access-value-cell access-value-level access-value? array-type-dims array-type? array-value-dims array-value-elems array-value? class-wide-base class-wide-type? dim-count enum-char-value enum-high enum-low enum-type? enum-value-index enum-value? make-access-value make-array-value-dims make-enum-value make-record-value make-record-value-with-constrained make-task-value make-task-value-like null-access? record-type? record-value-constrained? record-value-fields record-value-set-tag! record-value-tag record-value? scalar-base scalar-high scalar-low scalar-type? string-high string-low string-type? task-type? task-value-done? task-value-frame task-value-resume task-value-set-done! task-value-set-frame! task-value-set-resume! task-value-set-waiting! task-value-type task-value-waiting? task-value?)
           (only (tr7-ada env) lookup-type)
           (only (tr7-ada strings) register-string-lower-bound! string-lower-bound)
           (only (tr7-ada runtime-values) comparison-value designated-subtype-accepts? record-descendant-of? record-is-covered? require-type type-accepts?)
@@ -230,10 +230,10 @@
            (else (ada-internal-error "cannot convert to string type"))))
         ((task-type? type)
          ;; A task object is a single active entity; conversions between a
-         ;; derived task type and its parent must preserve its state.
+         ;; derived task type and its parent preserve the shared task state.
          (if (not (task-value? value))
              (ada-internal-error "cannot convert to task type")
-             value))
+             (make-task-value-like type value)))
         (else (ada-internal-error "unsupported type conversion")))
 )
 (define (eval-conversion type args env . strict-arg)

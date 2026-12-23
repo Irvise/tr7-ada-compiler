@@ -9,10 +9,10 @@
           (scheme inexact)
           (srfi 69)
           (only (tr7-ada util) ada-internal-error cadddr caddr cddddr)
-          (only (tr7-ada state) *array-subtype-descriptors* *constrained-record-types* *fortran-array-types* *generic-formal-type-names* *implicit-dereference-discriminants* *interface-types* *limited-types* *modular-types* *private-scope* *private-subtype-copies* *record-type-envs* *type-default-component-values* *type-default-values* state-set-array-subtype-descriptors! state-set-constrained-record-types! state-set-fortran-array-types! state-set-generic-formal-type-names! state-set-implicit-dereference-discriminants! state-set-interface-types! state-set-limited-types! state-set-modular-types! state-set-private-scope! state-set-private-subtype-copies! state-set-record-type-envs! state-set-type-default-component-values! state-set-type-default-values!)
+          (only (tr7-ada state) *array-subtype-descriptors* *deferred-constrained-types* *constrained-record-types* *fortran-array-types* *generic-formal-type-names* *implicit-dereference-discriminants* *interface-types* *limited-types* *modular-types* *private-scope* *private-subtype-copies* *record-type-envs* *type-default-component-values* *type-default-values* state-set-array-subtype-descriptors! state-set-constrained-record-types! state-set-fortran-array-types! state-set-generic-formal-type-names! state-set-implicit-dereference-discriminants! state-set-interface-types! state-set-limited-types! state-set-modular-types! state-set-private-scope! state-set-private-subtype-copies! state-set-record-type-envs! state-set-type-default-component-values! state-set-type-default-values!)
           (only (tr7-ada exact-numbers) exact-rational->flonum exact-rational?)
           (only (tr7-ada numeric-support) asan-flonum-if-number coerce-integral-exact)
-          (only (tr7-ada values) exact-integer-value? make-cell max-integer min-integer overload-set-procs overload-set? procedure-forward? procedure-return procedure-value? type-name type-tag)
+          (only (tr7-ada values) any exact-integer-value? make-cell max-integer min-integer overload-set-procs overload-set? procedure-forward? procedure-return procedure-value? type-name type-tag)
           (only (tr7-ada types) access-type-designated access-type? array-base-name array-element-type array-high array-index-name array-low array-type-dims array-type? dim-bounded? discriminated-record-type? enum-base-name enum-high enum-literals enum-low enum-type? enum-value-index make-access-type make-array-type-dims make-discriminated-record-type make-enum-subtype make-enum-type make-enum-value make-field-default make-fixed-type make-private-type make-record-full make-record-type make-scalar-float-full make-scalar-float-type make-scalar-type make-scalar-type-constrained make-specialized-record-type make-string-type make-task-type private-type? record-constraints record-discriminants record-fields record-type-constrained? record-type? record-variants scalar-base scalar-base-delta scalar-base-digits scalar-base-high scalar-base-low scalar-delta scalar-digits scalar-high scalar-low scalar-type? string-high string-low string-type? task-type-entries)
           (only (tr7-ada env) define-object! define-type! frame-lookup-entry frame-slot lookup-object lookup-proc lookup-type)
           (only (tr7-ada simple-packages) mark-tagged-type!)
@@ -158,7 +158,7 @@
     ((and (pair? c) (eq? (car c) 'typed-range))
      (list 'typed-range (cadr c)
            (prepare-constraint-expression (caddr c) names env)
-           (prepare-constraint-expression (car (cdddr c)) names env)))
+           (prepare-constraint-expression (cadddr c) names env)))
     ((and (pair? c) (eq? (car c) 'named-constraint))
      (list 'named-constraint (cadr c)
            (prepare-constraint-expression (caddr c) names env)))
@@ -173,7 +173,7 @@
     ((and (pair? spec) (eq? (car spec) 'range-type))
      (list 'range-type (cadr spec)
            (prepare-constraint-expression (caddr spec) names env)
-           (prepare-constraint-expression (car (cdddr spec)) names env)))
+           (prepare-constraint-expression (cadddr spec) names env)))
     ((and (pair? spec) (eq? (car spec) 'range-type-expr))
      (list 'range-type-expr (cadr spec)
            (prepare-constraint-expression (caddr spec) names env)))
@@ -722,8 +722,16 @@
                                          (or high (string-high base)))
                        env))
          ((access-type? base)
-          (let ((desc (make-access-type (type-name base)
-                                        (access-type-designated base))))
+          (let* ((deferred?
+                  (any (lambda (entry) (eq? (car entry) base))
+                       *deferred-constrained-types*))
+                 (desc (if deferred?
+                           ;; Share a deferred access placeholder so its later
+                           ;; finalization is visible through the subtype.
+                           base
+                           (make-access-type
+                            (type-name base)
+                            (access-type-designated base)))))
             (define-type! name desc env)
             (let ((owner (access-type-owner-frame base)))
               (when owner

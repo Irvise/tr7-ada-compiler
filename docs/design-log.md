@@ -328,3 +328,15 @@ Completed a second low-risk extraction/cleanup pass:
   lvalues and expressions.
 - The harness slot allocator now waits for any finished worker rather than the
   oldest pid, removing head-of-line blocking on slow tests.
+
+## 2026-12-23 -- Ada 83 ACATS extended subset complete
+
+- Fixed all 29 remaining Ada 83-applicable ACATS failures from the initial
+  `-gnat83` triage and added them to `tests/acats/ada83.txt` (130 entries:
+  71 legacy `a*` plus 59 `c*` tests).
+- Covered derived task/record operations, generic formal scoping and
+  defaults, task activation/elaboration ordering, deferred private/access
+  constraints, enumeration homograph attributes, discrete array slices and
+  discriminant-dependent record component constraints.
+- Verified 351 differential tests on TR7 and Guile, 1,113 curated ACATS tests
+  on both hosts, and all 130 Ada 83 subset tests on both hosts.

@@ -757,12 +757,11 @@
        (let ((location (guard (e (#t #f))
                         (location-of-object base-expr env))))
          (cond
-           ((and location (record-type? (location-type location)))
-            (record-type-constrained? (location-type location)))
-           ((and location (array-type? (location-type location)))
-            (not (any (lambda (d) (dim-unbounded? d))
-                      (array-type-dims (location-type location)))))
-           ((record-value? base) (record-value-constrained? base))
+           ((record-value? base)
+            (or (record-value-constrained? base)
+                (and location
+                     (record-type? (location-type location))
+                     (record-type-constrained? (location-type location)))))
            ((array-type? base)
             (not (any (lambda (d) (dim-unbounded? d))
                       (array-type-dims base))))

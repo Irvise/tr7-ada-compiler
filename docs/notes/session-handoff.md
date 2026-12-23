@@ -4,19 +4,19 @@
 
 - Repository: `/home/fernando/Build/tr7-ada-compiler`
 - Branch: `main`
-- HEAD: `e621023` ("Allow null enum subtype ranges outside the parent range")
+- HEAD: current `main` head (Ada 83 extended ACATS subset complete)
 - Working tree: clean at the time of writing.
 
 Verified on this revision:
 
 ```
-differential: 344 passed, 0 failed, 0 skipped, 0 timed out
-Guile smoke:  344 passed, 0 failed, 0 timed out
+differential: 351 passed, 0 failed, 0 skipped, 0 timed out
+Guile smoke:  351 passed, 0 failed, 0 timed out
 ACATS-TR7:    1113 passed, 0 failed, 0 skipped, 0 timed out
 ACATS-Guile:  1113 passed, 0 failed, 0 skipped, 0 timed out
 
 Legacy Ada 83 ACATS subset: 71 passed, 0 failed, 0 skipped, 0 timed out
-Extended Ada 83 subset:     101 passed, 0 failed, 0 skipped, 0 timed out
+Extended Ada 83 subset:     130 passed, 0 failed, 0 skipped, 0 timed out
 ```
 
 The two hosts are TR7 (primary) and Guile (`guile --r7rs`).
@@ -68,20 +68,24 @@ Harness work:
 The broader ACATS `c*` set mixes Ada 83, Ada 95, 2005, 2012 and 2022 tests.
 A `gcc -gnat83` applicability pass on 93 unlisted failures classified
 **49 as Ada 83-applicable**, 29 as definitively Ada 95+, and 15 inconclusive.
-Many of the 49 have since been fixed; the remaining known Ada 83-applicable
-failures include:
+All 49 previously classified Ada 83-applicable failures from the
+`gcc -gnat83` triage have now been fixed and added to
+`tests/acats/ada83.txt` (the extended subset is 71 legacy `a*` tests plus
+59 `c*` Ada 83 tests, 130 total). Recent additions cover:
 
-- Discriminant/per-object expressions: `c37213b`, `c37213d`, `c37213f`,
-  `c37213h`, `c37211c`, `c37211d`, `c37217b`, `c37010b`, `c37405a`,
-  `c371001`, `c371002`, `c371003`.
-- `c35102a` (private type/generic `'Val` visibility).
-- `c38102e` (`'Last` on a type derived from a generic formal/incomplete type).
-- `c36104a/b`, `c36204b`, `c37002a`, `c37209b` (parser/runtime edge cases).
-- Tasking: `c39006d`, `c39007a/b`, `c39008a/b/c`.
-- Record/constraint cases: `c34006d`, `c34008a`.
-- `c35507k/m` (`'Pos` homograph resolution). A `'Pos`-only literal
-  resolution was attempted and fixed them, but it regressed `c35505e`, so it
-  was reverted.
+- Discriminant/per-object expression evaluation and deferred component
+  constraint checks (`c37010b`, `c371001`, `c371002`, `c371003`, `c37211c`,
+  `c37211d`, `c37213b`, `c37213d`, `c37213f`, `c37213h`, `c37217b`,
+  `c37405a`).
+- Generic formal scoping/defaults and unelaborated generic bodies
+  (`c35102a`, `c38102e`, `c39006d`, `c39007a/b`).
+- Task activation ordering and entry-family/homograph attributes
+  (`c34008a`, `c35507k/m`, `c39008a/b/c`).
+- Parser/record/array edge cases (`c34006d`, `c36104a/b`, `c36204b`,
+  `c37002a`, `c37209b`).
+
+Fresh `c*` triage beyond the initial 93-test sample is still needed before
+claiming broader Ada 83 ACATS coverage.
 
 ## Experiments not integrated
 
@@ -138,10 +142,8 @@ matching foundation support files. `JOBS=N`, `TIMEOUT=seconds`,
 
 1. Re-run `make acats-ada83-guile` and all four full suites to confirm the
    snapshot.
-2. Continue `c*` triage with the `-gnat83` applicability filter before
-   investing in a failure.
-3. Start with the discriminant/per-object cluster; it is the largest
-   Ada 83-applicable group and needs a design for partially evaluating
-   component subtype constraints at type elaboration and deferring
-   discriminant-dependent checks to object elaboration.
-4. Then tackle `c35102a`, `c38102e`, tasking, and representation/IO cases.
+2. Continue `c*` triage with the `-gnat83` applicability filter on a wider
+   sample; all previously classified Ada 83-applicable failures are fixed.
+3. Tasking remains cooperative (not concurrent), and full Ada legality
+   checks/visibility rules remain approximated as documented in
+   `docs/known-issues.md`.

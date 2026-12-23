@@ -1034,6 +1034,8 @@
             (state-set-aggregate-base-dims! (cons (cons result base-dims) *aggregate-base-dims*))
             result)))))
 (define (eval-aggregate assocs type env)
+  (when (deferred-constraint-error? type)
+    (raise-constraint! "discriminant constraint check failed"))
   (cond
     ((string-type? type)
      (eval-string-aggregate assocs type env))
