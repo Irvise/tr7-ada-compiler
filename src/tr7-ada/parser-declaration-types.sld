@@ -76,7 +76,7 @@
             (parse-discriminant-list))
            (else '()))))
     (if (accept-value! ";")
-        (list 'incomplete-type-decl name)
+        (list 'incomplete-type-decl name discriminants)
         (begin
     (expect-keyword! 'is)
     (let ((def

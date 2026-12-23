@@ -10,7 +10,7 @@
           (srfi 69)
           (only (tr7-ada util) ada-internal-error cadddr caddr cddddr package-parent-name replace-dotted-first-component)
           (only (tr7-ada state) *generic-formal-type-names* *generic-subprogram-formals* *package-aliases* *package-instance-origins* state-set-generic-subprogram-formals! state-set-package-aliases! state-set-package-instance-origins!)
-          (only (tr7-ada values) any builtin location-get make-cell make-procedure overload-set-procs overload-set? procedure-forward? procedure-params procedure-return procedure-value? type-name)
+          (only (tr7-ada values) any builtin location-get make-cell make-procedure overload-set-procs overload-set? procedure-forward? procedure-params procedure-return procedure-value? raise-program-error! type-name)
           (only (tr7-ada types) access-type-designated access-type? make-access-type make-private-type record-value-set-constrained! record-value?)
           (only (tr7-ada env) apply-use-clauses! define-in-frame! define-object! define-proc! define-type! expand-package-alias find-package-frame frame-lookup-entry import-package! lookup-object lookup-proc lookup-proc-local lookup-type make-frame mirror-package! package-parent-name package-scope-env register-package-frame! remove-qualified-bindings! symbol-last-suffix)
           (only (tr7-ada numerics) install-complex-types-package! install-discrete-random-package!)
@@ -29,7 +29,7 @@
           (only (tr7-ada evaluator-lvalues) eval-lvalue)
           (only (tr7-ada evaluator-calls) bounded-length-actual formal-subprogram-profile-matches? generic-type-actual-spec resolve-generic-actual-subprogram resolve-generic-formal-package-actual subprogram-instance resolve-formal-subprogram-actual subprogram-instance-from-formals)
           (only (tr7-ada evaluator-statements) execute-body)
-          (only (tr7-ada evaluator-expressions) eval-expr eval-expr-typed eval-procedure-call)
+          (only (tr7-ada evaluator-expressions) activate-tasks-in-frame! eval-expr eval-expr-typed eval-procedure-call)
           )
   (begin
 
@@ -917,80 +917,145 @@
             (ancestor-frames (package-ancestor-frames name))
             (penv (cons frame (cons formal-frame
                                     (append ancestor-frames env)))))
-       (if (not (= (length formals) (length actual-specs)))
-           (ada-internal-error "generic package actual count mismatch"))
-       (for-each
-        (lambda (formal actual-spec)
-          (case (car formal)
-            ((type)
-             (define-in-frame! formal-frame 1 (cadr formal)
-                               (resolve-type-spec
-                                (generic-type-actual-spec actual-spec)
-                                env)))
-            ((subprogram)
-             (let* ((expr (generic-actual-expression actual-spec))
-                    (profile-env (cons formal-frame env))
-                    (proc (or (resolve-formal-subprogram-actual
-                               expr formal env profile-env)
-                              (ada-internal-error
-                               (string-append
-                            "generic actual subprogram not found: "
-                            (let ((n (and (pair? expr)
-                                          (memq (car expr) '(name select))
-                                          (dotted-name expr))))
-                              (cond ((and n (symbol? n)) (symbol->string n))
-                                    ((pair? expr) (symbol->string (car expr)))
-                                    (else "atom")))))))
-                    (matches?
-                     (if (overload-set? proc)
-                         (any (lambda (candidate)
-                                (formal-subprogram-profile-matches?
-                                 formal candidate profile-env))
-                              (overload-set-procs proc))
-                         (formal-subprogram-profile-matches?
-                          formal proc profile-env))))
-               (if (not matches?)
-                   (ada-internal-error
-                    (string-append
-                     "generic actual subprogram '"
-                     (symbol->string (cadr formal))
-                     "' does not match formal profile")))
-               (define-proc! (cadr formal) proc (list formal-frame))))
-            ((package)
-             (let* ((resolved
-                     (resolve-generic-formal-package-actual
-                      formal actual-spec env))
-                    (pkg-frame (cadr resolved)))
-               (mirror-package! (cadr formal) pkg-frame
-                                (list formal-frame))
-               (register-package-frame! (cadr formal) pkg-frame)
-               (record-package-origin!
-                (cadr formal)
-                (or (package-instance-origin (car resolved))
-                    (car resolved)))))
-            (else
-             (let* ((name (cadr formal))
-                    (mode (caddr formal))
-                    (type (resolve-type-spec (cadddr formal)
-                                             (cons formal-frame env)))
-                    (actual-expr (generic-actual-expression actual-spec)))
-               (if (memq mode '(out in-out))
-                   (define-object! name (eval-lvalue actual-expr env)
-                                   (list formal-frame))
-                   (let ((value
-                          (copy-value
-                           (require-type type
-                                         (eval-expr-typed actual-expr env type)
-                                         (symbol->string name)))))
-                     (when (record-value? value)
-                       (record-value-set-constrained! value #t))
-                     (register-string-bound-for-type! type value)
-                     (define-object! name
-                                     (make-cell type
-                                                (if (eq? mode 'in) #f #t)
-                                                value)
-                                     (list formal-frame))))))))
-        formals actual-specs)
+       (when (and (not body-decls)
+                  (let needs-body? ((ds (caddr spec)))
+                    (cond
+                      ((null? ds) #f)
+                      ((and (pair? (car ds))
+                            (memq (car (car ds))
+                                  '(subprogram-forward task-type-decl
+                                    protected-type-decl)))
+                       #t)
+                      (else (needs-body? (cdr ds))))))
+         (raise-program-error!
+          "generic package body is not elaborated"))
+       (let* ((n (length formals))
+              (slots (make-vector n #f)))
+         (let loop ((as actual-specs) (pos 0))
+           (when (pair? as)
+             (let* ((spec (car as))
+                    (named (and (pair? spec)
+                                (eq? (car spec) 'generic-actual)
+                                (symbol? (cadr spec))
+                                (cadr spec))))
+               (if named
+                   (let find ((i 0))
+                     (cond
+                       ((>= i n)
+                        (ada-internal-error
+                         (string-append
+                          "unknown generic formal parameter '"
+                          (symbol->string named) "'")))
+                       ((eq? (cadr (list-ref formals i)) named)
+                        (vector-set! slots i spec)
+                        (loop (cdr as) pos))
+                       (else (find (+ i 1)))))
+                   (let place ((p pos))
+                     (cond
+                       ((>= p n)
+                        (ada-internal-error "too many generic actuals"))
+                       ((vector-ref slots p) (place (+ p 1)))
+                       (else
+                        (vector-set! slots p spec)
+                        (loop (cdr as) (+ p 1)))))))))
+         (let loop ((i 0))
+           (when (< i n)
+             (let* ((formal (list-ref formals i))
+                    (actual-spec (vector-ref slots i)))
+               (case (car formal)
+                 ((type)
+                  (unless actual-spec
+                    (ada-internal-error "generic package actual count mismatch"))
+                  (define-in-frame! formal-frame 1 (cadr formal)
+                                    (resolve-type-spec
+                                     (generic-type-actual-spec actual-spec)
+                                     env)))
+                 ((subprogram)
+                  (unless actual-spec
+                    (ada-internal-error "generic package actual count mismatch"))
+                  (let* ((expr (generic-actual-expression actual-spec))
+                         (profile-env (cons formal-frame env))
+                         (proc (or (resolve-formal-subprogram-actual
+                                    expr formal env profile-env)
+                                   (ada-internal-error
+                                    (string-append
+                               "generic actual subprogram not found: "
+                               (let ((n (and (pair? expr)
+                                             (memq (car expr) '(name select))
+                                             (dotted-name expr))))
+                                 (cond ((and n (symbol? n))
+                                        (symbol->string n))
+                                       ((pair? expr)
+                                        (symbol->string (car expr)))
+                                       (else "atom")))))))
+                         (matches?
+                          (if (overload-set? proc)
+                              (any (lambda (candidate)
+                                     (formal-subprogram-profile-matches?
+                                      formal candidate profile-env))
+                                   (overload-set-procs proc))
+                              (formal-subprogram-profile-matches?
+                               formal proc profile-env))))
+                    (if (not matches?)
+                        (ada-internal-error
+                         (string-append
+                          "generic actual subprogram '"
+                          (symbol->string (cadr formal))
+                          "' does not match formal profile")))
+                    (define-proc! (cadr formal) proc (list formal-frame))))
+                 ((package)
+                  (unless actual-spec
+                    (ada-internal-error "generic package actual count mismatch"))
+                  (let* ((resolved
+                          (resolve-generic-formal-package-actual
+                           formal actual-spec env))
+                         (pkg-frame (cadr resolved)))
+                    (mirror-package! (cadr formal) pkg-frame
+                                     (list formal-frame))
+                    (register-package-frame! (cadr formal) pkg-frame)
+                    (record-package-origin!
+                     (cadr formal)
+                     (or (package-instance-origin (car resolved))
+                         (car resolved)))))
+                 (else
+                  (let* ((name (cadr formal))
+                         (mode (caddr formal))
+                         (type (resolve-type-spec (cadddr formal)
+                                                  (cons formal-frame env)))
+                         (default (and (>= (length formal) 5)
+                                       (list-ref formal 4)))
+                         (missing? (not actual-spec))
+                         (actual-expr
+                          (if missing?
+                              default
+                              (generic-actual-expression actual-spec))))
+                    (when missing?
+                      (unless default
+                        (ada-internal-error
+                         "generic package actual count mismatch")))
+                    (if (memq mode '(out in-out))
+                        (define-object! name (eval-lvalue actual-expr env)
+                                        (list formal-frame))
+                        (let ((value
+                               (copy-value
+                                (require-type
+                                 type
+                                 (eval-expr-typed
+                                  actual-expr
+                                  (if missing?
+                                      (cons formal-frame env)
+                                      env)
+                                  type)
+                                 (symbol->string name)))))
+                          (when (record-value? value)
+                            (record-value-set-constrained! value #t))
+                          (register-string-bound-for-type! type value)
+                          (define-object! name
+                                          (make-cell type
+                                                     (if (eq? mode 'in) #f #t)
+                                                     value)
+                                          (list formal-frame))))))))
+               (loop (+ i 1))))
        ;; Use clauses in the generic formal part are visible throughout the
        ;; instantiated package.
        (for-each
@@ -1028,7 +1093,7 @@
                (ada-internal-error
                 "invalid control signal in generic package body")))))
        (record-package-origin! name (vector-ref template 1))
-       (mirror-package! name frame env))))))
+       (mirror-package! name frame env)))))))
 ((subprogram-instantiation)
      (let* ((name (cadr decl))
             (target-name (cadddr decl))
@@ -1159,6 +1224,10 @@
                              (else (loop (cdr ps) fallback))))
                      (ada-internal-error "no generic template found"))
                  (set! target (car templates)))))
+       (when (and (procedure-value? target)
+                  (procedure-forward? target))
+         (raise-program-error!
+          "generic subprogram body is not elaborated"))
        (if generic-formals
            (subprogram-instance-from-formals target generic-formals
                                              actual-specs env name)
@@ -1237,7 +1306,8 @@
              (let ((signal (execute-body stmts penv)))
                (when (not (eq? signal 'normal))
                  (ada-internal-error
-                  "invalid control signal in package body")))))))
+                  "invalid control signal in package body")))
+             (activate-tasks-in-frame! frame)))))
     (else (ada-internal-error "unexpected declaration tag in handler"))))
 
 ))

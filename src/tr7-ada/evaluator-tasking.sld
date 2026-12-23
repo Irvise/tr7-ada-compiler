@@ -281,7 +281,8 @@
                                     task-base parent-active))
              (saved-active (current-active-priority)))
         (if (not body)
-            (ada-internal-error "task body is not defined"))
+            (raise-program-error!
+             "task activated before its body is elaborated"))
         (let ((result
                (call/cc
                 (lambda (caller)
@@ -706,15 +707,29 @@
           (when body-entry
             (start-task! task))))))
 (define (activate-tasks-in-frame! frame)
-  (for-each
-   (lambda (entry)
-     (let* ((location (cdr entry))
-            (value (location-get location)))
-       (when (and (task-value? value)
-                  (let ((type (task-value-type value)))
-                    (and (pair? type) (task-type? type))))
-         (activate-task! value))))
-   (frame-slot frame 0)))
+  (let ((tasks
+         (let loop ((entries (frame-slot frame 0)) (acc '()))
+           (cond
+             ((null? entries) (reverse acc))
+             (else
+              (let* ((location (cdr (car entries)))
+                     (value (location-get location)))
+                (if (and (task-value? value)
+                         (let ((type (task-value-type value)))
+                           (and (pair? type) (task-type? type)))
+                         (not (task-value-done? value))
+                         (not (memq value *activated-tasks*)))
+                    (loop (cdr entries) (cons value acc))
+                    (loop (cdr entries) acc))))))))
+    ;; Activation is all-or-nothing: if any task body has not yet been
+    ;; elaborated, raise Program_Error before starting any task.
+    (for-each
+     (lambda (task)
+       (unless (task-body-entry-for-type (task-value-type task))
+         (raise-program-error!
+          "task activated before its body is elaborated")))
+     tasks)
+    (for-each activate-task! tasks)))
 (define (find-primitive-operation name type env)
   (let* ((visible (lookup-proc name env))
          (procs (append

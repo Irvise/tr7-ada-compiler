@@ -43,6 +43,7 @@
     make-record-full
     make-private-type
     private-type?
+    private-type-discriminants
     make-string-type
     make-access-type
     make-task-type
@@ -273,8 +274,13 @@
   (list 'record name fields '() #f constraints))
 (define (make-record-full name fields discriminants variants constraints)
   (list 'record name fields discriminants variants constraints))
-(define (make-private-type name) (list 'private name))
+(define (make-private-type name . discriminants)
+  (list 'private name (if (pair? discriminants) (car discriminants) '())))
 (define (private-type? t) (and (pair? t) (eq? (car t) 'private)))
+(define (private-type-discriminants t)
+  (if (and (pair? t) (eq? (car t) 'private) (>= (length t) 3))
+      (caddr t)
+      '()))
 (define (make-string-type name low high) (list 'string name low high))
 (define (make-access-type name designated . flag)
   (if (and (pair? flag) (car flag))

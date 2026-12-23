@@ -10,6 +10,7 @@
     require-type
     set-runtime-predicate-checker-hook!
     coerce-record-assignment
+    coerce-value-constrainedness
     copy-value
     comparison-value
     value-equal?
@@ -27,8 +28,8 @@
           (only (tr7-ada util) ada-internal-error caddr)
           (only (tr7-ada state) *derived-type-parents* *type-interfaces* state-set-type-interfaces!)
           (only (tr7-ada exact-numbers) exact-rational? numeric-compare)
-          (only (tr7-ada values) any boolean-value? bounded-as-text bounded-max bounded-text bounded-value? exact-integer-value? exception-object? flonum-value? location-get location-identity location-mutable? location-type make-bounded-value make-cell number-value? procedure-value? raise-constraint! type-name type-tag)
-          (only (tr7-ada types) access-type-designated access-type-null-excluding? access-value-cell access-value? array-element-type array-type-dims array-type? array-value-dims array-value-elems array-value-type array-value? class-wide-base coerce-value-to-type container-cursor-index container-cursor-node container-cursor-storage container-cursor-value-type container-cursor-value? container-entry-store-entry-of-node container-entry-store? container-entry-store-map container-items-ref container-storage-capacity container-storage-items container-storage-length container-vector-storage container-vector-value-type container-vector-value? dim-count dim-unbounded? enum-base-name enum-char-index enum-high enum-low enum-value-index enum-value-type enum-value? make-array-value-dims make-container-storage make-container-vector-value make-record-value-with-constrained null-access? protected-type-template protected-type? protected-value-type protected-value? record-constraints record-discriminants record-field-location record-fields record-type-constrained? record-type? record-value-constrained? record-value-fields record-value-set-tag! record-value-tag record-value-type record-value? scalar-base scalar-high scalar-low scalar-type? string-high string-low string-type? task-value-type task-value?)
+          (only (tr7-ada values) any boolean-value? bounded-as-text bounded-max bounded-text bounded-value? exact-integer-value? exception-object? flonum-value? location-force-set! location-get location-identity location-mutable? location-type make-bounded-value make-cell number-value? procedure-value? raise-constraint! type-name type-tag)
+          (only (tr7-ada types) access-type-designated access-type-null-excluding? access-value-cell access-value? array-element-type array-type-dims array-type? array-value-dims array-value-elems array-value-type array-value? class-wide-base coerce-value-to-type container-cursor-index container-cursor-node container-cursor-storage container-cursor-value-type container-cursor-value? container-entry-store-entry-of-node container-entry-store? container-entry-store-map container-items-ref container-storage-capacity container-storage-items container-storage-length container-vector-storage container-vector-value-type container-vector-value? dim-count dim-unbounded? enum-base-name enum-char-index enum-high enum-low enum-value-index enum-value-type enum-value? make-array-value-dims make-container-storage make-container-vector-value make-record-value-with-constrained null-access? protected-type-template protected-type? protected-value-type protected-value? record-constraints record-discriminants record-field-location record-fields record-type-constrained? record-type? record-value-constrained? record-value-fields record-value-set-constrained! record-value-set-tag! record-value-tag record-value-type record-value? scalar-base scalar-high scalar-low scalar-type? string-high string-low string-type? task-value-type task-value?)
           (only (tr7-ada simple-packages) tag-value-name tag-value? tagged-type-parent)
           (only (tr7-ada numerics) imaginary-value-coefficient imaginary-value-type imaginary-value? make-imaginary-value make-random-state random-generator-type random-generator? random-state-equal? random-state-type random-state-value random-state?)
           (only (tr7-ada text-io) text-file?)
@@ -274,6 +275,33 @@
         (record-value-set-tag! result (record-value-tag value))
         result)
       value))
+
+(define (coerce-value-constrainedness type value)
+  (cond
+    ((and (record-type? type) (record-value? value))
+     (record-value-set-constrained! value (record-type-constrained? type))
+     (for-each
+      (lambda (field)
+        (let ((entry (assq (car field) (record-value-fields value))))
+          (when entry
+            (let ((cell (cdr entry)))
+              (location-force-set!
+               cell
+               (coerce-value-constrainedness
+                (cadr field) (location-get cell)))))))
+      (record-fields type))
+     value)
+    ((and (array-type? type) (array-value? value))
+     (let ((element-type (array-element-type type))
+           (elems (array-value-elems value)))
+       (let loop ((i 0))
+         (when (< i (vector-length elems))
+           (vector-set! elems i
+                        (coerce-value-constrainedness
+                         element-type (vector-ref elems i)))
+           (loop (+ i 1)))))
+     value)
+    (else value)))
 
 (define *container-value-equality-hook*
   (make-hook "container value equality"))

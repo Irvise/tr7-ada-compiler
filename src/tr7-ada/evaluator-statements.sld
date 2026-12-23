@@ -16,7 +16,7 @@
           (only (tr7-ada types) access-value? array-base-name array-element-type array-index-name array-type-dims array-type? array-value-dims array-value-elems array-value-type array-value? container-vector-value? dim-count dim-unbounded? enum-type? enum-value-type enum-value? make-array-type-dims make-array-value-dims make-string-type record-discriminants record-value-constrained? record-value-fields record-value-type record-value? scalar-type? string-high string-type? task-value-set-done!)
           (only (tr7-ada env) define-object! find-package-frame lookup-object lookup-type make-frame mirror-package! register-package-frame! symbol-last-suffix)
           (only (tr7-ada strings) string-lower-bound string-upper-bound)
-          (only (tr7-ada runtime-values) coerce-record-assignment controlled-contains? copy-value require-type value-equal?)
+          (only (tr7-ada runtime-values) coerce-record-assignment coerce-value-constrainedness controlled-contains? copy-value require-type value-equal?)
           (only (tr7-ada attributes) discrete-compare discrete-next discrete-prev range->bounds)
           (only (tr7-ada controlled) controlled-tree-operation! finalize-controlled-in-frame!)
           (only (tr7-ada tasking) task-value-from-value)
@@ -402,15 +402,17 @@
                                (modulo value (cdr entry))
                                value)))
                   (coerced
-                   (container-preserve-assignment!
-                    old-value
-                    (copy-value
-                     (coerce-record-assignment
-                      type
-                      (coerce-array-assignment
+                   (coerce-value-constrainedness
+                    type
+                    (container-preserve-assignment!
+                     old-value
+                     (copy-value
+                      (coerce-record-assignment
                        type
-                       (require-type type value "assignment")
-                       env))))))
+                       (coerce-array-assignment
+                        type
+                        (require-type type value "assignment")
+                        env)))))))
              (check-record-discriminant-assignment!
               type coerced target
               (access-designated-assignment-target? (cadr stmt) env))

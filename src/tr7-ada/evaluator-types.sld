@@ -24,7 +24,7 @@
           (only (tr7-ada exact-numbers) exact-rational->flonum exact-rational?)
           (only (tr7-ada numeric-support) coerce-integral-exact)
           (only (tr7-ada values) boolean-value? current-accessibility-level exact-integer-value? location-type make-cell max-integer number-value? raise-assertion! raise-constraint! symbol-append type-name)
-          (only (tr7-ada types) access-type-designated access-type? array-base-name array-element-type array-index-name array-type-dims array-type? container-vector-type-bounded? container-vector-type-element container-vector-type-eq container-vector-type-first container-vector-type-index container-vector-type? enum-base-name enum-high enum-literals enum-low enum-type? enum-value-index enum-value? make-access-type make-array-type-dims make-class-wide-type make-container-vector-type make-enum-subtype make-enum-value make-private-type make-scalar-float-full make-scalar-type-constrained make-specialized-record-type make-string-type make-task-type private-type? protected-type? record-discriminants record-type? scalar-base scalar-base-delta scalar-base-digits scalar-base-high scalar-base-low scalar-delta scalar-digits scalar-high scalar-low scalar-type? string-type? task-type-constraints task-type-discriminants task-type-entries task-type-name task-type? record-fields)
+          (only (tr7-ada types) access-type-designated access-type? array-base-name array-element-type array-index-name array-type-dims array-type? container-vector-type-bounded? container-vector-type-element container-vector-type-eq container-vector-type-first container-vector-type-index container-vector-type? enum-base-name enum-high enum-literals enum-low enum-type? enum-value-index enum-value? make-access-type make-array-type-dims make-class-wide-type make-container-vector-type make-enum-subtype make-enum-value make-private-type make-scalar-float-full make-scalar-type-constrained make-specialized-record-type make-string-type make-task-type private-type-discriminants private-type? protected-type? record-discriminants record-type? scalar-base scalar-base-delta scalar-base-digits scalar-base-high scalar-base-low scalar-delta scalar-digits scalar-high scalar-low scalar-type? string-type? task-type-constraints task-type-discriminants task-type-entries task-type-name task-type? record-fields)
           (only (tr7-ada env) define-object! lookup-object lookup-type make-frame symbol-last-suffix)
           (only (tr7-ada runtime-values) require-type)
           (only (tr7-ada hooks) hook-invoke hook-set! make-hook)
@@ -140,6 +140,41 @@
                 (make-enum-value it (enum-low it))
                 (make-enum-value it (enum-high it)) #t))
          (else (ada-internal-error "invalid array index type")))))))
+(define (check-private-discriminant-constraints base constraints env)
+  (let* ((private-base (if (access-type? base)
+                           (access-type-designated base)
+                           base))
+         (discs (and (private-type? private-base)
+                     (private-type-discriminants private-base))))
+    (when (pair? discs)
+      (let ((temp-env (cons (make-frame) env)))
+        (let loop ((cs constraints) (pos 0))
+          (when (pair? cs)
+            (let* ((constraint (car cs))
+                   (named (and (pair? constraint)
+                               (eq? (car constraint) 'named-constraint)))
+                   (disc
+                    (if named
+                        (let find ((ds discs))
+                          (cond ((null? ds) #f)
+                                ((eq? (car (car ds)) (cadr constraint))
+                                 (car ds))
+                                (else (find (cdr ds)))))
+                        (and (< pos (length discs))
+                             (list-ref discs pos))))
+                   (expr (if named (caddr constraint) constraint)))
+              (if (not disc)
+                  (ada-internal-error "invalid discriminant constraint")
+                  (let* ((dname (car disc))
+                         (dtype (cadr disc))
+                         (value (require-type
+                                 dtype (eval-expr expr temp-env)
+                                 "discriminant constraint")))
+                    (define-object! dname
+                                    (make-cell dtype #f value)
+                                    temp-env)))
+              (loop (cdr cs) (if named pos (+ pos 1))))))))))
+
 (define (specialize-record-type-with-constraints base constraints env)
   (let* ((discs (record-discriminants base))
          (decl-env (let ((entry (assq base *record-type-envs*)))
@@ -552,10 +587,19 @@
        (if (or (private-type? base)
                (and (access-type? base)
                     (private-type? (access-type-designated base))))
-           (let ((placeholder (make-private-type base-name)))
-             (state-set-deferred-constrained-types! (cons (list placeholder spec env base)
-                         *deferred-constrained-types*))
-             placeholder)
+           (begin
+             (check-private-discriminant-constraints base constraints env)
+             (let ((placeholder
+                    (if (access-type? base)
+                        ;; Preserve the access type so objects still default
+                        ;; to null while the designated full type is
+                        ;; elaborated.
+                        (make-access-type base-name
+                                          (access-type-designated base))
+                        (make-private-type base-name))))
+               (state-set-deferred-constrained-types! (cons (list placeholder spec env base)
+                           *deferred-constrained-types*))
+               placeholder))
        (cond
          ((string-type? base)
           (if (not (= (length constraints) 1))
