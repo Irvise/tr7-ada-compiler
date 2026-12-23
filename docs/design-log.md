@@ -482,4 +482,6 @@ Completed a second low-risk extraction/cleanup pass:
   (`c87b34a`); added verified passing `c85006a`-`c85006e`, `c87b35c`.
 - Resolved bare package aliases and nested package renames inside generic
   and nongeneric package specs (`c85011a`).
-- Expanded the verified Ada 83 subset from 448 to 512 tests on TR7 and Guile.
+- Used renamed subprogram formal types/defaults correctly so constraints come
+  from the renamed entity (`c85013a`).
+- Expanded the verified Ada 83 subset from 448 to 513 tests on TR7 and Guile.
