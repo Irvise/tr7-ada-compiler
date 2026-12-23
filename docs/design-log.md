@@ -354,3 +354,15 @@ Completed a second low-risk extraction/cleanup pass:
   String element types for Direct_IO/Sequential_IO.
 - Verification: 351 differential and 351 Guile smoke tests, 1,113 curated
   ACATS tests on both hosts, and 317 Ada 83 subset tests on both hosts pass.
+
+## 2026-12-23 -- Ada 83 Text_IO default-file and Calendar follow-up
+
+- Expanded the verified Ada 83 ACATS subset to 357 entries (71 legacy `a*`
+  plus 286 `c*` tests), adding the 40 newly passing tests from the wider
+  triage run.
+- Fixed Text_IO default-file overloads, optional temporary `Create` mode,
+  closed-file status checks, `Skip_Page`, line/page length range checks,
+  current-output restoration on close, and added the legacy `Calendar`
+  package alias.
+- Verified 351 differential + 351 Guile smoke, 1,113 curated ACATS on both
+  hosts, and 357 Ada 83 subset tests on both hosts.

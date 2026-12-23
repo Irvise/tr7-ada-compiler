@@ -120,7 +120,13 @@
      (builtin "ada.text_io.create"
               (lambda (args)
                 (let* ((file (car args))
-                       (mode (cadr args))
+                       (_ (when (text-file-open? file)
+                            (raise (list 'ada-exception
+                                         (predefined-exception 'status_error)
+                                         "Create: file is already open"))))
+                       (mode (if (>= (length args) 2)
+                                 (cadr args)
+                                 (make-enum-value mode-type 1)))
                        (name-value (if (>= (length args) 3)
                                        (caddr args) "tr7_text_io.tmp"))
                        (name (if (string? name-value)
@@ -148,6 +154,10 @@
      (builtin "ada.text_io.open"
               (lambda (args)
                 (let* ((file (car args))
+                       (_ (when (text-file-open? file)
+                            (raise (list 'ada-exception
+                                         (predefined-exception 'status_error)
+                                         "Open: file is already open"))))
                        (mode (cadr args))
                        (name (caddr args))
                        (mode-index (enum-value-index mode)))
@@ -184,16 +194,28 @@
      'close
      (builtin "ada.text_io.close"
               (lambda (args)
-                (let ((file (car args)))
+                (let ((file (require-open-text-file (car args) "Close")))
                   (text-file-flush! file)
                   (text-file-set-open! file #f)
+                  (when (eq? file *current-output-file*)
+                    (state-set-current-output-file!
+                     (location-get
+                      (lookup-object 'standard_output (list frame)))))
+                  (when (eq? file *current-input-file*)
+                    (state-set-current-input-file!
+                     (location-get
+                      (lookup-object 'standard_input (list frame)))))
+                  (when (eq? file *current-error-file*)
+                    (state-set-current-error-file!
+                     (location-get
+                      (lookup-object 'standard_error (list frame)))))
                   #f)))
      (list frame))
     (define-proc!
      'delete
      (builtin "ada.text_io.delete"
               (lambda (args)
-                (let ((file (car args)))
+                (let ((file (require-open-text-file (car args) "Delete")))
                   (when (text-file-name file)
                     (when (file-exists? (text-file-name file))
                       (delete-file (text-file-name file)))
@@ -296,10 +318,14 @@
      'skip_line
      (builtin "ada.text_io.skip_line"
               (lambda (args)
-                (let* ((file (car args))
-                       (count (if (and (>= (length args) 2)
-                                       (number? (cadr args)))
-                                  (cadr args) 1)))
+                (let* ((explicit (and (pair? args)
+                                      (text-file? (car args))
+                                      (car args)))
+                       (file (or explicit *current-input-file*))
+                       (rest (if explicit (cdr args) args))
+                       (count (if (and (pair? rest)
+                                       (number? (car rest)))
+                                  (car rest) 1)))
                   (let loop ((remaining count))
                     (when (> remaining 0)
                       (let skip ()
@@ -391,48 +417,86 @@
     (define-proc!
      'line_length
      (builtin "ada.text_io.line_length"
-              (lambda (args) (text-file-line-length (car args))))
+              (lambda (args)
+                (let ((file (if (and (pair? args) (text-file? (car args)))
+                                (car args) *current-output-file*)))
+                  (text-file-line-length file))))
      (list frame))
     (define-proc!
      'page_length
      (builtin "ada.text_io.page_length"
-              (lambda (args) (text-file-page-length (car args))))
+              (lambda (args)
+                (let ((file (if (and (pair? args) (text-file? (car args)))
+                                (car args) *current-output-file*)))
+                  (text-file-page-length file))))
      (list frame))
     (define-proc!
      'set_line_length
      (builtin "ada.text_io.set_line_length"
               (lambda (args)
-                (text-file-set-line-length! (car args) (cadr args))
-                #f))
+                (let* ((explicit (and (pair? args)
+                                      (text-file? (car args))
+                                      (car args)))
+                       (file (or explicit *current-output-file*))
+                       (to (if explicit (cadr args) (car args))))
+                  (when (or (not (exact-integer-value? to))
+                            (< to 0) (> to max-integer))
+                    (raise (list 'ada-exception
+                                 (predefined-exception 'constraint_error)
+                                 "Set_Line_Length: To out of range")))
+                  (text-file-set-line-length! file to)
+                  #f)))
      (list frame))
     (define-proc!
      'set_page_length
      (builtin "ada.text_io.set_page_length"
               (lambda (args)
-                (text-file-set-page-length! (car args) (cadr args))
-                #f))
+                (let* ((explicit (and (pair? args)
+                                      (text-file? (car args))
+                                      (car args)))
+                       (file (or explicit *current-output-file*))
+                       (to (if explicit (cadr args) (car args))))
+                  (when (or (not (exact-integer-value? to))
+                            (< to 0) (> to max-integer))
+                    (raise (list 'ada-exception
+                                 (predefined-exception 'constraint_error)
+                                 "Set_Page_Length: To out of range")))
+                  (text-file-set-page-length! file to)
+                  #f)))
      (list frame))
     (define-proc!
      'page
      (builtin "ada.text_io.page"
-              (lambda (args) (text-file-page (car args))))
+              (lambda (args)
+                (text-file-page
+                 (if (and (pair? args) (text-file? (car args)))
+                     (car args) *current-output-file*))))
      (list frame))
     (define-proc!
      'line
      (builtin "ada.text_io.line"
-              (lambda (args) (text-file-line (car args))))
+              (lambda (args)
+                (text-file-line
+                 (if (and (pair? args) (text-file? (car args)))
+                     (car args) *current-output-file*))))
      (list frame))
     (define-proc!
      'col
      (builtin "ada.text_io.col"
-              (lambda (args) (text-file-col (car args))))
+              (lambda (args)
+                (text-file-col
+                 (if (and (pair? args) (text-file? (car args)))
+                     (car args) *current-output-file*))))
      (list frame))
     (define-proc!
      'set_line
      (builtin "ada.text_io.set_line"
               (lambda (args)
-                (let ((file (car args))
-                      (to (cadr args)))
+                (let* ((explicit (and (pair? args)
+                                      (text-file? (car args))
+                                      (car args)))
+                       (file (or explicit *current-output-file*))
+                       (to (if explicit (cadr args) (car args))))
                   (let loop ()
                     (when (< (text-file-line file) to)
                       (text-file-new-line! file)
@@ -444,8 +508,11 @@
      'set_col
      (builtin "ada.text_io.set_col"
               (lambda (args)
-                (let* ((file (car args))
-                       (to (cadr args))
+                (let* ((explicit (and (pair? args)
+                                      (text-file? (car args))
+                                      (car args)))
+                       (file (or explicit *current-output-file*))
+                       (to (if explicit (cadr args) (car args)))
                        (col (text-file-col file)))
                   (when (< col to)
                     (text-file-set-buffer!
@@ -459,7 +526,8 @@
      'new_page
      (builtin "ada.text_io.new_page"
               (lambda (args)
-                (let ((file (car args)))
+                (let ((file (if (and (pair? args) (text-file? (car args)))
+                                (car args) *current-output-file*)))
                   (when (eq? (text-file-kind file) 'file)
                     (when (> (string-length (text-file-buffer file)) 0)
                       (text-file-new-line! file))
@@ -477,23 +545,40 @@
      'skip_page
      (builtin "ada.text_io.skip_page"
               (lambda (args)
-                (let* ((file (car args))
-                       (name (text-file-name file))
-                       (lines (or (text-file-lines-view name) '()))
-                       (len (length lines)))
+                (let* ((file (if (and (pair? args)
+                                      (text-file? (car args)))
+                                 (car args) *current-input-file*)))
+                  (text-file-require-input-mode! file "Skip_Page")
                   (if (eq? (text-file-kind file) 'file)
-                      (let loop ((i (text-file-position file)))
-                        (cond
-                          ((>= i len)
-                           (text-file-set-position! file len))
-                          ((let ((line (list-ref lines i)))
-                             (let scan ((j 0))
-                               (cond ((>= j (string-length line)) #f)
-                                     ((char=? (string-ref line j)
-                                              (integer->char 12)) #t)
-                                     (else (scan (+ j 1))))))
-                           (text-file-set-position! file (+ i 1)))
-                          (else (loop (+ i 1)))))
+                      (let* ((text (text-file-input-text file))
+                             (offset (text-file-input-offset file))
+                             (n (string-length text))
+                             (found
+                              (let loop ((i offset))
+                                (cond
+                                  ((>= i n) #f)
+                                  ((char=? (string-ref text i)
+                                           (integer->char 12))
+                                   i)
+                                  (else (loop (+ i 1)))))))
+                        (if found
+                            (let ((j (+ found 1)))
+                              (let skip-newline ()
+                                (when (and (< j n)
+                                           (char=? (string-ref text j)
+                                                   #\newline))
+                                  (set! j (+ j 1))))
+                              (text-file-set-input-offset! file j)
+                              (text-file-sync-position! file)
+                              (text-file-set-page! file
+                                                   (+ (text-file-page file) 1))
+                              (text-file-set-line! file 1)
+                              (text-file-set-col! file 1))
+                            (begin
+                              (text-file-set-input-offset! file n)
+                              (text-file-sync-position! file)
+                              (text-file-set-page! file
+                                                   (+ (text-file-page file) 1)))))
                       #f)
                   #f)))
      (list frame))
@@ -530,7 +615,7 @@
      'reset
      (builtin "ada.text_io.reset"
               (lambda (args)
-                (let* ((file (car args))
+                (let* ((file (require-open-text-file (car args) "Reset"))
                        (mode (if (>= (length args) 2) (cadr args) #f))
                        (mode-index (if mode (enum-value-index mode)
                                        (text-file-mode file)))

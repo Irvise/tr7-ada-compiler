@@ -16,7 +16,7 @@ ACATS-TR7:    1113 passed, 0 failed, 0 skipped, 0 timed out
 ACATS-Guile:  1113 passed, 0 failed, 0 skipped, 0 timed out
 
 Legacy Ada 83 ACATS subset: 71 passed, 0 failed, 0 skipped, 0 timed out
-Extended Ada 83 subset:     317 passed, 0 failed, 0 skipped, 0 timed out
+Extended Ada 83 subset:     357 passed, 0 failed, 0 skipped, 0 timed out
 ```
 
 The two hosts are TR7 (primary) and Guile (`guile --r7rs`).
@@ -71,9 +71,9 @@ A `gcc -gnat83` applicability pass on 93 unlisted failures classified
 A wider `gcc -gnat83` applicability pass over all 810 unlisted `c*` tests
 classified 583 as Ada 83-applicable, 6 as Ada 95+, and 221 as other/incomplete
 triage (mostly multi-unit/missing-support files that need follow-up). Of the
-583 applicable tests, 187 currently pass and were added to
+583 applicable tests, 227 currently pass and were added to
 `tests/acats/ada83.txt` (the extended subset is now 71 legacy `a*` tests plus
-246 `c*` Ada 83 tests, 317 total). Recent additions cover:
+286 `c*` Ada 83 tests, 357 total). Recent additions cover:
 
 - Discriminant/per-object expression evaluation and deferred component
   constraint checks (`c37010b`, `c371001`, `c371002`, `c371003`, `c37211c`,
@@ -86,7 +86,7 @@ triage (mostly multi-unit/missing-support files that need follow-up). Of the
 - Parser/record/array edge cases (`c34006d`, `c36104a/b`, `c36204b`,
   `c37002a`, `c37209b`).
 
-The wider triage still leaves 383 failures and 13 timeouts among the
+The wider triage still leaves 343 failures and 13 timeouts among the
 Ada 83-applicable unlisted tests (largely Text_IO formatting/file edge cases,
 tasking/select timing, nested expanded names, and representation/derived-type
 edge cases). The latest focused batch fixed:
@@ -101,6 +101,11 @@ edge cases). The latest focused batch fixed:
 - Text_IO input position tracking, `Get(Character)` skipping line/page
   terminators, `End_Of_Line`, `Flush`, `Unbounded`, and constrained `String`
   element types for Direct_IO/Sequential_IO.
+- Text_IO default-file overloads (no-argument `New_Line`, `Skip_Line`,
+  `Skip_Page`, `Set_Line`/`Set_Col`/`Set_Line_Length`, `Line`/`Col`/`Page`,
+  optional `Create` mode), closed-file `Status_Error` checks, `Skip_Page`
+  input mode/position handling, range checks for line/page lengths, default
+  output restoration on close, and the legacy `Calendar` package alias.
 
 ## Experiments not integrated
 
@@ -157,7 +162,7 @@ matching foundation support files. `JOBS=N`, `TIMEOUT=seconds`,
 
 1. Re-run `make acats-ada83-guile` and all four full suites to confirm the
    snapshot.
-2. Continue fixing the remaining 383 Ada 83-applicable unlisted failures
+2. Continue fixing the remaining 343 Ada 83-applicable unlisted failures
    and review the 221 `other` triage entries for multi-unit support gaps.
 3. Tasking remains cooperative (not concurrent), and full Ada legality
    checks/visibility rules remain approximated as documented in

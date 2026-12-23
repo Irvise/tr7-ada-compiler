@@ -199,14 +199,12 @@
 
 (define (text-file-require-input-mode! file where)
   (when (and (text-file? file)
-             (eq? (text-file-kind file) 'file)
              (not (= (text-file-mode file) 0)))
     (text-io-raise-mode-error!
      (string-append where " requires a file of mode In_File"))))
 
 (define (text-file-require-output-mode! file where)
   (when (and (text-file? file)
-             (eq? (text-file-kind file) 'file)
              (= (text-file-mode file) 0))
     (text-io-raise-mode-error!
      (string-append where " requires a file of mode Out_File or Append_File"))))

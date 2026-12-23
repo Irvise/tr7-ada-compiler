@@ -418,6 +418,9 @@
       (lambda (entries types env expected)
         (let ((entry (require-open-file (named-arg entries 'file 0)
                                         "End_Of_File")))
+          (when (= (element-file-mode entry) 2)
+            (raise-io-error 'mode_error
+                            "End_Of_File: file is of mode Out_File"))
           (> (element-file-index entry) (element-file-count entry)))))
     (define-named-op! scope pkg 'write
       (lambda (entries types env expected)

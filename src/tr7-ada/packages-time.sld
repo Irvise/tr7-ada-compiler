@@ -208,7 +208,9 @@
               (lambda args #f) '(calendar-split calendar))
      (list frame))
     (register-package-frame! 'ada.calendar frame)
-    (mirror-package! 'ada.calendar frame env)))
+    (register-package-frame! 'calendar frame)
+    (mirror-package! 'ada.calendar frame env)
+    (mirror-package! 'calendar frame env)))
 
 (define (calendar-pad-number n width)
   (let* ((text (number->string (abs (exact (round n)))))
