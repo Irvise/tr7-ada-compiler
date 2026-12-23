@@ -21,8 +21,9 @@ documented below and in `docs/known-issues.md`.
 - Package specs and bodies are supported. Pass all source files to the
   compiler; specs are elaborated before bodies, then the main subprogram runs.
   Members are reachable through qualified names (`Pkg.Item`).
-- All passed files share one compilation environment. Multiple main units
-  are rejected.
+- All passed files share one compilation environment. If several top-level
+  parameterless procedures are supplied, earlier ones are elaborated as
+  library subprograms and the last one is selected as the main program.
 - `use Pkg;` imports package members into the current scope; qualified names
   always work.
 
@@ -898,8 +899,9 @@ Legacy Ada 83 forms supported in addition to the Ada 2022 subset above:
   element read/write, indexed direct files and the standard file-management
   operations.
 
-The legacy ACATS `a*` suite is the compatibility check for these forms
-(`make acats-ada83`); all 71 tests pass.
+The legacy ACATS `a*` suite (71 tests) plus the extended curated Ada 83
+subset (101 entries total in `tests/acats/ada83.txt`) is the compatibility
+check for these forms (`make acats-ada83`); all 101 tests pass.
 
 ## Not implemented
 

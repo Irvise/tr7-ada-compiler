@@ -43,7 +43,9 @@ The pipeline lives in standard Scheme libraries under `src/tr7-ada/`:
 - `parser.sld` -- public parser facade
 - `character-names.sld` -- Latin-1 character-name table shared by the
   runtime string packages and the static checker
-- `state.sld` -- mutable per-run runtime state shared by interpreter modules
+- `state.sld` -- mutable per-run runtime state shared by interpreter modules;
+  modules mutate it only through the exported `state-set-*!` procedures so
+  imported state bindings remain R7RS-immutable
 - `values.sld` -- core predicates, exception helpers, locations,
   procedure/builtin descriptors, overload sets and type-name accessors
 - `types.sld` -- type and value descriptors, constructors/accessors, enum/
@@ -98,6 +100,9 @@ The pipeline lives in standard Scheme libraries under `src/tr7-ada/`:
   - `text-io-packages.sld` -- `Ada.Text_IO` and child package installers
   - `text-io-numeric.sld` -- numeric Text_IO formatting helpers and package
     installer
+- `element-io.sld` -- `Direct_IO` and `Sequential_IO` generic package
+  installers, in-memory per-run element file registry and typed file
+  operations
 - `utf-encoding.sld` -- UTF-8/UTF-16 encoding, decoding and
   `Ada.Strings.UTF_Encoding` package installation
 - `strings.sld` -- string-library facade preserving the public helper/installer

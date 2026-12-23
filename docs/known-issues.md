@@ -46,7 +46,9 @@ authoritative feature matrix is `docs/compiler.md`.
   keeps non-UTF-8 ACATS sources readable, but non-ASCII literals and comments
   are not decoded.
 - `'Address`, `'Size`, `'Alignment`, `'Position`, `'First_Bit` and
-  `'Last_Bit` are approximations, not a complete target layout. Representation
+  `'Last_Bit` are approximations, not a complete target layout. Unknown or
+  otherwise unsupported `'Address` prefixes currently yield address 0 for
+  legacy compatibility rather than a diagnostic. Representation
   attribute clauses and `pragma Pack` are parsed and influence Size/Alignment/
   Storage_Size/Component_Size and packed array component layout. Explicit and
   default record field layouts now drive component Position/First_Bit/Last_Bit,
@@ -65,8 +67,9 @@ authoritative feature matrix is `docs/compiler.md`.
 
 ## Ada 83
 
-- The legacy ACATS `a*` suite is the Ada 83 compatibility check; all 71
-  tests pass (`make acats-ada83`).
+- The legacy ACATS `a*` suite (71 tests) plus the extended curated Ada 83
+  subset (101 entries total in `tests/acats/ada83.txt`) is the Ada 83
+  compatibility check; all 101 tests pass (`make acats-ada83`).
 - `Direct_IO` and `Sequential_IO` are implemented with in-memory per-run file
   storage. Element types must be definite; writing past a direct file's size
   fills the gap with the element default rather than undefined values.
@@ -237,9 +240,6 @@ authoritative feature matrix is `docs/compiler.md`.
   byte-for-byte. Scalar and complex elementary functions delegate to host
   floating-point math operations, with Ada-compatible argument checks and
   named-parameter defaults.
-- `Ada.Tags.External_Tag` returns the internal type name instead of the
-  type's `'External_Tag` representation, and tag equality/inequality compare
-  names case-insensitively, so external tag encodings do not match GNAT's.
 - Extensions to `return` values, aggregates and numeric conversions can be
   more permissive than GNAT (for example mixed integer/float arithmetic).
 - Runtime errors that are not a range/index/division check are reported as
