@@ -67,7 +67,7 @@
           (only (tr7-ada numeric-support) asan-flonum)
           (only (tr7-ada values) any boolean-value? builtin-function builtin-kind builtin? current-accessibility-level exact-integer-value? exception-object? flonum-value? location-get location-set! make-cell make-overload-set overload-set-procs overload-set? procedure-body procedure-name procedure-params procedure-primitive? procedure-return procedure-value? raise-constraint! type-name)
           (only (tr7-ada types) access-type-designated access-type? access-value? array-base-name array-element-type array-index-name array-type-dims array-type? array-value-dims array-value-elems array-value-type array-value? character-array-type? class-wide-base class-wide-type? container-vector-value? dereference-access dim-unbounded? enum-base-name enum-char-value enum-literals enum-type? enum-value-type enum-value? make-access-type make-access-value make-array-type-dims make-array-value-dims make-enum-value make-record-value null-access private-type? protected-type? record-constraints record-type? record-value? scalar-base scalar-type? string->character-array string-type? task-type? task-value?)
-          (only (tr7-ada env) define-object! lookup-object lookup-proc lookup-type make-frame)
+          (only (tr7-ada env) define-object! lookup-object lookup-proc lookup-type make-frame nearest-name-kind)
           (only (tr7-ada strings) character-set-binary character-set-value?)
           (only (tr7-ada runtime-values) compare-values comparison-value controlled-contains? copy-value record-is-covered? require-type type-accepts?)
           (only (tr7-ada attributes) discrete-compare discrete-next discrete-prev range->bounds)
@@ -386,6 +386,7 @@
                (literal-found? (and literal-entry #t)))
            (cond
              ((and location
+                   (not (eq? (nearest-name-kind name env) 'proc))
                    (or (not literal-found?)
                        (let ((value (location-get location)))
                          (and (enum-value? value)
@@ -393,8 +394,11 @@
                                     (enum-value-type value))
                                    base-expected)))))
               (location-get location))
-             (literal-found? literal-value)
-             (location (location-get location))
+             ((and literal-found?
+                   (not (eq? (nearest-name-kind name env) 'proc)))
+              literal-value)
+             ((and location (not (eq? (nearest-name-kind name env) 'proc)))
+              (location-get location))
              ((and expected (lookup-proc name env))
               (nullary-function-call
                (select-overload-for-expected

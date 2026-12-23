@@ -22,7 +22,7 @@
           (only (tr7-ada state) *call-stack* *current-stmt* *implicit-dereference-discriminants* *tagged-type-parents* subprogram-instance-origin)
           (only (tr7-ada values) ada-exception-condition? any builtin? location-get location-type make-location make-overload-set make-procedure overload-set-procs overload-set? procedure-forward? procedure-params procedure-return procedure-value? raise-constraint! type-name)
           (only (tr7-ada types) access-type-designated access-type? access-value-cell access-value-type access-value? class-wide-base class-wide-type? container-cursor-type? container-cursor-value-type container-cursor-value? container-vector-type? container-vector-value-type container-vector-value? dereference-access make-access-type make-access-value null-access? protected-value? record-field-location record-type? record-value-fields record-value-type record-value? task-type? task-value?)
-          (only (tr7-ada env) lookup-object lookup-proc lookup-type symbol-last-suffix)
+          (only (tr7-ada env) frame-lookup-entry lookup-object lookup-proc lookup-type symbol-last-suffix)
           (only (tr7-ada runtime-values) record-is-covered?)
           (only (tr7-ada names) dotted-name)
           (only (tr7-ada hooks) hook-invoke hook-set! make-hook)
@@ -92,7 +92,21 @@
     (else proc)))
 (define *name-resolution-failed* (list 'name-resolution-failed))
 
+(define (nearest-name-binding name env)
+  (let loop ((frames env))
+    (and (pair? frames)
+         (let ((object (frame-lookup-entry (car frames) 0 name))
+               (type (frame-lookup-entry (car frames) 1 name))
+               (proc (frame-lookup-entry (car frames) 2 name)))
+           (cond (object (cons 'object (cdr object)))
+                 (type (cons 'type (cdr type)))
+                 (proc (cons 'proc (cdr proc)))
+                 (else (loop (cdr frames))))))))
+
 (define (eval-name name env)
+  (let ((nearest (and (symbol? name) (nearest-name-binding name env))))
+    (if (and nearest (eq? (car nearest) 'proc))
+        (nullary-function-call (lookup-proc name env) env)
   (let ((location (lookup-object name env)))
     (if location
         (location-get location)
@@ -130,7 +144,7 @@
                           (string-append
                            "undeclared identifier "
                            (symbol->string name)
-                           " in " (display-to-string *current-stmt*)))))))))))))
+                           " in " (display-to-string *current-stmt*)))))))))))))))
 (define (prefixed-prefix-info prefix-value env . expr-arg)
   (cond
     ((container-vector-value? prefix-value)

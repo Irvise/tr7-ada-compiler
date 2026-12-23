@@ -5,6 +5,7 @@
     frame-slot
     frame-set-slot!
     frame-lookup-entry
+    nearest-name-kind
     frame-lookup-type
     hide-procedure!
     procedure-hidden?
@@ -79,6 +80,15 @@
         (hash-table-ref/default (frame-index-for frame namespace slot)
                                 name #f))
       (assq name (frame-slot frame namespace))))
+
+(define (nearest-name-kind name env)
+  ;; Kind of the nearest declaration of NAME across all namespaces.
+  (let loop ((frames env))
+    (and (pair? frames)
+         (cond ((frame-lookup-entry (car frames) 0 name) 'object)
+               ((frame-lookup-entry (car frames) 1 name) 'type)
+               ((frame-lookup-entry (car frames) 2 name) 'proc)
+               (else (loop (cdr frames)))))))
 
 (define (frame-lookup-type frame name)
   (let ((entry (frame-lookup-entry frame 1 name)))
