@@ -135,6 +135,9 @@
     (define-type! 'field
                  (make-scalar-type 'field 'integer 0 max-integer)
                  (list frame))
+    (define-type! 'number_base
+                 (make-scalar-type 'number_base 'integer 2 16)
+                 (list frame))
     (define-type! 'file_mode mode-type (list frame))
     (define-object! 'in_file
                     (make-cell mode-type #f (make-enum-value mode-type 0))

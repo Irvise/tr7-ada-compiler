@@ -9,7 +9,7 @@
   (export install-element-io-package! reset-element-io-registry!)
   (import
           (scheme base)
-          (only (tr7-ada util) ada-internal-error)
+          (only (tr7-ada util) ada-internal-error caddr)
           (only (tr7-ada values) builtin location-get location-set! location-type
                 make-cell make-procedure max-integer predefined-exception
                 raise-constraint! symbol-append type-name)
@@ -152,7 +152,8 @@
       (raise-io-error 'status_error "Create: file is already open")))
   (let* ((name (if (string? name) name ""))
          (form (if (string? form) form ""))
-         (mode-index (if mode (enum-value-index mode) 2))
+         (mode-index (if mode (enum-value-index mode)
+                                    (if (eq? kind 'direct) 1 2)))
          (existing (registry-find kind name)))
     (when (and existing (element-file-open? existing))
       (raise-io-error 'use_error
@@ -284,6 +285,47 @@
                          fn
                          (list 'named))
                 scope))
+
+;;; Write is a real procedure so that aggregates passed as Item are typed
+;;; against Element_Type before evaluation.
+(define (install-element-write! pkg kind element-type file-type from-type frame env)
+  (let* ((helper-name '$write_element)
+         (helper
+          (builtin (string-append pkg ".$write_element")
+                   (lambda (args)
+                     (let ((file (car args))
+                           (item (cadr args))
+                           (to (and (pair? (cddr args)) (caddr args))))
+                       (element-io-write!
+                        kind element-type
+                        (require-open-file file "Write")
+                        (require-type element-type item "Write item")
+                        to)))))
+         (make-write
+          (lambda (with-from?)
+            (let* ((params
+                    (if with-from?
+                        (list (list 'file 'in-out file-type #f)
+                              (list 'item 'in element-type #f)
+                              (list 'from 'in from-type #f))
+                        (list (list 'file 'in-out file-type #f)
+                              (list 'item 'in element-type #f))))
+                   (call-args
+                    (if with-from?
+                        (list (list 'pos (list 'name 'file))
+                              (list 'pos (list 'name 'item))
+                              (list 'pos (list 'name 'from)))
+                        (list (list 'pos (list 'name 'file))
+                              (list 'pos (list 'name 'item)))))
+                   (body
+                    (list
+                     (list 'call-stmt
+                           (list 'apply (list 'name helper-name) call-args)))))
+              (make-procedure 'write params #f '() body (cons frame env))))))
+    (define-proc! helper-name helper (list frame))
+    (define-proc! 'write (make-write #f) (list frame))
+    (when (eq? kind 'direct)
+      (define-proc! 'write (make-write #t) (list frame)))))
 
 ;;; The Read procedure has an out parameter, so it is a real procedure whose
 ;;; synthesized body assigns the result of an internal reader to Item.  The
@@ -422,14 +464,8 @@
             (raise-io-error 'mode_error
                             "End_Of_File: file is of mode Out_File"))
           (> (element-file-index entry) (element-file-count entry)))))
-    (define-named-op! scope pkg 'write
-      (lambda (entries types env expected)
-        (let ((entry (require-open-file (named-arg entries 'file 0) "Write"))
-              (item (named-arg entries 'item 1))
-              (to (named-arg entries 'to 2)))
-          (element-io-write! kind element-type entry
-                             (require-type element-type item "Write item")
-                             to))))
+    (install-element-write! pkg kind element-type file-type
+                            positive-count-type frame env)
     (install-element-read! pkg kind element-type file-type
                            positive-count-type frame env)))
 

@@ -449,4 +449,8 @@ Completed a second low-risk extraction/cleanup pass:
   the block handler so task exception handlers remain effective after yields
   and at block exit. Added a differential regression test for task exceptions
   at block exit.
-- Expanded the verified Ada 83 subset from 448 to 477 tests on TR7 and Guile.
+- Implemented automatic page breaks for Page_Length on Text_IO output,
+  added the Text_IO Number_Base subtype, corrected Direct_IO default Create
+  mode to Inout_File, and made Sequential/Direct_IO Write a typed procedure
+  so aggregate actuals inherit Element_Type.
+- Expanded the verified Ada 83 subset from 448 to 481 tests on TR7 and Guile.

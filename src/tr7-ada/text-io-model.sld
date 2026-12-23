@@ -254,10 +254,17 @@
     ((standard-output) (newline) #f)
     ((standard-error) (newline (current-error-port)) #f)
     (else
-     (let ((name (text-file-name file)))
+     (let* ((name (text-file-name file))
+            (page-length (text-file-page-length file)))
        (text-file-append-line! name (text-file-buffer file))
        (text-file-set-buffer! file "")
-       (text-file-set-line! file (+ (text-file-line file) 1))
+       (if (and (> page-length 0)
+                (> (+ (text-file-line file) 1) page-length))
+           (begin
+             (text-file-append-line! name (string (integer->char 12)))
+             (text-file-set-page! file (+ (text-file-page file) 1))
+             (text-file-set-line! file 1))
+           (text-file-set-line! file (+ (text-file-line file) 1)))
        (text-file-set-col! file 1)))))
 
 (define (host-file-lines name)
