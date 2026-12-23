@@ -626,15 +626,22 @@
          ((scalar-type? base)
           (case (scalar-base base)
             ((boolean)
-             (max (string-length (ada-image (scalar-low base) #f))
-                  (string-length (ada-image (scalar-high base) #f))))
+             (let ((low (scalar-low base))
+                   (high (scalar-high base)))
+               (if (and (boolean-value? low) (boolean-value? high)
+                        low (not high))
+                   0
+                   (max (string-length (ada-image low #f))
+                        (string-length (ada-image high #f))))))
             ((integer)
              (integer-type-width (scalar-low base) (scalar-high base)))
             ((character)
-             (max (string-length (ada-character-image
-                                  (or (scalar-low base) (integer->char 0))))
-                  (string-length (ada-character-image
-                                  (or (scalar-high base) (integer->char 255))))))
+             (let ((low (or (scalar-low base) (integer->char 0)))
+                   (high (or (scalar-high base) (integer->char 255))))
+               (if (> (char->integer low) (char->integer high))
+                   0
+                   (max (string-length (ada-character-image low))
+                        (string-length (ada-character-image high))))))
             (else 0)))
          ((or (array-type? base) (record-type? base))
           (string-length (ada-image (default-value base) #f)))
