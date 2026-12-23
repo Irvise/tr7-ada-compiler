@@ -77,7 +77,7 @@
          (padded-before (pad-output-left before fore)))
     (if (> aft 0)
         (string-append padded-before "." frac-string)
-        (string-append padded-before "."))))
+        padded-before)))
 
 (define (scientific-parts value aft)
   (let ((value (asan-flonum value)))

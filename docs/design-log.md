@@ -472,4 +472,6 @@ Completed a second low-risk extraction/cleanup pass:
   types for qualified-expression operands (`c87b09c`, `c87b38a`).
 - Restricted unary universal-expression operator resolution to predefined
   arithmetic and explicit renames (`c87b40a`).
-- Expanded the verified Ada 83 subset from 448 to 500 tests on TR7 and Guile.
+- Fixed Fixed_IO zero-fraction formatting and explicit Fore/Aft precision
+  layout checks (`ce3810b`).
+- Expanded the verified Ada 83 subset from 448 to 501 tests on TR7 and Guile.

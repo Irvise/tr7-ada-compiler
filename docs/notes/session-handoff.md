@@ -73,7 +73,7 @@ classified 583 as Ada 83-applicable, 6 as Ada 95+, and 221 as other/incomplete
 triage (mostly multi-unit/missing-support files that need follow-up). Of the
 583 applicable tests, 227 currently pass and were added to
 `tests/acats/ada83.txt` (the extended subset is now 71 legacy `a*` tests plus
-429 `c*` Ada 83 tests, 500 total). Recent additions cover:
+430 `c*` Ada 83 tests, 501 total). Recent additions cover:
 
 - Discriminant/per-object expression evaluation and deferred component
   constraint checks (`c37010b`, `c371001`, `c371002`, `c371003`, `c37211c`,

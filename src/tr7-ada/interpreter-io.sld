@@ -16,7 +16,7 @@
           (only (tr7-ada state) *current-input-file* *data-error* *strings-length-error*)
           (only (tr7-ada values) builtin-data builtin-name exact-integer-value? find-raw-entry location-get location-set! location-type make-bounded-value max-integer predefined-exception raise-constraint! type-name type-tag)
           (only (tr7-ada types) ada-image ada-integer-base-image enum-high enum-literals enum-low enum-type? enum-value-index enum-value? make-enum-value pad-output-left scalar-base scalar-high scalar-low scalar-type?)
-          (only (tr7-ada text-io) input-offset-for-line numeric-target-value parse-numeric-string-token render-floating-image text-file-file-terminator? text-file-input-char text-file-kind text-file-open? text-file-lines-view text-file-mode text-file-name text-file-position text-file-set-file-terminator! text-file-set-input-offset! text-file-set-position! text-file-sync-position! text-file? text-file-read-token text-file-unread-char text-input-number text-io-read-line!)
+          (only (tr7-ada text-io) fixed-type-aft-default input-offset-for-line numeric-target-value parse-numeric-string-token render-floating-image text-file-file-terminator? text-file-input-char text-file-kind text-file-open? text-file-lines-view text-file-mode text-file-name text-file-position text-file-set-file-terminator! text-file-set-input-offset! text-file-set-position! text-file-sync-position! text-file? text-file-read-token text-file-unread-char text-input-number text-io-read-line!)
           (only (tr7-ada numeric-support) asan-flonum)
           (only (tr7-ada strings) make-unbounded register-string-lower-bound! register-string-upper-bound! string-lower-bound string-upper-bound)
           (only (tr7-ada package-runtime) assoc-arg-expr assoc-value-expr calendar-split-named-arg-expr evaluate-raw-args find-raw-entry io-frame-default numeric-param write-put-target!)
@@ -359,6 +359,9 @@
                      (numeric-param entries 'exp (+ param-base 2)
                                     (io-frame-default frame 'default_exp 0))
                      "Put Exp")))
+           (explicit-layout?
+            (and to-entry
+                 (> (length entries) (+ item-position 1))))
            (image
             (cond
               ((memq kind '(integer modular))
@@ -370,6 +373,13 @@
                (pad-output-right (ada-image item type) validated-width))
               (else
                (render-floating-image item fore aft exp)))))
+      ;; Fixed_IO requires a nonempty Fore field and enough Aft digits
+      ;; to represent the type's delta.
+      (when (and (eq? kind 'fixed) explicit-layout?
+                 (or (< fore 1) (< aft (fixed-type-aft-default type))))
+        (raise (list 'ada-exception
+                     (predefined-exception 'layout_error)
+                     "Fixed_IO layout cannot represent type precision")))
       ;; Parameter checks precede the file-status check.
       (when (and (text-file? target) (not (text-file-open? target)))
         (raise (list 'ada-exception
