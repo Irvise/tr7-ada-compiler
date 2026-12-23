@@ -513,4 +513,6 @@ Completed a second low-risk extraction/cleanup pass:
   actuals (`c67002a`, `c67002b`, `c67002c`, `c67002d`, `c67002e`).
 - Resolved generic formal subprogram qualification/visibility and scalar
   equality redefinition rules (`c67005b`, `c67005d`).
-- Expanded the verified Ada 83 subset from 448 to 544 tests on TR7 and Guile.
+- Expanded the verified Ada 83 subset from 448 to 552 tests on TR7 and Guile
+  after rerunning the unlisted failure set and adding newly passing
+  tasking/equality tests.
