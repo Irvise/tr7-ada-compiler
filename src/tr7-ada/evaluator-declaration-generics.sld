@@ -1105,9 +1105,24 @@
               (when entry
                 (define-in-frame! frame 1 fname (cdr entry))))))
         formals)
+       (define-object! '$package-name
+                       (make-cell #f #f name) (list frame))
        (register-package-frame! name frame)
        (apply-use-clauses! (cadddr spec) frame env)
-       (exec-declarations (caddr spec) penv)
+       (let* ((generic-name (vector-ref template 1))
+              (aliased? (and (symbol? generic-name)
+                             (not (eq? generic-name name)))))
+         (when aliased?
+           (state-set-package-aliases!
+            (cons (cons generic-name name) *package-aliases*)))
+         (exec-declarations (caddr spec) penv)
+         (when aliased?
+           (state-set-package-aliases!
+            (let loop ((aliases *package-aliases*) (acc '()))
+              (cond ((null? aliases) (reverse acc))
+                    ((eq? (caar aliases) generic-name)
+                     (loop (cdr aliases) acc))
+                    (else (loop (cdr aliases) (cons (car aliases) acc))))))))
        ;; The generic's own package name is visible inside its body and
        ;; denotes the current instance.  Mirror the qualified bindings into
        ;; the instance's formal frame so it stays local to this instance.
@@ -1275,23 +1290,35 @@
 ((package-rename)
      (let* ((name (cadr decl))
             (target (caddr decl))
-            (frame (find-package-frame target)))
+            (canonical-target (or (expand-package-alias target) target))
+            (frame (find-package-frame target))
+            (parent-location (lookup-object '$package-name env))
+            (parent-name (and parent-location (location-get parent-location)))
+            (canonical-name
+             (if (and (symbol? parent-name) (not (eq? parent-name name)))
+                 (string->symbol
+                  (string-append (symbol->string parent-name) "."
+                                 (symbol->string name)))
+                 name)))
        (if (or frame
-               (memq target
+               (memq canonical-target
                      '(ada.strings.bounded ada.strings.wide_bounded
                        ada.strings.wide_wide_bounded
                        ada.strings.wide_unbounded
                        ada.strings.wide_wide_unbounded
                        ada.text_io.editing.decimal_output)))
            (begin
-             (state-set-package-aliases! (cons (cons name target) *package-aliases*))
+             (state-set-package-aliases!
+              (cons (cons name canonical-target) *package-aliases*))
              (when frame
-               (register-package-frame! name frame)
+               (register-package-frame! canonical-name frame)
+               (unless (eq? canonical-name name)
+                 (register-package-frame! name frame))
                (record-package-origin! name
-                                       (or (package-instance-origin target)
-                                           target))
-               (remove-qualified-bindings! (car env) name)
-               (mirror-package! name frame env)))
+                                       (or (package-instance-origin canonical-target)
+                                           canonical-target))
+               (remove-qualified-bindings! (car env) canonical-name)
+               (mirror-package! canonical-name frame env)))
            (ada-internal-error "renamed package not found"))))
 ((package-spec)
      (let* ((name (cadr decl))

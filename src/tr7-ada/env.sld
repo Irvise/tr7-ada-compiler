@@ -163,14 +163,16 @@
                      (cond ((>= i (string-length text)) #f)
                            ((char=? (string-ref text i) #\.) i)
                            (else (loop (+ i 1)))))))
-         (and dot
-              (let* ((prefix (string->symbol (substring text 0 dot)))
-                     (entry (assq prefix *package-aliases*)))
-                (and entry
-                     (string->symbol
-                      (string-append
-                       (symbol->string (cdr entry))
-                       (substring text dot (string-length text))))))))))
+         (if dot
+             (let* ((prefix (string->symbol (substring text 0 dot)))
+                    (entry (assq prefix *package-aliases*)))
+               (and entry
+                    (string->symbol
+                     (string-append
+                      (symbol->string (cdr entry))
+                      (substring text dot (string-length text))))))
+             (let ((entry (assq name *package-aliases*)))
+               (and entry (cdr entry)))))))
 
 (define (lookup-binding name env namespace)
   (let loop ((frames env))

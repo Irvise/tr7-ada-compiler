@@ -480,4 +480,6 @@ Completed a second low-risk extraction/cleanup pass:
   retain dependent tasks (`c94006a`).
 - Typed membership expressions as predefined Boolean for overload resolution
   (`c87b34a`); added verified passing `c85006a`-`c85006e`, `c87b35c`.
-- Expanded the verified Ada 83 subset from 448 to 511 tests on TR7 and Guile.
+- Resolved bare package aliases and nested package renames inside generic
+  and nongeneric package specs (`c85011a`).
+- Expanded the verified Ada 83 subset from 448 to 512 tests on TR7 and Guile.
