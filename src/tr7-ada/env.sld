@@ -178,9 +178,20 @@
         (let ((expanded (expand-package-alias name)))
           (if expanded
               (lookup-binding expanded env namespace)
-              (let ((short (or (program-qualified-suffix name)
-                               (inherited-child-name name))))
-                (and short (lookup-binding short env namespace)))))
+              (let ((program-short (program-qualified-suffix name)))
+                (if program-short
+                    ;; An expanded name using the main program name denotes
+                    ;; that program's declarative region, not the nearest
+                    ;; local homograph.
+                    (let* ((reversed (reverse env))
+                           (root (and (pair? (cdr reversed))
+                                      (cadr reversed)))
+                           (entry (and root
+                                       (frame-lookup-entry
+                                        root namespace program-short))))
+                      (and entry (cdr entry)))
+                    (let ((short (inherited-child-name name)))
+                      (and short (lookup-binding short env namespace)))))))
         (let ((entry (frame-lookup-entry (car frames) namespace name)))
           (if entry
               (cdr entry)

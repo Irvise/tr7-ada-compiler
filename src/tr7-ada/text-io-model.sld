@@ -389,6 +389,35 @@
            file (input-offset-for-line lines new-position))
           line))))
 
+(define (text-file-recompute-input-position! file)
+  (let* ((text (text-file-input-text file))
+         (offset (text-file-input-offset file)))
+    (let loop ((i 0) (line 1) (page 1) (col 1))
+      (if (>= i offset)
+          (begin (text-file-set-line! file line)
+                 (text-file-set-page! file page)
+                 (text-file-set-col! file col))
+          (let ((ch (string-ref text i)))
+            (cond
+              ((char=? ch #\newline)
+               (loop (+ i 1) (+ line 1) page 1))
+              ((char=? ch (integer->char 12))
+               (loop (+ i 1) 1 (+ page 1) 1))
+              (else
+               (loop (+ i 1) line page (+ col 1)))))))))
+
+(define (text-file-advance-input-position! file ch)
+  (cond
+    ((char=? ch #\newline)
+     (text-file-set-line! file (+ (text-file-line file) 1))
+     (text-file-set-col! file 1))
+    ((char=? ch (integer->char 12))
+     (text-file-set-page! file (+ (text-file-page file) 1))
+     (text-file-set-line! file 1)
+     (text-file-set-col! file 1))
+    (else
+     (text-file-set-col! file (+ (text-file-col file) 1)))))
+
 (define (text-file-input-char file)
   (text-file-require-input-mode! file "Get")
   (cond
@@ -413,9 +442,10 @@
      (let* ((text (text-file-input-text file))
             (offset (text-file-input-offset file)))
        (if (< offset (string-length text))
-           (begin
+           (let ((ch (string-ref text offset)))
              (text-file-set-input-offset! file (+ offset 1))
-             (string-ref text offset))
+             (text-file-advance-input-position! file ch)
+             ch)
            #f)))))
 
 (define (text-file-unread-char file)
@@ -424,7 +454,8 @@
         (state-set-standard-input-offset! (- *standard-input-offset* 1)))
       (let ((offset (text-file-input-offset file)))
         (when (> offset 0)
-          (text-file-set-input-offset! file (- offset 1))))))
+          (text-file-set-input-offset! file (- offset 1))
+          (text-file-recompute-input-position! file)))))
 
 (define (text-file-read-token file)
   (let loop ((started #f) (chars '()))

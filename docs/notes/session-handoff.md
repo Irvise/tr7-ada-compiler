@@ -16,7 +16,7 @@ ACATS-TR7:    1113 passed, 0 failed, 0 skipped, 0 timed out
 ACATS-Guile:  1113 passed, 0 failed, 0 skipped, 0 timed out
 
 Legacy Ada 83 ACATS subset: 71 passed, 0 failed, 0 skipped, 0 timed out
-Extended Ada 83 subset:     130 passed, 0 failed, 0 skipped, 0 timed out
+Extended Ada 83 subset:     317 passed, 0 failed, 0 skipped, 0 timed out
 ```
 
 The two hosts are TR7 (primary) and Guile (`guile --r7rs`).
@@ -68,10 +68,12 @@ Harness work:
 The broader ACATS `c*` set mixes Ada 83, Ada 95, 2005, 2012 and 2022 tests.
 A `gcc -gnat83` applicability pass on 93 unlisted failures classified
 **49 as Ada 83-applicable**, 29 as definitively Ada 95+, and 15 inconclusive.
-All 49 previously classified Ada 83-applicable failures from the
-`gcc -gnat83` triage have now been fixed and added to
-`tests/acats/ada83.txt` (the extended subset is 71 legacy `a*` tests plus
-59 `c*` Ada 83 tests, 130 total). Recent additions cover:
+A wider `gcc -gnat83` applicability pass over all 810 unlisted `c*` tests
+classified 583 as Ada 83-applicable, 6 as Ada 95+, and 221 as other/incomplete
+triage (mostly multi-unit/missing-support files that need follow-up). Of the
+583 applicable tests, 187 currently pass and were added to
+`tests/acats/ada83.txt` (the extended subset is now 71 legacy `a*` tests plus
+246 `c*` Ada 83 tests, 317 total). Recent additions cover:
 
 - Discriminant/per-object expression evaluation and deferred component
   constraint checks (`c37010b`, `c371001`, `c371002`, `c371003`, `c37211c`,
@@ -84,8 +86,21 @@ All 49 previously classified Ada 83-applicable failures from the
 - Parser/record/array edge cases (`c34006d`, `c36104a/b`, `c36204b`,
   `c37002a`, `c37209b`).
 
-Fresh `c*` triage beyond the initial 93-test sample is still needed before
-claiming broader Ada 83 ACATS coverage.
+The wider triage still leaves 383 failures and 13 timeouts among the
+Ada 83-applicable unlisted tests (largely Text_IO formatting/file edge cases,
+tasking/select timing, nested expanded names, and representation/derived-type
+edge cases). The latest focused batch fixed:
+
+- Package body context `use` clauses leaking into the package specification
+  view (also fixing wrong overload selection for `Create`/`Read`/`Write`).
+- Expanded names using the main program name resolving against the outermost
+  program frame instead of a local homograph.
+- Static checker recognition of Ada 83 Text_IO/Direct_IO/Sequential_IO
+  identifiers (`Read`, `Write`, `Size`, `Set_Index`, `InOut_File`,
+  `End_Of_Line`, `Flush`, `Tick`).
+- Text_IO input position tracking, `Get(Character)` skipping line/page
+  terminators, `End_Of_Line`, `Flush`, `Unbounded`, and constrained `String`
+  element types for Direct_IO/Sequential_IO.
 
 ## Experiments not integrated
 
@@ -142,8 +157,8 @@ matching foundation support files. `JOBS=N`, `TIMEOUT=seconds`,
 
 1. Re-run `make acats-ada83-guile` and all four full suites to confirm the
    snapshot.
-2. Continue `c*` triage with the `-gnat83` applicability filter on a wider
-   sample; all previously classified Ada 83-applicable failures are fixed.
+2. Continue fixing the remaining 383 Ada 83-applicable unlisted failures
+   and review the 221 `other` triage entries for multi-unit support gaps.
 3. Tasking remains cooperative (not concurrent), and full Ada legality
    checks/visibility rules remain approximated as documented in
    `docs/known-issues.md`.

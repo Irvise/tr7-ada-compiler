@@ -17,7 +17,7 @@
                 array-type-dims dim-unbounded? enum-value-index
                 make-access-type make-access-value make-enum-type make-enum-value
                 make-record-type make-scalar-type null-access null-access?
-                record-field-location record-value? string-type?)
+                record-field-location record-value? string-high string-type?)
           (only (tr7-ada env) define-object! define-proc! define-type! lookup-type)
           (only (tr7-ada runtime-values) copy-value require-type)
           (only (tr7-ada evaluator-defaults) default-value)
@@ -324,7 +324,7 @@
       (define-proc! 'read (make-read #t) (list frame)))))
 
 (define (definite-element-type? type)
-  (cond ((string-type? type) #f)
+  (cond ((string-type? type) (and (string-high type) #t))
         ((array-type? type)
          (let loop ((dims (array-type-dims type)))
            (cond ((null? dims) #t)

@@ -47,6 +47,7 @@
                     (make-cell mode-type #f (make-enum-value mode-type 2))
                     (list frame))
     (define-type! 'type_set type-set-type (list frame))
+    (define-object! 'unbounded (make-cell count-type #f 0) (list frame))
     (define-object! 'lower_case
                     (make-cell type-set-type #f (make-enum-value type-set-type 0))
                     (list frame))
@@ -341,6 +342,32 @@
      'get_line
      (builtin "ada.text_io.get_line"
               (lambda (args) #f))
+     (list frame))
+    (define-proc!
+     'end_of_line
+     (builtin "ada.text_io.end_of_line"
+              (lambda (args)
+                (let ((file (if (pair? args) (car args)
+                                *current-input-file*)))
+                  (text-file-require-input-mode! file "End_Of_Line")
+                  (if (and (text-file? file)
+                           (eq? (text-file-kind file) 'file))
+                      (let ((text (text-file-input-text file))
+                            (offset (text-file-input-offset file)))
+                        (or (>= offset (string-length text))
+                            (let ((ch (string-ref text offset)))
+                              (or (char=? ch #\newline)
+                                  (char=? ch (integer->char 12))))))
+                      #f))))
+     (list frame))
+    (define-proc!
+     'flush
+     (builtin "ada.text_io.flush"
+              (lambda (args)
+                (let ((file (if (pair? args) (car args)
+                                *current-output-file*)))
+                  (text-file-flush! file)
+                  #f)))
      (list frame))
     (define-proc!
      'end_of_file

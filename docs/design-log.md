@@ -340,3 +340,17 @@ Completed a second low-risk extraction/cleanup pass:
   discriminant-dependent record component constraints.
 - Verified 351 differential tests on TR7 and Guile, 1,113 curated ACATS tests
   on both hosts, and all 130 Ada 83 subset tests on both hosts.
+
+## 2026-12-23 -- wider Ada 83 ACATS c* triage and fix batch
+
+- Ran a `gcc -gnat83` applicability triage over all 810 unlisted ACATS `c*`
+  tests: 583 Ada 83-applicable, 6 not Ada 83, 221 other/incomplete.
+- Fixed 81 additional Ada 83-applicable tests and expanded the verified
+  `tests/acats/ada83.txt` subset from 130 to 317 tests on both TR7 and Guile.
+- Key fixes: package body `use` clauses no longer leak into package specs;
+  main-program expanded names resolve against the program frame; static
+  checker supports Ada 83 Text_IO/Direct_IO/Sequential_IO identifiers;
+  Text_IO input position/Get/End_Of_Line/Flush/Unbounded support; constrained
+  String element types for Direct_IO/Sequential_IO.
+- Verification: 351 differential and 351 Guile smoke tests, 1,113 curated
+  ACATS tests on both hosts, and 317 Ada 83 subset tests on both hosts pass.

@@ -14,7 +14,7 @@
           (srfi 69)
           (only (tr7-ada util) ada-internal-error cadddr caddr)
           (only (tr7-ada state) *current-input-file* *data-error* *strings-length-error*)
-          (only (tr7-ada values) builtin-data exact-integer-value? find-raw-entry location-get location-set! location-type make-bounded-value predefined-exception type-name)
+          (only (tr7-ada values) builtin-data builtin-name exact-integer-value? find-raw-entry location-get location-set! location-type make-bounded-value predefined-exception type-name)
           (only (tr7-ada types) ada-image ada-integer-base-image pad-output-left scalar-high scalar-low scalar-type?)
           (only (tr7-ada text-io) input-offset-for-line numeric-target-value parse-numeric-string-token render-floating-image text-file-input-char text-file-kind text-file-lines-view text-file-mode text-file-name text-file-position text-file-set-input-offset! text-file-set-position! text-file-sync-position! text-file? text-input-number text-io-read-line!)
           (only (tr7-ada strings) make-unbounded string-lower-bound)
@@ -204,7 +204,73 @@
                          "Get_Line: bounded string overflow")))
           (make-bounded-value max (string-copy line))))))
 
+(define (execute-text-io-get args env)
+  (let* ((named-file (calendar-split-named-arg-expr args 'file))
+         (named-item (calendar-split-named-arg-expr args 'item))
+         (positional (text-io-arg-positional-expressions args))
+         (count (length positional))
+         (file-expr #f)
+         (item-expr #f))
+    (cond
+      ((>= count 2)
+       (set! file-expr (car positional))
+       (set! item-expr (cadr positional)))
+      ((= count 1)
+       (cond
+         (named-file
+          (set! file-expr named-file)
+          (set! item-expr (car positional)))
+         (named-item
+          (set! item-expr named-item)
+          (set! file-expr (car positional)))
+         ((text-io-single-file-expression? (car positional) env)
+          (set! file-expr (car positional)))
+         (else
+          (set! item-expr (car positional)))))
+      (else
+       (set! file-expr named-file)
+       (set! item-expr named-item)))
+    (when named-file (set! file-expr named-file))
+    (when named-item (set! item-expr named-item))
+    (let* ((file (if file-expr
+                     (eval-expr file-expr env)
+                     *current-input-file*))
+           (location (eval-lvalue item-expr env))
+           (target (location-get location)))
+      (if (string? target)
+          (let loop ((i 0))
+            (when (< i (string-length target))
+              (let ((ch (let skip ()
+                          (let ((c (text-file-input-char file)))
+                            (cond
+                              ((not c)
+                               (raise (list 'ada-exception
+                                            (predefined-exception 'end_error)
+                                            "Get: end of file")))
+                              ((or (char=? c #\newline)
+                                   (char=? c (integer->char 12)))
+                               (skip))
+                              (else c))))))
+                (string-set! target i ch)
+                (loop (+ i 1)))))
+          (let ((ch (let skip ()
+                      (let ((c (text-file-input-char file)))
+                        (cond
+                          ((not c)
+                           (raise (list 'ada-exception
+                                        (predefined-exception 'end_error)
+                                        "Get: end of file")))
+                          ((or (char=? c #\newline)
+                               (char=? c (integer->char 12)))
+                           (skip))
+                          (else c))))))
+            (location-set! location ch)))
+      (text-file-sync-position! file)
+      #f)))
+
 (define (execute-text-io-get-line proc args env)
+  (if (string=? (builtin-name proc) "ada.text_io.get")
+      (execute-text-io-get args env)
   (let* ((data (builtin-data proc))
          (named-file (calendar-split-named-arg-expr args 'file))
          (named-item (calendar-split-named-arg-expr args 'item))
@@ -242,7 +308,7 @@
           (begin
             (location-set! (eval-lvalue item-expr env) value)
             #f)
-          value))))
+          value)))))
 
 (define (execute-get-line args env)
   (let* ((explicit-file (assoc-arg-expr args 'file 0))

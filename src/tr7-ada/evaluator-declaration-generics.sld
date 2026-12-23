@@ -1299,8 +1299,12 @@
              (vector-set! template 6 env))
            (let* ((frame (or (find-package-frame name)
                              (ada-internal-error "package body without spec")))
-                  (penv (package-scope-env frame name env)))
-             (apply-use-clauses! contexts frame env)
+                  (context-frame (make-frame))
+                  (base-env (package-scope-env frame name env))
+                  (penv (cons frame (cons context-frame (cdr base-env)))))
+             ;; Context use clauses of a package body are local to its body
+             ;; and must not leak into the package specification view.
+             (apply-use-clauses! contexts context-frame env)
              (exec-declarations decls penv)
              (mirror-package! name frame env)
              (let ((signal (execute-body stmts penv)))

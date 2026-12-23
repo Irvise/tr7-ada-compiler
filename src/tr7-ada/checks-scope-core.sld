@@ -376,7 +376,8 @@
     exception_message exception_name exception_occurrence exceptions expanded_name external_tag false file_mode
     file_type finalization find_token fixed float float_random float_type forward
     generator get get_line graphic_set handling head i identity
-    image imaginary in_file index index_non_blank insert inside integer
+    image imaginary in_file inout_file index index_non_blank insert inside integer
+    read write size set_index end_of_line flush tick
     interfaces internal_tag is_basic is_character is_in is_iso_646 is_open is_string
     is_subset iso_646 j latin_1 layout_error left length less_case_insensitive
     limited_controlled line line_length long_float long_integer lower_case_map maps max_image_width

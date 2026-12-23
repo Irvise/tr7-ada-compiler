@@ -25,6 +25,7 @@
     procedure-decls
     procedure-body
     procedure-env
+    procedure-set-env!
     procedure-forward?
     mark-primitive!
     procedure-primitive?
@@ -195,6 +196,7 @@
 (define (procedure-decls v) (vector-ref v 4))
 (define (procedure-body v) (vector-ref v 5))
 (define (procedure-env v) (vector-ref v 6))
+(define (procedure-set-env! v env) (vector-set! v 6 env))
 (define (procedure-forward? v)
   (and (procedure-value? v)
        (null? (procedure-decls v))
@@ -269,6 +271,8 @@
     ((string=? name "bounded.find_token") 'bounded-find-token)
     ((string=? name "ada.strings.unbounded.find_token")
      'unbounded-find-token)
+    ((string=? name "ada.text_io.get")
+     'text-io-get-line)
     ((string=? name "ada.text_io.get_line") 'get-line)
     ((string=? name "complex_io.put") 'complex-io-put)
     ((string=? name "complex_io.get") 'complex-io-get)

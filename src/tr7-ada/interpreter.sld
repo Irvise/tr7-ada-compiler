@@ -92,8 +92,11 @@
                           (ada-internal-error
                            (string-append "package body without spec: "
                                           (symbol->string name)))))
-               (penv (package-scope-env frame name env)))
-          (apply-use-clauses! contexts frame env)
+               (context-frame (make-frame))
+               (base-env (package-scope-env frame name env))
+               (penv (cons frame (cons context-frame (cdr base-env)))))
+          ;; Body context clauses are local to the package body.
+          (apply-use-clauses! contexts context-frame env)
           (let ((saved *private-scope*))
             (state-set-private-scope! #t)
             (guard (e (#t (state-set-private-scope! saved) (raise e)))
