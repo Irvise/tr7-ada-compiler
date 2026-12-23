@@ -1017,6 +1017,7 @@
                                                   (symbol->string (cadr formal))))
                                            ((eq? default 'box)
                                             (list 'name (cadr formal)))
+                                           ((pair? default) default)
                                            (else
                                             (list 'name default))))))))
                     (unless effective-spec

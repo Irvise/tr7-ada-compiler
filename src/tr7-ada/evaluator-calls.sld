@@ -481,6 +481,7 @@
                               (spec (generic-actual-expression spec))
                               ((eq? default 'box)
                                (list 'name (cadr formal)))
+                              ((pair? default) default)
                               (default (list 'name default))
                               (else (ada-internal-error
                                      "missing generic subprogram actual"))))

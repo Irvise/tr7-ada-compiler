@@ -113,7 +113,7 @@
            (default (if (accept-keyword! 'is)
                         (if (accept-op! "<>")
                             'box
-                            (parse-selected-name))
+                            (parse-expression))
                         #f)))
       (expect-value! ";")
       (list 'generic-subprogram-decl name is-function params ret default))))
