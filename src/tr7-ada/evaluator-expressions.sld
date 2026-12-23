@@ -76,7 +76,7 @@
           (only (tr7-ada names) dotted-name dotted-operator-suffix)
           (only (tr7-ada package-runtime) assoc-arg-expr execute-calendar-split execute-complex-io-get execute-complex-io-put execute-environment-variables-iterate execute-real-time-split execute-stc-set-false execute-stc-set-true execute-stc-suspend)
           (only (tr7-ada hooks) hook-invoke hook-set! make-hook)
-          (only (tr7-ada evaluator-types) access-type-accessibility-level access-type-owner-frame fresh-anonymous-type-name register-controlled-allocation! resolve-type-spec)
+          (only (tr7-ada evaluator-types) access-type-accessibility-level access-type-owner-frame fresh-anonymous-type-name register-controlled-allocation! resolve-type-spec subtype-ultimate-base)
           (only (tr7-ada evaluator-attributes) eval-attribute eval-attribute-base)
           (only (tr7-ada evaluator-lvalues) eval-lvalue)
           (only (tr7-ada evaluator-defaults) call-with-shared-aggregate-choice-cache default-value eval-aggregate infer-array-dimensions)
@@ -487,7 +487,8 @@
                  (else (loop (cdr lits) (+ i 1))))))
             (else
              (convert-value type
-                            (eval-expr-typed inner env type)
+                            (eval-expr-typed inner env
+                                             (subtype-ultimate-base type))
                             env #t)))))
        ((operator-call)
         (eval-operator-call (cadr expr) (caddr expr) env expected))

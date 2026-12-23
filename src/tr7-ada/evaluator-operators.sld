@@ -7,6 +7,7 @@
           boolean-array? call-procedure-with-values concat-values
           equality-type-names equality-value-dynamic-type eval-binary
           eval-unary find-user-equality-procedure infer-expression-type
+          predefined-universal-expected? universal-expression?
           modulus-for-type predefined-equality? set-evaluator-operators-hooks!)
   (import
           (scheme base)
@@ -510,11 +511,43 @@
        (eq? (type-name expected) 'integer)
        (equal? (scalar-low expected) min-integer)
        (equal? (scalar-high expected) max-integer)))
+(define (predefined-float-expected? expected)
+  (and expected
+       (scalar-type? expected)
+       (eq? (scalar-base expected) 'float)
+       (eq? (type-name expected) 'float)
+       (not (scalar-low expected))
+       (not (scalar-high expected))))
+(define (predefined-universal-expected? expected)
+  (or (predefined-integer-expected? expected)
+      (predefined-float-expected? expected)))
+(define (universal-expression? expr)
+  (cond
+    ((not (pair? expr)) #f)
+    ((memq (car expr) '(int real)) #t)
+    ((memq (car expr) '(unary operator-call))
+     (let ((op (cadr expr))
+           (args (caddr expr)))
+       (and (memq op '(+ - abs))
+            (pair? args)
+            (let loop ((as args))
+              (cond ((null? as) #t)
+                    ((and (pair? (car as))
+                          (memq (car (car as)) '(pos))
+                          (universal-expression? (cadr (car as))))
+                     (loop (cdr as)))
+                    (else #f))))))
+    ((eq? (car expr) 'binary)
+     (and (memq (cadr expr) '(+ - * / ** mod rem abs))
+          (universal-expression? (caddr expr))
+          (universal-expression? (cadddr expr))))
+    (else #f)))
 (define (user-binary-operator op left-expr right-expr env . expected-arg)
   (let ((expected (and (pair? expected-arg) (car expected-arg))))
     (if (or (not (memq op '(+ - * / ** abs mod rem & and or xor
                            = /= < <= > >=)))
-            (not *user-operator-defined?*))
+            (not *user-operator-defined?*)
+            )
         #f
         (let* ((proc (lookup-proc op env))
                (left-type (infer-expression-type left-expr env))
@@ -530,6 +563,27 @@
                                  (not (and (predefined-integer-expected? expected)
                                            (operator-rename-to-predefined?
                                             (car ps))))
+                                 (not (and (memq op '(+ - * / ** mod rem abs))
+                                           (predefined-universal-expected? expected)
+                                           (universal-expression? left-expr)
+                                           (universal-expression? right-expr)
+                                           (or (not expected)
+                                               (not (let ((ps (procedure-params
+                                                               (car ps))))
+                                                      (and (pair? ps)
+                                                           (pair? (cdr ps))
+                                                           (scalar-type?
+                                                            (caddr (car ps)))
+                                                           (scalar-type?
+                                                            (caddr (cadr ps)))
+                                                           (eq? (type-name
+                                                                 (caddr (car ps)))
+                                                                (type-name
+                                                                 expected))
+                                                           (eq? (type-name
+                                                                 (caddr (cadr ps)))
+                                                                (type-name
+                                                                 expected))))))))
                                  (let ((p1 (caddr (car (procedure-params (car ps)))))
                                        (p2 (caddr (cadr (procedure-params (car ps)))))
                                        (ret (procedure-return (car ps))))
@@ -912,15 +966,23 @@
   (let ((expected (and (pair? expected-arg) (car expected-arg))))
   (case op
     ((and-then)
-     (let ((left (eval-expr left-expr env)))
+     (let* ((expected (and expected
+                           (scalar-type? expected)
+                           (eq? (scalar-base expected) 'boolean)
+                           expected))
+            (left (eval-expr-typed left-expr env expected)))
        (if (not (boolean-value? left))
            (ada-internal-error "and then requires booleans"))
-       (if left (eval-expr right-expr env) #f)))
+       (if left (eval-expr-typed right-expr env expected) #f)))
     ((or-else)
-     (let ((left (eval-expr left-expr env)))
+     (let* ((expected (and expected
+                           (scalar-type? expected)
+                           (eq? (scalar-base expected) 'boolean)
+                           expected))
+            (left (eval-expr-typed left-expr env expected)))
        (if (not (boolean-value? left))
            (ada-internal-error "or else requires booleans"))
-       (if left #t (eval-expr right-expr env))))
+       (if left #t (eval-expr-typed right-expr env expected))))
     ((= /=)
      (eval-equality-operator op left-expr right-expr env))
     (else

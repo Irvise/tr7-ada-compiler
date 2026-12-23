@@ -468,4 +468,6 @@ Completed a second low-risk extraction/cleanup pass:
 - Used expected prefix types for attribute operands/results, restored
   user-defined operator renames in overload dispatch, and typed enum
   equality literals (`c87b07a`-`c87b07e`, `c87b32a`, `c87b14d`, `c87b44a`).
-- Expanded the verified Ada 83 subset from 448 to 497 tests on TR7 and Guile.
+- Preserved predefined universal operator resolution and used subtype base
+  types for qualified-expression operands (`c87b09c`, `c87b38a`).
+- Expanded the verified Ada 83 subset from 448 to 499 tests on TR7 and Guile.
