@@ -292,13 +292,13 @@
     ((procedure-value? proc)
      (and (formal-subprogram-profile-matches? formal proc env) proc))
     ((overload-set? proc)
-     (let loop ((ps (overload-set-procs proc)))
+     (let loop ((ps (overload-set-procs proc)) (found #f))
        (cond
-         ((null? ps) #f)
+         ((null? ps) found)
          ((and (procedure-value? (car ps))
                (formal-subprogram-profile-matches? formal (car ps) env))
-          (car ps))
-         (else (loop (cdr ps))))))
+          (loop (cdr ps) (car ps)))
+         (else (loop (cdr ps) found)))))
     (else #f)))
 (define (generic-type-actual-spec spec)
   (cond

@@ -1032,7 +1032,8 @@
                           "generic actual subprogram '"
                           (symbol->string (cadr formal))
                           "' does not match formal profile")))
-                    (define-proc! (cadr formal) proc (list formal-frame)))))
+                    (define-proc! (cadr formal) proc (list formal-frame))
+                    (define-proc! (cadr formal) proc (list frame)))))
                  ((package)
                   (unless actual-spec
                     (ada-internal-error "generic package actual count mismatch"))
@@ -1109,6 +1110,8 @@
                        (make-cell #f #f name) (list frame))
        (register-package-frame! name frame)
        (apply-use-clauses! (cadddr spec) frame env)
+       (seed-qualified-formal-procedures! (vector-ref template 1)
+                                          formal-frame formal-frame)
        (let* ((generic-name (vector-ref template 1))
               (aliased? (and (symbol? generic-name)
                              (not (eq? generic-name name)))))
@@ -1126,8 +1129,6 @@
        ;; The generic's own package name is visible inside its body and
        ;; denotes the current instance.  Mirror the qualified bindings into
        ;; the instance's formal frame so it stays local to this instance.
-       (seed-qualified-formal-procedures! (vector-ref template 1)
-                                          formal-frame formal-frame)
        (mirror-package! (vector-ref template 1) frame (list formal-frame))
        (when body-decls
          (let ((body-env

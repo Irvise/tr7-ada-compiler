@@ -511,4 +511,6 @@ Completed a second low-risk extraction/cleanup pass:
   against the common Boolean result type (`c87b33a`, `c87b42a`).
 - Resolved user-defined unary `NOT` overloads and operator-named generic
   actuals (`c67002a`, `c67002b`, `c67002c`, `c67002d`, `c67002e`).
-- Expanded the verified Ada 83 subset from 448 to 542 tests on TR7 and Guile.
+- Resolved generic formal subprogram qualification/visibility and scalar
+  equality redefinition rules (`c67005b`, `c67005d`).
+- Expanded the verified Ada 83 subset from 448 to 544 tests on TR7 and Guile.
