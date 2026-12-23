@@ -295,8 +295,14 @@
             (li (literal-index low))
             (hi (literal-index high)))
        (if (and li hi)
-           (begin
-             (if (or (< li (enum-low base)) (> hi (enum-high base)))
+           (let ((max-index (- (length (enum-literals base)) 1)))
+             ;; A null range is an empty subset and only its bounds must lie in
+             ;; the base type; a non-null range must also fit the parent.
+             (if (or (< li 0) (> li max-index)
+                     (< hi 0) (> hi max-index)
+                     (and (<= li hi)
+                          (or (< li (enum-low base))
+                              (> hi (enum-high base)))))
                  (raise-constraint! "subtype range is outside the base type"))
              (let ((result
                     (make-enum-subtype
