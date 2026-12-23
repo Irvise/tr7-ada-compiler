@@ -476,4 +476,6 @@ Completed a second low-risk extraction/cleanup pass:
   layout checks (`ce3810b`).
 - Supported entry-family member renames with formal-constraint substitution
   and Boolean-false family indices (`c85018a`, `c85018b`).
-- Expanded the verified Ada 83 subset from 448 to 503 tests on TR7 and Guile.
+- Stopped draining unrelated delayed selects at block exit so task masters
+  retain dependent tasks (`c94006a`).
+- Expanded the verified Ada 83 subset from 448 to 504 tests on TR7 and Guile.
