@@ -16,6 +16,20 @@
           )
   (begin
 
+(define *open-text-output-files* '())
+
+(define (register-open-output-file! file)
+  (unless (memq file *open-text-output-files*)
+    (set! *open-text-output-files*
+          (cons file *open-text-output-files*))))
+
+(define (unregister-open-output-file! file)
+  (set! *open-text-output-files*
+        (let loop ((fs *open-text-output-files*))
+          (cond ((null? fs) '())
+                ((eq? (car fs) file) (loop (cdr fs)))
+                (else (cons (car fs) (loop (cdr fs))))))))
+
 (define (require-open-text-file file where)
   (unless (and (text-file? file) (text-file-open? file))
     (raise (list 'ada-exception
@@ -225,6 +239,8 @@
                   (text-file-set-mode! file
                                        (enum-value-index mode))
                   (text-file-set-open! file #t)
+                  (when (not (= (enum-value-index mode) 0))
+                    (register-open-output-file! file))
                   (text-file-set-position! file 0)
                   (text-file-set-buffer! file "")
                   (text-file-set-lines! name '())
@@ -254,6 +270,15 @@
                                    (location-get
                                     (lookup-object 'name_error (list frame)))
                                    "Open: file does not exist")))
+                  (when (= mode-index 0)
+                    (for-each
+                     (lambda (f)
+                       (when (and (text-file? f)
+                                  (text-file-open? f)
+                                  (equal? (text-file-name f) name)
+                                  (not (= (text-file-mode f) 0)))
+                         (text-file-flush! f)))
+                     *open-text-output-files*))
                   (let ((lines (if (= mode-index 0)
                                    (host-file-lines name)
                                    (if (= mode-index 2)
@@ -264,6 +289,11 @@
                     (text-file-set-name! file name)
                     (text-file-set-mode! file mode-index)
                     (text-file-set-open! file #t)
+                    (if (= mode-index 0)
+                        (unregister-open-output-file! file)
+                        (register-open-output-file! file))
+                    (when (= mode-index 2)
+                      (register-open-output-file! file))
                     (text-file-set-position!
                      file (if (= mode-index 0) 0 (length lines)))
                     (text-file-set-buffer! file "")
@@ -285,6 +315,7 @@
                 (let ((file (require-open-text-file (car args) "Close")))
                   (text-file-flush! file)
                   (text-file-set-open! file #f)
+                  (unregister-open-output-file! file)
                   (when (eq? file *current-output-file*)
                     (state-set-current-output-file!
                      (location-get
@@ -314,6 +345,7 @@
                                    (cdr fs))
                                   (else (cons (car fs) (loop (cdr fs))))))))
                   (text-file-set-open! file #f)
+                  (unregister-open-output-file! file)
                   #f)))
      (list frame))
     (define-proc!
@@ -708,6 +740,13 @@
                                       (text-file? (car args)))
                                  (car args) *current-input-file*)))
                   (require-open-input-text-file file "Skip_Page")
+                  (when (and (text-file-input-offset file)
+                             (>= (text-file-input-offset file)
+                                 (string-length (text-file-input-text file)))
+                             (text-file-file-terminator? file))
+                    (raise (list 'ada-exception
+                                 (predefined-exception 'end_error)
+                                 "Skip_Page: at file terminator")))
                   (if (eq? (text-file-kind file) 'file)
                       (let* ((text (text-file-input-text file))
                              (offset (text-file-input-offset file))
@@ -751,20 +790,20 @@
                 (let* ((file (if (and (pair? args) (text-file? (car args)))
                                  (car args) *current-input-file*))
                        (_ (require-open-input-text-file file "End_Of_Page"))
-                       (lines (or (text-file-lines-view
-                                   (text-file-name file))
-                                  '()))
-                       (pos (text-file-position file))
+                       (text (text-file-input-text file))
                        (offset (text-file-input-offset file))
-                       (text (text-file-input-text file)))
-                  (or (>= pos (length lines))
-                      (>= offset (string-length text))
-                      (let ((line (list-ref lines pos)))
-                        (let scan ((j 0))
-                          (cond ((>= j (string-length line)) #f)
-                                ((char=? (string-ref line j)
-                                         (integer->char 12)) #t)
-                                (else (scan (+ j 1))))))))))
+                       (n (string-length text)))
+                  (cond
+                    ((>= offset n) #t)
+                    ((char=? (string-ref text offset) (integer->char 12)) #t)
+                    ((char=? (string-ref text offset) #\newline)
+                     (let loop ((i (+ offset 1)))
+                       (cond
+                         ((>= i n) #t)
+                         ((char=? (string-ref text i) (integer->char 12)) #t)
+                         ((char=? (string-ref text i) #\newline) (loop (+ i 1)))
+                         (else #f))))
+                    (else #f)))))
      (list frame))
     (define-proc!
      '=
@@ -811,6 +850,9 @@
                       (host-write-text-file name '() ""))
                     (text-file-set-mode! file mode-index)
                     (text-file-set-open! file #t)
+                    (if (= mode-index 0)
+                        (unregister-open-output-file! file)
+                        (register-open-output-file! file))
                     (text-file-set-position!
                      file (if (= mode-index 0) 0 (length lines)))
                     (text-file-set-buffer! file "")

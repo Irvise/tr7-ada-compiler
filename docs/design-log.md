@@ -441,4 +441,7 @@ Completed a second low-risk extraction/cleanup pass:
   preserving slice bounds; reworked Get_Line to read from the live input
   position with correct Last/remainder handling, null-item behavior, and
   end-of-file/file-terminator semantics; added Get/Put/Put_Line open checks.
-- Expanded the verified Ada 83 subset from 448 to 472 tests on TR7 and Guile.
+- Fixed Text_IO shared-external-file behavior by flushing matching open output
+  files before an In_File open, and corrected End_Of_Page/Skip_Page page and
+  file terminator handling for input files.
+- Expanded the verified Ada 83 subset from 448 to 476 tests on TR7 and Guile.
