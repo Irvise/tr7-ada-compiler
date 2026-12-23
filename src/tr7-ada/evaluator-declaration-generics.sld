@@ -10,9 +10,9 @@
           (srfi 69)
           (only (tr7-ada util) ada-internal-error cadddr caddr cddddr package-parent-name replace-dotted-first-component)
           (only (tr7-ada state) *generic-formal-type-names* *generic-subprogram-formals* *package-aliases* *package-instance-origins* state-set-generic-subprogram-formals! state-set-package-aliases! state-set-package-instance-origins!)
-          (only (tr7-ada values) any builtin make-cell make-procedure overload-set-procs overload-set? procedure-forward? procedure-params procedure-return procedure-value? type-name)
+          (only (tr7-ada values) any builtin location-get make-cell make-procedure overload-set-procs overload-set? procedure-forward? procedure-params procedure-return procedure-value? type-name)
           (only (tr7-ada types) access-type-designated access-type? make-access-type make-private-type record-value-set-constrained! record-value?)
-          (only (tr7-ada env) apply-use-clauses! define-in-frame! define-object! define-proc! define-type! expand-package-alias find-package-frame frame-lookup-entry import-package! lookup-proc lookup-type make-frame mirror-package! package-parent-name package-scope-env register-package-frame! remove-qualified-bindings! symbol-last-suffix)
+          (only (tr7-ada env) apply-use-clauses! define-in-frame! define-object! define-proc! define-type! expand-package-alias find-package-frame frame-lookup-entry import-package! lookup-object lookup-proc lookup-type make-frame mirror-package! package-parent-name package-scope-env register-package-frame! remove-qualified-bindings! symbol-last-suffix)
           (only (tr7-ada numerics) install-complex-types-package! install-discrete-random-package!)
           (only (tr7-ada element-io) install-element-io-package!)
           (only (tr7-ada text-io) install-numeric-io-package!)
@@ -1186,6 +1186,14 @@
             (frame (make-frame))
             (penv (package-scope-env frame name env)))
        (register-package-frame! name frame)
+       (let* ((label-location (lookup-object '$block-label env))
+              (label (and label-location (location-get label-location))))
+         (when (symbol? label)
+           (register-package-frame!
+            (string->symbol
+             (string-append (symbol->string label) "."
+                            (symbol->string name)))
+            frame)))
        (apply-use-clauses! contexts frame env)
        (exec-declarations decls penv)
        (mirror-package! name frame env)))

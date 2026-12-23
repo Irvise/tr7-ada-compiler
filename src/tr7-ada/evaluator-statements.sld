@@ -752,6 +752,8 @@
                  (saved-level (current-accessibility-level)))
              (set-accessibility-level! (+ saved-level 1))
              (let ((block-env (cons frame env)))
+               (define-object! '$block-label
+                               (make-cell #f #f label) block-env)
                (let ((signal
                       (guard (e (#t
                                  (set-accessibility-level! saved-level)

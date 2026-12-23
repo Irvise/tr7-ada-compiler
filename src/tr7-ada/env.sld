@@ -355,8 +355,20 @@
 
 
 (define (find-package-frame name)
-  (let ((entry (assq name *package-frames*)))
-    (and entry (cdr entry))))
+  (let* ((name (or (expand-package-alias name) name))
+         (entry (assq name *package-frames*)))
+    (if entry
+        (cdr entry)
+        ;; Allow a child package name such as Parent.Child only when the
+        ;; parent prefix resolves as a package and the leaf name is a
+        ;; registered package.  This supports nested packages and package
+        ;; renames without letting arbitrary Foo.Bar aliases match Bar.
+        (let ((parent (package-parent-name name))
+              (suffix (symbol-last-suffix name)))
+          (and parent suffix
+               (let ((parent-frame (find-package-frame parent))
+                     (child-entry (assq suffix *package-frames*)))
+                 (and parent-frame child-entry (cdr child-entry))))))))
 
 (define (register-package-frame! name frame)
   (state-set-package-frames! (cons (cons name frame) *package-frames*)))
