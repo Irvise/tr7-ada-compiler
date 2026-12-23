@@ -492,4 +492,6 @@ Completed a second low-risk extraction/cleanup pass:
   (`c87b03a`) and added verified `c85005a`-`c85005e`.
 - Typed integer range-definition bounds as integral so overloaded bounds
   select predefined operators (`c87b05a`).
-- Expanded the verified Ada 83 subset from 448 to 523 tests on TR7 and Guile.
+- Preferred matching overloaded functions over incompatible enumeration-
+  literal homographs in expected-type contexts (`c87b31a`).
+- Expanded the verified Ada 83 subset from 448 to 524 tests on TR7 and Guile.

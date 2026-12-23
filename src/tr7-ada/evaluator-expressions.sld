@@ -395,11 +395,32 @@
                          (and (enum-value? value)
                               (eq? (enum-base-name
                                     (enum-value-type value))
-                                   base-expected)))))
+                                   base-expected))))
+                   (let ((value (location-get location)))
+                     (or (not (enum-value? value))
+                         (not expected)
+                         (and (enum-type? expected)
+                              (eq? (enum-base-name
+                                    (enum-value-type value))
+                                   base-expected))
+                         (not (lookup-proc name env)))))
               (location-get location))
              ((and literal-found?
                    (not (eq? (nearest-name-kind name env) 'proc)))
               literal-value)
+             ((and expected (lookup-proc name env)
+                   (or (not location)
+                       (and (not (eq? (nearest-name-kind name env) 'proc))
+                            (let ((value (location-get location)))
+                              (and (enum-value? value)
+                                   (not (and (enum-type? expected)
+                                             (eq? (enum-base-name
+                                                   (enum-value-type value))
+                                                  base-expected))))))))
+              (nullary-function-call
+               (select-overload-for-expected
+                (lookup-proc name env) expected)
+               env))
              ((and location (not (eq? (nearest-name-kind name env) 'proc)))
               (location-get location))
              ((and expected (lookup-proc name env))
