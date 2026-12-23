@@ -566,13 +566,18 @@
           (saved-entry *current-task-entry*)
           (saved-return *task-return*)
           (profile (and (pair? profile-arg) (car profile-arg)))
+          (args-exclude-index?
+           (and (pair? profile-arg) (pair? (cdr profile-arg))
+                (cadr profile-arg)))
           (caller-priority (current-active-priority)))
       (let ((result
              (call/cc
               (lambda (caller)
                 (state-set-task-return! caller)
                 (state-set-current-task! task)
-                (state-set-current-task-entry! (list entry-name index args caller-env caller-priority profile))
+                (state-set-current-task-entry!
+                 (list entry-name index args caller-env
+                       caller-priority profile args-exclude-index?))
                 (let ((resume (task-value-resume task)))
                   (task-value-set-waiting! task #f)
                   (if resume
@@ -766,11 +771,15 @@
            (clear-task-wait! *current-task*)
            (let ((caller-priority
                   (and (>= (length *current-task-entry*) 5)
-                       (list-ref *current-task-entry* 4))))
+                       (list-ref *current-task-entry* 4)))
+                 (args-exclude-index?
+                  (and (>= (length *current-task-entry*) 7)
+                       (list-ref *current-task-entry* 6))))
              (let ((signal
                     (run-accept-with-priority
                      stmt env args caller-env caller-priority
-                     (not call-index))))
+                     (and (not args-exclude-index?)
+                          (not call-index)))))
                (yield-current-task! #f)
                signal))))))))
 (define (activate-task! task)

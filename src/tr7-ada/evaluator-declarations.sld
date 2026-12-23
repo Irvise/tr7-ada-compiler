@@ -21,7 +21,7 @@
           (only (tr7-ada state) *assert-check-policy* *controlled-objects* *dynamic-predicate-policy* *static-predicate-policy* *suppress-predicate-checks* state-set-assert-check-policy! state-set-controlled-objects! state-set-dynamic-predicate-policy! state-set-static-predicate-policy! state-set-suppress-predicate-checks!)
           (only (tr7-ada exact-numbers) exact-rational?)
           (only (tr7-ada values) any boolean-value? bounded-max bounded-value? builtin? exact-integer-value? flonum-value? location-get make-cell make-exception-object make-overload-set make-procedure mark-primitive! max-integer min-integer overload-set-procs overload-set? procedure-body procedure-complete! procedure-env procedure-forward? procedure-set-env! procedure-primitive-type procedure-return procedure-value? type-name)
-          (only (tr7-ada types) access-value-type access-value? array-value-type array-value? container-cursor-value-type container-cursor-value? container-vector-value-type container-vector-value? enum-literals enum-type? enum-value-type enum-value? make-scalar-type make-string-type protected-value-type protected-value? record-fields record-type-constrained? record-type? record-value-set-constrained! record-value-type record-value? string-high string-low string-type? task-value?)
+          (only (tr7-ada types) access-value-type access-value? array-value-type array-value? container-cursor-value-type container-cursor-value? container-vector-value-type container-vector-value? enum-literals enum-type? enum-value-type enum-value? make-scalar-type make-string-type protected-value-type protected-value? record-fields record-type-constrained? record-type? record-value-set-constrained! record-value-type record-value? string-high string-low string-type? task-type-entries task-type? task-value-type task-value?)
           (only (tr7-ada env) define-object! define-proc! expand-package-alias find-package-frame frame-slot import-package! import-visible-binding! lookup-object lookup-proc lookup-proc-local lookup-type package-parent-name procedure-profile-matches? symbol-last-suffix)
           (only (tr7-ada simple-packages) set-current-priority! tag-value?)
           (only (tr7-ada numerics) imaginary-value-type imaginary-value? random-generator-type random-generator? random-state-type random-state?)
@@ -31,6 +31,7 @@
           (only (tr7-ada controlled) controlled-tree-operation!)
           (only (tr7-ada names) dotted-operator-suffix)
           (only (tr7-ada hooks) hook-invoke hook-set! make-hook)
+          (only (tr7-ada tasking) task-value-from-value)
           (only (tr7-ada evaluator-types) resolve-type-spec)
           (only (tr7-ada evaluator-lvalues) eval-lvalue)
           (only (tr7-ada evaluator-defaults) default-value)
@@ -157,6 +158,43 @@
     ((function-result-initializer-expression? init env) #f)
     (else 'adjust)))
 
+(define (find-task-entry-declaration type entry-name)
+  (let ((entries (and (pair? type) (task-type? type)
+                      (task-type-entries type))))
+    (let loop ((items (if (list? entries) entries '())))
+      (cond ((null? items) #f)
+            ((and (pair? (car items))
+                  (eq? (car (car items)) 'entry-decl)
+                  (eq? (cadr (car items)) entry-name))
+             (car items))
+            (else (loop (cdr items)))))))
+(define (task-entry-rename-descriptor target-name env)
+  (let* ((family? (and (pair? target-name)
+                       (eq? (car target-name) 'entry-family-rename)))
+         (raw-name (if family? (cadr target-name) target-name))
+         (prefix (and (symbol? raw-name) (package-parent-name raw-name)))
+         (suffix (and prefix (symbol-last-suffix raw-name)))
+         (location (and prefix (lookup-object prefix env)))
+         (task (and location (task-value-from-value (location-get location))))
+         (type (and task (task-value-type task)))
+         (entry (and type suffix
+                     (find-task-entry-declaration type suffix)))
+         (params (and entry
+                      (guard (e (#t #f))
+                        (resolve-params (cadddr entry) env)))))
+    (and task entry
+         (list task suffix
+               (and family? (eval-expr (caddr target-name) env))
+               params))))
+(define (merge-rename-params params target-params)
+  (if (or (not target-params)
+          (not (= (length params) (length target-params))))
+      params
+      (map (lambda (param target)
+             (list (car param) (cadr param) (caddr target)
+                   (cadddr param)))
+           params target-params)))
+
 (define (exec-declaration decl env)
   (let ((tag (car decl)))
     (cond
@@ -244,11 +282,19 @@
             (ret (let ((r (car (cddddr decl))))
                    (if r (resolve-type-spec r env) #f)))
             (target-name (list-ref decl 5))
+            (entry-rename (task-entry-rename-descriptor target-name env))
+            (params (if entry-rename
+                        (merge-rename-params params (cadddr entry-rename))
+                        params))
             (prefixed
              (and (symbol? target-name)
                   (prefixed-view-bound-procedure
                    target-name env (list params ret))))
-            (target (or (and (pair? target-name)
+            (target (or (and entry-rename
+                             (list 'task-entry-rename-object
+                                   (car entry-rename) (cadr entry-rename)
+                                   (caddr entry-rename)))
+                        (and (pair? target-name)
                              (eq? (car target-name) 'char)
                              (list 'literal-rename target-name))
                         (compatible-rename-target

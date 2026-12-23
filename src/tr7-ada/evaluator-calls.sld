@@ -1078,6 +1078,23 @@
                  (call-task-entry task (cadr target) index
                                   call-args caller-env))))
           ((and (pair? target)
+                (eq? (car target) 'task-entry-rename-object))
+           (let* ((task (cadr target))
+                  (entry-name (caddr target))
+                  (index (and (>= (length target) 4)
+                              (list-ref target 3)))
+                  (frame (make-frame))
+                  (copy-outs (bind-arguments! proc arg-asts caller-env frame))
+                  (call-env (cons frame (procedure-env proc)))
+                  (forward-args
+                   (map (lambda (p)
+                          (list 'pos (list 'name (car p))))
+                        (procedure-params proc)))
+                  (result (call-task-entry task entry-name index
+                                           forward-args call-env #f #t)))
+             (perform-argument-copy-outs! copy-outs)
+             result))
+          ((and (pair? target)
                 (eq? (car target) 'task-entry-rename))
            (let* ((location (lookup-object (cadr target) caller-env))
                   (task-value (and location (location-get location)))

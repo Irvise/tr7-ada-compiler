@@ -61,7 +61,15 @@
        (string->symbol
         (string-downcase
          (if (symbol? value) (symbol->string value) value))))
-      (else (parse-selected-name)))))
+      (else
+       (let ((name (parse-selected-name)))
+         (if (peek-value? "(")
+             (begin
+               (advance-token!)
+               (let ((index (parse-expression)))
+                 (expect-value! ")")
+                 (list 'entry-family-rename name index)))
+             name))))))
 
 (define (parse-subprogram)
   (let ((is-function (peek-keyword? 'function)))

@@ -474,4 +474,6 @@ Completed a second low-risk extraction/cleanup pass:
   arithmetic and explicit renames (`c87b40a`).
 - Fixed Fixed_IO zero-fraction formatting and explicit Fore/Aft precision
   layout checks (`ce3810b`).
-- Expanded the verified Ada 83 subset from 448 to 501 tests on TR7 and Guile.
+- Supported entry-family member renames with formal-constraint substitution
+  and Boolean-false family indices (`c85018a`, `c85018b`).
+- Expanded the verified Ada 83 subset from 448 to 503 tests on TR7 and Guile.
