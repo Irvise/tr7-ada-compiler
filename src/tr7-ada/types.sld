@@ -41,6 +41,8 @@
     make-discriminated-record-type
     make-specialized-record-type
     make-record-full
+    make-deferred-constraint-error
+    deferred-constraint-error?
     make-private-type
     private-type?
     private-type-discriminants
@@ -274,6 +276,10 @@
   (list 'record name fields '() #f constraints))
 (define (make-record-full name fields discriminants variants constraints)
   (list 'record name fields discriminants variants constraints))
+(define (make-deferred-constraint-error name)
+  (list 'deferred-constraint-error name))
+(define (deferred-constraint-error? t)
+  (and (pair? t) (eq? (car t) 'deferred-constraint-error)))
 (define (make-private-type name . discriminants)
   (list 'private name (if (pair? discriminants) (car discriminants) '())))
 (define (private-type? t) (and (pair? t) (eq? (car t) 'private)))

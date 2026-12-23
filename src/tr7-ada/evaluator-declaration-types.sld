@@ -20,7 +20,7 @@
           (only (tr7-ada representations) inherit-type-representations! set-type-representation!)
           (only (tr7-ada names) dotted-name)
           (only (tr7-ada hooks) hook-invoke hook-set! make-hook)
-          (only (tr7-ada evaluator-types) access-type-owner-frame install-static-predicates! record-derived-type-parent! register-access-type-level! register-access-type-owner! resolve-index-definition resolve-type-spec type-default-value)
+          (only (tr7-ada evaluator-types) access-type-owner-frame clear-derived-type-parent! install-static-predicates! record-derived-type-parent! register-access-type-level! register-access-type-owner! resolve-index-definition resolve-type-spec type-default-value)
           (only (tr7-ada evaluator-defaults) finalize-deferred-constrained-types!)
           (only (tr7-ada evaluator-calls) derive-from-type! derive-primitive-subprograms!)
           (only (tr7-ada evaluator-expressions) choose-complete-procedure eval-expr eval-operator-call eval-procedure-call)
@@ -124,11 +124,90 @@
                  (eval-expr expr env))))
           (else (eval-expr expr env))))))
 
+(define (expr-references-discriminant? expr names)
+  (cond
+    ((and (pair? expr) (eq? (car expr) 'name)
+          (memq (cadr expr) names))
+     #t)
+    ((pair? expr)
+     (or (expr-references-discriminant? (car expr) names)
+         (expr-references-discriminant? (cdr expr) names)))
+    (else #f)))
+
+(define (prepare-constraint-expression expr names env)
+  (cond
+    ((not (expr-references-discriminant? expr names))
+     (if (pair? expr)
+         (list 'pre-evaluated (eval-expr expr env))
+         expr))
+    ((and (pair? expr)
+          (memq (car expr) '(name char int real string bool null-literal)))
+     expr)
+    ((pair? expr)
+     (cons (car expr)
+           (map (lambda (sub) (prepare-constraint-expression sub names env))
+                (cdr expr))))
+    (else expr)))
+
+(define (prepare-constraint c names env)
+  (cond
+    ((and (pair? c) (eq? (car c) 'range))
+     (list 'range
+           (prepare-constraint-expression (cadr c) names env)
+           (prepare-constraint-expression (caddr c) names env)))
+    ((and (pair? c) (eq? (car c) 'typed-range))
+     (list 'typed-range (cadr c)
+           (prepare-constraint-expression (caddr c) names env)
+           (prepare-constraint-expression (car (cdddr c)) names env)))
+    ((and (pair? c) (eq? (car c) 'named-constraint))
+     (list 'named-constraint (cadr c)
+           (prepare-constraint-expression (caddr c) names env)))
+    (else (prepare-constraint-expression c names env))))
+
+(define (prepare-field-type-spec spec names env)
+  (cond
+    ((and (pair? spec) (eq? (car spec) 'constrained-array))
+     (list 'constrained-array (cadr spec)
+           (map (lambda (c) (prepare-constraint c names env))
+                (caddr spec))))
+    ((and (pair? spec) (eq? (car spec) 'range-type))
+     (list 'range-type (cadr spec)
+           (prepare-constraint-expression (caddr spec) names env)
+           (prepare-constraint-expression (car (cdddr spec)) names env)))
+    ((and (pair? spec) (eq? (car spec) 'range-type-expr))
+     (list 'range-type-expr (cadr spec)
+           (prepare-constraint-expression (caddr spec) names env)))
+    ((and (pair? spec) (eq? (car spec) 'not-null-spec))
+     (list 'not-null-spec (prepare-field-type-spec (cadr spec) names env)))
+    ((and (pair? spec) (eq? (car spec) 'access-spec))
+     (list 'access-spec (prepare-field-type-spec (cadr spec) names env)))
+    (else spec)))
+
+(define (prepare-record-field field names env)
+  (list (car field)
+        (prepare-field-type-spec (cadr field) names env)
+        (if (>= (length field) 3) (caddr field) #f)))
+
+(define (prepare-record-fields fields names env)
+  (map (lambda (field) (prepare-record-field field names env)) fields))
+
+(define (prepare-record-variants variants names env)
+  (if (not variants)
+      #f
+      (let ((disc (car variants))
+            (alts (cadr variants)))
+        (list disc
+              (map (lambda (alt)
+                     (cons (car alt)
+                           (prepare-record-fields (cdr alt) names env)))
+                   alts)))))
+
 (define (exec-types-declaration decl env)
   (case (car decl)
 ((type-decl)
      (let* ((name (cadr decl))
             (raw-def (caddr decl))
+            (_ (clear-derived-type-parent! name))
             (limited? (and (pair? raw-def)
                            (eq? (car raw-def) 'limited-def)))
             (def (if limited? (cadr raw-def) raw-def))
@@ -262,8 +341,12 @@
                                           (make-field-default (caddr field) env type)
                                           (make-field-default #f env type)))))
                             fields))
-                      (make-discriminated-record-type
-                       name fields discriminants variants))))
+                      (let ((disc-names (map car discriminants)))
+                        (make-discriminated-record-type
+                         name
+                         (prepare-record-fields fields disc-names env)
+                         discriminants
+                         (prepare-record-variants variants disc-names env))))))
                ((record-extension-def)
                 (let* ((base (resolve-type-spec (cadr def) env))
                        (new-fields (caddr def))
@@ -325,9 +408,12 @@
                                           (make-field-default (caddr field) env type)
                                           (make-field-default #f env type)))))
                             fields))
-                      (make-discriminated-record-type
-                       name fields discriminants
-                       variants))))
+                      (let ((disc-names (map car discriminants)))
+                        (make-discriminated-record-type
+                         name
+                         (prepare-record-fields fields disc-names env)
+                         discriminants
+                         (prepare-record-variants variants disc-names env))))))
                ((derived-def)
                 (let* ((base (resolve-type-spec (cadr def) env))
                        (digits (let ((d (and (caddr def)

@@ -66,7 +66,7 @@
           (only (tr7-ada exact-numbers) exact-rational?)
           (only (tr7-ada numeric-support) asan-flonum)
           (only (tr7-ada values) any boolean-value? builtin-function builtin-kind builtin? current-accessibility-level exact-integer-value? exception-object? flonum-value? location-get location-set! make-cell make-overload-set overload-set-procs overload-set? procedure-body procedure-name procedure-params procedure-primitive? procedure-return procedure-value? raise-constraint! type-name)
-          (only (tr7-ada types) access-type-designated access-type? access-value? array-base-name array-element-type array-index-name array-type-dims array-type? array-value-dims array-value-elems array-value-type array-value? character-array-type? class-wide-base class-wide-type? container-vector-value? dereference-access dim-unbounded? enum-base-name enum-char-value enum-literals enum-type? enum-value-type enum-value? make-access-type make-access-value make-array-type-dims make-array-value-dims make-enum-value make-record-value null-access private-type? protected-type? record-constraints record-type? record-value? scalar-base scalar-type? string->character-array string-type? task-type? task-value?)
+          (only (tr7-ada types) access-type-designated access-type? access-value? array-base-name array-element-type array-index-name array-type-dims array-type? array-value-dims array-value-elems array-value-type array-value? character-array-type? class-wide-base class-wide-type? container-vector-value? deferred-constraint-error? dereference-access dim-unbounded? enum-base-name enum-char-value enum-literals enum-type? enum-value-type enum-value? make-access-type make-access-value make-array-type-dims make-array-value-dims make-enum-value make-record-value null-access private-type? protected-type? record-constraints record-type? record-value? scalar-base scalar-type? string->character-array string-type? task-type? task-value?)
           (only (tr7-ada env) define-object! lookup-object lookup-proc lookup-type make-frame nearest-name-kind)
           (only (tr7-ada strings) character-set-binary character-set-value?)
           (only (tr7-ada runtime-values) compare-values comparison-value controlled-contains? copy-value record-is-covered? require-type type-accepts?)
@@ -181,6 +181,8 @@
      (location-get (cadr expr)))
     ((and (pair? expr) (eq? (car expr) 'pref-access))
      (cadr expr))
+    ((and (pair? expr) (eq? (car expr) 'pre-evaluated))
+     (cadr expr))
     ((exact-integer-value? expr)
      (if (and expected (scalar-type? expected))
          (case (scalar-base expected)
@@ -244,6 +246,7 @@
                      (access-type-designated expected)))
                (declared-type
                 (if (and expected-designated
+                         (not (deferred-constraint-error? declared-type))
                          (or (private-type? declared-type)
                              (and (not (record-type? declared-type))
                                   (not (protected-type? declared-type))

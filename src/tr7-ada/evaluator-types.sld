@@ -2,7 +2,7 @@
 ;;; predicate helpers, using evaluator hooks to avoid import cycles.
 (define-library (tr7-ada evaluator-types)
   (export access-type-accessibility-level access-type-owner-frame
-          check-runtime-predicates! derived-type-parent
+          check-runtime-predicates! clear-derived-type-parent! derived-type-parent
           fresh-anonymous-type-name install-static-predicates!
           install-task-discriminants! record-derived-type-parent!
           register-access-type-level! register-access-type-owner!
@@ -24,7 +24,7 @@
           (only (tr7-ada exact-numbers) exact-rational->flonum exact-rational?)
           (only (tr7-ada numeric-support) coerce-integral-exact)
           (only (tr7-ada values) boolean-value? current-accessibility-level exact-integer-value? location-type make-cell max-integer number-value? raise-assertion! raise-constraint! symbol-append type-name)
-          (only (tr7-ada types) access-type-designated access-type? array-base-name array-element-type array-index-name array-type-dims array-type? container-vector-type-bounded? container-vector-type-element container-vector-type-eq container-vector-type-first container-vector-type-index container-vector-type? enum-base-name enum-high enum-literals enum-low enum-type? enum-value-index enum-value? make-access-type make-array-type-dims make-class-wide-type make-container-vector-type make-enum-subtype make-enum-value make-private-type make-scalar-float-full make-scalar-type-constrained make-specialized-record-type make-string-type make-task-type private-type-discriminants private-type? protected-type? record-discriminants record-type? scalar-base scalar-base-delta scalar-base-digits scalar-base-high scalar-base-low scalar-delta scalar-digits scalar-high scalar-low scalar-type? string-type? task-type-constraints task-type-discriminants task-type-entries task-type-name task-type? record-fields)
+          (only (tr7-ada types) access-type-designated access-type? array-base-name array-element-type array-index-name array-type-dims array-type? container-vector-type-bounded? container-vector-type-element container-vector-type-eq container-vector-type-first container-vector-type-index container-vector-type? enum-base-name enum-high enum-literals enum-low enum-type? enum-value-index enum-value? make-access-type make-array-type-dims make-class-wide-type make-deferred-constraint-error deferred-constraint-error? make-container-vector-type make-enum-subtype make-enum-value make-private-type make-scalar-float-full make-scalar-type-constrained make-specialized-record-type make-string-type make-task-type private-type-discriminants private-type? protected-type? record-discriminants record-type? scalar-base scalar-base-delta scalar-base-digits scalar-base-high scalar-base-low scalar-delta scalar-digits scalar-high scalar-low scalar-type? string-type? task-type-constraints task-type-discriminants task-type-entries task-type-name task-type? record-fields)
           (only (tr7-ada env) define-object! lookup-object lookup-type make-frame symbol-last-suffix)
           (only (tr7-ada runtime-values) require-type)
           (only (tr7-ada hooks) hook-invoke hook-set! make-hook)
@@ -67,6 +67,12 @@
 (define (derived-type-parent name)
   (let ((entry (assq name *derived-type-parents*)))
     (and entry (cdr entry))))
+(define (clear-derived-type-parent! name)
+  (state-set-derived-type-parents!
+   (let loop ((es *derived-type-parents*) (acc '()))
+     (cond ((null? es) (reverse acc))
+           ((eq? (caar es) name) (loop (cdr es) acc))
+           (else (loop (cdr es) (cons (car es) acc)))))))
 (define (type-name-compatible? expected actual)
   (or (eq? expected actual)
       (eq? expected (derived-type-parent actual))))
@@ -201,17 +207,25 @@
         (ada-internal-error "too many discriminant constraints"))
     (let loop ((ds discs) (pos-index 0) (bindings '()))
       (if (null? ds)
-          (let ((result
-                 (make-specialized-record-type
-                  (type-name base)
-                  (append
-                   (reverse
-                    (map (lambda (b)
-                           (list (car b) (cadr b) (caddr b)))
-                         bindings))
-                   (concrete-record-fields base env2))
-                  (reverse (map (lambda (b) (cons (car b) (caddr b)))
-                                bindings)))))
+          (let* ((concrete
+                  (guard (e ((and (pair? e) (eq? (car e) 'ada-exception))
+                             (make-deferred-constraint-error
+                              (type-name base))))
+                    (concrete-record-fields base env2)))
+                 (discriminant-fields
+                  (reverse
+                   (map (lambda (b)
+                          (list (car b) (cadr b) (caddr b)))
+                        bindings)))
+                 (result
+                  (if (deferred-constraint-error? concrete)
+                      concrete
+                      (make-specialized-record-type
+                       (type-name base)
+                       (append discriminant-fields concrete)
+                       (reverse (map (lambda (b)
+                                       (cons (car b) (caddr b)))
+                                     bindings))))))
             (unless (assq result *record-specialized-from*)
               (state-set-record-specialized-from! (cons (cons result base) *record-specialized-from*)))
             (let ((entry (assq base *type-qualified-names*)))
