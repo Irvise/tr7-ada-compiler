@@ -32,7 +32,9 @@
   (begin
 
 (define *activate-tasks-in-frame!-hook* (make-hook "evaluator-statements activate-tasks-in-frame!"))
+(define *abort-task-expression!-hook* (make-hook "evaluator-statements abort-task-expression!"))
 (define *array-canonical-offsets-hook* (make-hook "evaluator-statements array-canonical-offsets"))
+(define *await-tasks-in-frame!-hook* (make-hook "evaluator-statements await-tasks-in-frame!"))
 (define *bound-in-index-subtype?-hook* (make-hook "evaluator-statements bound-in-index-subtype?"))
 (define *case-parsed-choice-matches?-hook* (make-hook "evaluator-statements case-parsed-choice-matches?"))
 (define *case-selector-type-hook* (make-hook "evaluator-statements case-selector-type"))
@@ -51,8 +53,10 @@
 (define *run-deferred-tasks!-hook* (make-hook "evaluator-statements run-deferred-tasks!"))
 (define *yield-current-task!-hook* (make-hook "evaluator-statements yield-current-task!"))
 
+(define (abort-task-expression! expr env) (hook-invoke *abort-task-expression!-hook* expr env))
 (define (activate-tasks-in-frame! frame) (hook-invoke *activate-tasks-in-frame!-hook* frame))
 (define (array-canonical-offsets array) (hook-invoke *array-canonical-offsets-hook* array))
+(define (await-tasks-in-frame! frame) (hook-invoke *await-tasks-in-frame!-hook* frame))
 (define (bound-in-index-subtype? value index-type) (hook-invoke *bound-in-index-subtype?-hook* value index-type))
 (define (case-parsed-choice-matches? choice value selector-type env) (hook-invoke *case-parsed-choice-matches?-hook* choice value selector-type env))
 (define (case-selector-type expr value env) (hook-invoke *case-selector-type-hook* expr value env))
@@ -71,9 +75,11 @@
 (define (run-deferred-tasks! parent) (hook-invoke *run-deferred-tasks!-hook* parent))
 (define (yield-current-task! . args) (apply hook-invoke *yield-current-task!-hook* args))
 
-(define (set-evaluator-statements-hooks! activate-tasks-in-frame! array-canonical-offsets bound-in-index-subtype? case-parsed-choice-matches? case-selector-type clear-task-wait! dim-null-range? drain-runnable-tasks! eval-expr eval-expr-typed eval-name exec-declarations execute-accept-stmt execute-select-stmt finalize-task-frame! register-string-bound-for-type! resume-suspended-tasks! run-deferred-tasks! yield-current-task!)
+(define (set-evaluator-statements-hooks! abort-task-expression! activate-tasks-in-frame! array-canonical-offsets await-tasks-in-frame! bound-in-index-subtype? case-parsed-choice-matches? case-selector-type clear-task-wait! dim-null-range? drain-runnable-tasks! eval-expr eval-expr-typed eval-name exec-declarations execute-accept-stmt execute-select-stmt finalize-task-frame! register-string-bound-for-type! resume-suspended-tasks! run-deferred-tasks! yield-current-task!)
+  (hook-set! *abort-task-expression!-hook* abort-task-expression!)
   (hook-set! *activate-tasks-in-frame!-hook* activate-tasks-in-frame!)
   (hook-set! *array-canonical-offsets-hook* array-canonical-offsets)
+  (hook-set! *await-tasks-in-frame!-hook* await-tasks-in-frame!)
   (hook-set! *bound-in-index-subtype?-hook* bound-in-index-subtype?)
   (hook-set! *case-parsed-choice-matches?-hook* case-parsed-choice-matches?)
   (hook-set! *case-selector-type-hook* case-selector-type)
@@ -735,12 +741,7 @@
     ((abort-stmt)
      (for-each
       (lambda (expr)
-        (let ((task (task-value-from-value (eval-expr expr env))))
-          (if task
-              (begin
-                (task-value-set-done! task #t)
-                (state-set-suspended-tasks! (remove-eq task *suspended-tasks*))
-                (finalize-task-frame! task)))))
+        (abort-task-expression! expr env))
       (cadr stmt))
      'normal)
     ((labeled)
@@ -820,12 +821,14 @@
        (let ((block-env (cons frame env)))
          (let ((signal
                 (guard (e (#t
+                           (await-tasks-in-frame! frame)
                            (set-accessibility-level! saved-level)
                            (finalize-controlled-in-frame! frame)
                            (raise e)))
                   (exec-declarations decls block-env)
                   (activate-tasks-in-frame! frame)
                   (let ((result (execute-body body block-env)))
+                    (await-tasks-in-frame! frame)
                     (drain-runnable-tasks! frame)
                     result))))
            (set-accessibility-level! saved-level)

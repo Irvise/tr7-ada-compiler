@@ -1,6 +1,8 @@
 ;;; Task activation/runtime scheduling, protected operations, entry calls, accept and select statement execution.
 (define-library (tr7-ada evaluator-tasking)
-  (export activate-tasks-in-frame!
+  (export abort-task-expression!
+          activate-tasks-in-frame!
+          await-tasks-in-frame!
           call-protected-operation
           call-task-entry
           clear-task-wait!
@@ -32,7 +34,7 @@
           (only (tr7-ada util) ada-internal-error cadddr caddr remove-eq)
           (only (tr7-ada state) *activated-tasks* *call-stack* *current-task* *current-task-entry* *deferred-task-activations* *package-frames* *protected-ceilings* *return-type* *suspended-tasks* *task-bodies* *task-completing* *task-owner-frames* *task-pending-calls* *task-return* *task-type-priorities* *task-waits* state-set-activated-tasks! state-set-call-stack! state-set-current-task! state-set-current-task-entry! state-set-deferred-task-activations! state-set-return-type! state-set-suspended-tasks! state-set-task-completing! state-set-task-owner-frames! state-set-task-pending-calls! state-set-task-return! state-set-task-waits!)
           (only (tr7-ada values) location-type any location-force-set! location-get location-mutable? make-location make-procedure overload-set-procs overload-set? predefined-exception procedure-body procedure-decls procedure-env procedure-name procedure-params procedure-return procedure-value? raise-constraint! raise-program-error! type-name)
-          (only (tr7-ada types) access-value? dereference-access protected-value-frame protected-value-type protected-value? record-type? task-type-entries task-type? task-value-done? task-value-frame task-value-priority task-value-resume task-value-set-done! task-value-set-frame! task-value-set-resume! task-value-set-waiting! task-value-type task-value-waiting? task-value? scalar-type? scalar-low scalar-high enum-type? enum-base-name scalar-base)
+          (only (tr7-ada types) access-value? array-value-elems array-value? dereference-access protected-value-frame protected-value-type protected-value? record-type? record-value-fields record-value? task-type-entries task-type? task-value-done? task-value-frame task-value-priority task-value-resume task-value-set-done! task-value-set-frame! task-value-set-resume! task-value-set-waiting! task-value-type task-value-waiting? task-value? scalar-type? scalar-low scalar-high enum-type? enum-base-name scalar-base)
           (only (tr7-ada env) define-object! define-proc! find-package-frame frame-lookup-entry frame-slot lookup-object lookup-proc lookup-type make-frame)
           (only (tr7-ada simple-packages) current-active-priority set-active-priority!)
           (only (tr7-ada runtime-values) compare-values record-descendant-of?)
@@ -250,11 +252,95 @@
       ;; completion/termination.
       (guard (e (#t #f))
         (finalize-controlled-in-frame! frame)))))
+(define (collect-tasks-in-value value acc)
+  (cond
+    ((task-value? value) (cons value acc))
+    ((array-value? value)
+     (let ((elems (array-value-elems value)))
+       (let loop ((i 0) (acc acc))
+         (if (>= i (vector-length elems))
+             acc
+             (loop (+ i 1)
+                   (collect-tasks-in-value (vector-ref elems i) acc))))))
+    ((record-value? value)
+     (let loop ((fields (record-value-fields value)) (acc acc))
+       (if (null? fields)
+           acc
+           (loop (cdr fields)
+                 (collect-tasks-in-value
+                  (let ((field (cdr (car fields))))
+                    (guard (e (#t field))
+                      (location-get field)))
+                  acc)))))
+    (else acc)))
+(define (frame-owned-tasks frame)
+  (let loop ((entries (frame-slot frame 0)) (acc '()))
+    (if (null? entries)
+        acc
+        (loop (cdr entries)
+              (collect-tasks-in-value
+               (location-get (cdr (car entries))) acc)))))
+(define (await-tasks-in-frame! frame)
+  (let loop ((rounds 0))
+    (when (< rounds 10000)
+      (let ((pending
+             (let scan ((tasks (frame-owned-tasks frame)) (acc '()))
+               (cond ((null? tasks) (reverse acc))
+                     ((not (task-value-done? (car tasks)))
+                      (scan (cdr tasks) (cons (car tasks) acc)))
+                     (else (scan (cdr tasks) acc))))))
+        (unless (null? pending)
+          (drain-runnable-tasks! frame)
+          (let* ((pending
+                  (let scan ((tasks (frame-owned-tasks frame)) (acc '()))
+                    (cond ((null? tasks) (reverse acc))
+                          ((not (task-value-done? (car tasks)))
+                           (scan (cdr tasks) (cons (car tasks) acc)))
+                          (else (scan (cdr tasks) acc)))))
+                 (delayed
+                  (let find ((tasks pending))
+                    (cond ((null? tasks) #f)
+                          ((and (task-value-waiting? (car tasks))
+                                (task-value-resume (car tasks))
+                                (not (task-wait-info (car tasks))))
+                           (car tasks))
+                          (else (find (cdr tasks)))))))
+            (when delayed
+              (resume-task-now! delayed)
+              (loop (+ rounds 1)))))))))
+(define (abort-task-tree! task)
+  (when (and task (task-value? task) (not (task-value-done? task)))
+    (let ((frame (task-value-frame task)))
+      (when frame
+        (for-each abort-task-tree! (frame-owned-tasks frame))))
+    (clear-task-wait! task)
+    (task-value-set-done! task #t)
+    (state-set-suspended-tasks! (remove-eq task *suspended-tasks*))
+    (finalize-task-frame! task)))
+(define (abort-task-expression! expr env)
+  (let ((task (task-value-from-expression expr env)))
+    (when task
+      (abort-task-tree! task))))
+(define (task-body-may-yield? tree)
+  (cond
+    ((not (pair? tree)) #f)
+    ((memq (car tree) '(delay-stmt accept-stmt select-stmt async-select-stmt))
+     #t)
+    (else
+     (or (task-body-may-yield? (car tree))
+         (task-body-may-yield? (cdr tree))))))
+(define (execute-task-body body task-env)
+  (if (task-body-may-yield? body)
+      (execute-body body task-env)
+      (guard (e (#t 'normal))
+        (execute-body body task-env))))
+
 (define (complete-task! task)
   (mark-task-completing! task)
   (run-deferred-tasks! task)
   (let ((frame (task-value-frame task)))
     (when frame
+      (await-tasks-in-frame! frame)
       (terminate-tasks-in-frame! frame)
       (finalize-task-frame! task)))
   (unmark-task-completing! task)
@@ -354,7 +440,7 @@
                                                *task-type-priorities*)
                                      (activate-tasks-in-frame! frame))
                                    (set-active-priority! #f)
-                                   (let ((signal (execute-body body task-env)))
+                                   (let ((signal (execute-task-body body task-env)))
                                      (when (eq? signal 'normal)
                                        (complete-task! task))
                                      (*task-return* 'done))))
@@ -650,7 +736,7 @@
                         (task-value-set-frame! task frame)
                         (install-task-discriminants! type frame)
                         (exec-declarations decls task-env)
-                        (let ((signal (execute-body body task-env)))
+                        (let ((signal (execute-task-body body task-env)))
                           (if (not (or (eq? signal 'normal)
                                        (and (pair? signal)
                                             (eq? (car signal) 'return)

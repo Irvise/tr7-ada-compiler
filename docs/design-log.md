@@ -496,4 +496,6 @@ Completed a second low-risk extraction/cleanup pass:
   literal homographs in expected-type contexts (`c87b31a`).
 - Mirrored block-label qualified declarations after each declaration so they
   are visible during block declarative elaboration (`c83022a`).
-- Expanded the verified Ada 83 subset from 448 to 525 tests on TR7 and Guile.
+- Added task-master waiting, recursive abort, task-exception isolation, and
+  STC wait marking so dependent tasks finish before block/function/task exit (`c94001a`).
+- Expanded the verified Ada 83 subset from 448 to 526 tests on TR7 and Guile.

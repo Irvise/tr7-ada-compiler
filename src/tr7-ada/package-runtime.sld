@@ -27,7 +27,7 @@
           (scheme base)
           (scheme char)
           (only (tr7-ada util) ada-internal-error caddr)
-          (only (tr7-ada state) *current-input-file* *current-task* *data-error* *layout-error* *modular-types* state-set-modular-types!)
+          (only (tr7-ada state) *current-input-file* *current-task* *data-error* *layout-error* *modular-types* *task-waits* state-set-modular-types! state-set-task-waits!)
           (only (tr7-ada values) builtin builtin-data builtin? find-raw-entry location-get location-set! location-type make-cell procedure-value? raise-constraint! raise-program-error! type-name)
           (only (tr7-ada types) access-value-cell access-value? make-scalar-type null-access? pad-output-left record-field-location scalar-digits task-value?)
           (only (tr7-ada env) define-in-frame! define-object! define-proc! define-type! expand-package-alias find-package-frame frame-lookup-type frame-slot lookup-object lookup-type make-frame mirror-package! register-package-frame!)
@@ -331,6 +331,15 @@
     (location-set! (record-field-location obj 'state) #f)
     #f))
 
+(define (stc-mark-task-waiting! task)
+  (state-set-task-waits! (cons (cons task '(stc)) *task-waits*)))
+(define (stc-clear-task-wait! task)
+  (state-set-task-waits!
+   (let loop ((entries *task-waits*) (acc '()))
+     (cond ((null? entries) (reverse acc))
+           ((eq? (caar entries) task) (loop (cdr entries) acc))
+           (else (loop (cdr entries) (cons (car entries) acc)))))))
+
 (define (execute-stc-suspend args env)
   (let* ((obj (eval-expr (stc-object-argument args) env))
          (state-location (record-field-location obj 'state))
@@ -347,7 +356,9 @@
         "Suspend_Until_True would block the environment task"))
       (else
        (location-set! waiting-location *current-task*)
+       (stc-mark-task-waiting! *current-task*)
        (yield-current-task! #t)
+       (stc-clear-task-wait! *current-task*)
        (location-set! waiting-location #f)
        (location-set! state-location #f)
        #f))))

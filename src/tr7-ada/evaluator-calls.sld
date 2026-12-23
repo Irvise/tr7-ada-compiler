@@ -36,6 +36,7 @@
   (begin
 
 (define *activate-tasks-in-frame!-hook* (make-hook "evaluator-calls activate-tasks-in-frame!"))
+(define *await-tasks-in-frame!-hook* (make-hook "evaluator-calls await-tasks-in-frame!"))
 (define *all-procedures-named-hook* (make-hook "evaluator-calls all-procedures-named"))
 (define *call-protected-operation-hook* (make-hook "evaluator-calls call-protected-operation"))
 (define *call-task-entry-hook* (make-hook "evaluator-calls call-task-entry"))
@@ -60,6 +61,7 @@
 (define *yield-current-task!-hook* (make-hook "evaluator-calls yield-current-task!"))
 
 (define (activate-tasks-in-frame! frame) (hook-invoke *activate-tasks-in-frame!-hook* frame))
+(define (await-tasks-in-frame! frame) (hook-invoke *await-tasks-in-frame!-hook* frame))
 (define (all-procedures-named name env) (hook-invoke *all-procedures-named-hook* name env))
 (define (call-protected-operation obj op-name arg-asts caller-env) (hook-invoke *call-protected-operation-hook* obj op-name arg-asts caller-env))
 (define (call-task-entry . args) (apply hook-invoke *call-task-entry-hook* args))
@@ -85,8 +87,9 @@
 (define (set-call-standard-operator-hook! proc)
   (hook-set! *call-standard-operator-hook* proc))
 
-(define (set-evaluator-calls-hooks! activate-tasks-in-frame! all-procedures-named call-protected-operation call-task-entry coerce-array-assignment derived-procedure? eval-expr eval-expr-typed eval-name eval-procedure-call exec-declarations execute-body extend-env package-instance-origin prefixed-view-bound-procedure record-package-origin! register-string-bound-for-type! resolve-package-template-target resume-task-now! terminate-tasks-in-frame! trace-line yield-current-task!)
+(define (set-evaluator-calls-hooks! activate-tasks-in-frame! await-tasks-in-frame! all-procedures-named call-protected-operation call-task-entry coerce-array-assignment derived-procedure? eval-expr eval-expr-typed eval-name eval-procedure-call exec-declarations execute-body extend-env package-instance-origin prefixed-view-bound-procedure record-package-origin! register-string-bound-for-type! resolve-package-template-target resume-task-now! terminate-tasks-in-frame! trace-line yield-current-task!)
   (hook-set! *activate-tasks-in-frame!-hook* activate-tasks-in-frame!)
+  (hook-set! *await-tasks-in-frame!-hook* await-tasks-in-frame!)
   (hook-set! *all-procedures-named-hook* all-procedures-named)
   (hook-set! *call-protected-operation-hook* call-protected-operation)
   (hook-set! *call-task-entry-hook* call-task-entry)
@@ -1153,6 +1156,7 @@
                         (state-set-return-type! saved-return-type)
                         (state-set-call-stack! saved-stack)
                         (state-set-assignment-target-location! saved-target)
+                        (await-tasks-in-frame! frame)
                         (terminate-tasks-in-frame! frame)
                         (finalize-controlled-in-frame! frame)
                         (raise e)))
@@ -1188,6 +1192,7 @@
                    (if #f #f)
                    (ada-internal-error "procedure returned a value"))))
           (else (ada-internal-error "invalid control signal in procedure")))))
+          (await-tasks-in-frame! frame)
           (perform-argument-copy-outs! copy-outs)
           (terminate-tasks-in-frame! frame)
           (finalize-controlled-in-frame! frame)
