@@ -423,8 +423,6 @@
             (cond ((null? s) (reverse acc))
                   ((eq? (caar s) name) (loop (cdr s) acc))
                   (else (loop (cdr s) (cons (car s) acc)))))))
-    (when (and (not *private-scope*) (list? closure))
-      #f)
     (frame-set-slot! frame 2 new-slot (length new-slot))
     (define-proc! name closure env)))
 
