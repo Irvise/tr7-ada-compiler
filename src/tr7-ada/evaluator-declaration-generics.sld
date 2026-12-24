@@ -1276,12 +1276,12 @@
                 (source-type (resolve-type-spec (car actual-specs) env))
                 (target-type (resolve-type-spec (cadr actual-specs) env))
                 (converter
-                 (builtin
-                  (string-append "unchecked_conversion."
-                                 (symbol->string name))
-                  (lambda (args)
-                    (unchecked-convert-value source-type target-type
-                                             (car args))))))
+                 (make-procedure
+                  name
+                  (list (list 'x 'in source-type #f))
+                  target-type '()
+                  (list 'unchecked-conversion source-type target-type)
+                  env)))
            (define-proc! name converter env)))
         ((eq? suffix 'unchecked_deallocation)
          (let* ((actual-specs (car (cddddr decl)))
