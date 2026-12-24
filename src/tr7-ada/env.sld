@@ -24,6 +24,7 @@
     procedure-profile-matches?
     procedure-same-profile?
     define-in-frame!
+    snapshot-env-frame
     direct-binding?
     define-object!
     define-type!
@@ -67,6 +68,31 @@
   (let ((key (cons namespace name)))
     (unless (member key (vector-ref frame 10))
       (vector-set! frame 10 (cons key (vector-ref frame 10))))))
+(define (frame-has-imported-procedures? frame)
+  (let ((direct (vector-ref frame 10)))
+    (let loop ((entries (vector-ref frame 2)))
+      (cond ((null? entries) #f)
+            ((member (cons 2 (caar entries)) direct)
+             (loop (cdr entries)))
+            (else #t)))))
+
+(define (snapshot-env-frame env)
+  (if (not (pair? env))
+      env
+      (let ((frame (car env)))
+        (if (not (frame-has-imported-procedures? frame))
+            env
+            (let ((copy (make-frame)))
+              (vector-set! copy 0 (vector-ref frame 0))
+              (vector-set! copy 1 (vector-ref frame 1))
+              (vector-set! copy 2 (vector-ref frame 2))
+              (vector-set! copy 3 (vector-ref frame 3))
+              (vector-set! copy 7 (vector-ref frame 7))
+              (vector-set! copy 8 (vector-ref frame 8))
+              (vector-set! copy 9 (vector-ref frame 9))
+              (vector-set! copy 10 (vector-ref frame 10))
+              (cons copy (cdr env)))))))
+
 (define (frame-slot frame index) (vector-ref frame index))
 (define (frame-set-slot! frame index value . count-arg)
   (vector-set! frame index value)
@@ -522,6 +548,20 @@
                 (not (same-formal-parameter-names? visible (car ps))))
            #t)
           (else (loop (cdr ps))))))
+(define (direct-procedure-homograph? target-frame name visible)
+  (and (procedure-value? visible)
+       (direct-binding? target-frame 2 name)
+       (let ((entry (frame-lookup-entry target-frame 2 name)))
+         (and entry
+              (let loop ((procs (if (overload-set? (cdr entry))
+                                    (overload-set-procs (cdr entry))
+                                    (list (cdr entry)))))
+                (cond ((null? procs) #f)
+                      ((and (procedure-value? (car procs))
+                            (procedure-same-profile? visible (car procs)))
+                       #t)
+                      (else (loop (cdr procs)))))))))
+
 (define (import-visible-binding-core! target-frame namespace name value source-frame
                                  . combine-builtins)
   (if (hidden-name? source-frame namespace name)
@@ -529,7 +569,13 @@
       (let ((visible (if (= namespace 2)
                          (visible-procedure-binding value)
                          value)))
-        (when visible
+        (when (and visible
+                   (not (and (= namespace 2)
+                             (direct-procedure-homograph?
+                              target-frame name visible)))
+                   (or (= namespace 2)
+                       (not (direct-binding? target-frame
+                                             namespace name))))
           (if (and (pair? combine-builtins) (car combine-builtins)
                    (= namespace 2)
                    (builtin? visible))
