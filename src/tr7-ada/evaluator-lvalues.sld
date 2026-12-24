@@ -80,14 +80,20 @@
                           (cadr assoc)))
                (dim (and (pair? ds) (car ds)))
                (index-type (and expr dim (symbol? (car dim))
-                                (lookup-type (car dim) env))))
-          (if (and expr index-type
-                   (or (scalar-type? index-type) (enum-type? index-type))
-                   (not (and (pair? expr)
-                             (memq (car expr) '(range typed-range)))))
-              (loop (cdr as) (if (pair? ds) (cdr ds) '())
-                    (cons (eval-expr-typed expr env index-type) acc))
-              (loop (cdr as) ds acc))))))
+                                (lookup-type (car dim) env)))
+               (next-ds (if (pair? ds) (cdr ds) '())))
+          (cond
+            ((not expr)
+             (ada-internal-error "invalid index argument"))
+            ((and index-type
+                  (or (scalar-type? index-type) (enum-type? index-type))
+                  (not (and (pair? expr)
+                            (memq (car expr) '(range typed-range)))))
+             (loop (cdr as) next-ds
+                   (cons (eval-expr-typed expr env index-type) acc)))
+            (else
+             (loop (cdr as) next-ds
+                   (cons (eval-expr expr env) acc))))))))
 (define (location-of-object expr env)
   "Return the location of EXPR if it denotes an existing object, else #f."
   (cond

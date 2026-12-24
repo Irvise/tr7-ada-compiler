@@ -67,14 +67,21 @@
                           (cadr assoc)))
                (dim (and (pair? ds) (car ds)))
                (index-type (and expr dim (symbol? (car dim))
-                                (lookup-type (car dim) env))))
-          (if (and expr index-type
-                   (or (scalar-type? index-type) (enum-type? index-type))
-                   (not (and (pair? expr)
-                             (memq (car expr) '(range typed-range)))))
-              (loop (cdr as) (if (pair? ds) (cdr ds) '())
-                    (cons (eval-expr-typed expr env index-type) acc))
-              (loop (cdr as) ds acc))))))
+                                (lookup-type (car dim) env)))
+               (next-ds (if (pair? ds) (cdr ds) '())))
+          (cond
+            ((not expr)
+             (ada-internal-error
+              (string-append "invalid index argument "
+                             (display-to-string assoc))))
+            ((and index-type
+                  (or (scalar-type? index-type) (enum-type? index-type))
+                  (not (and (pair? expr)
+                            (memq (car expr) '(range typed-range)))))
+             (loop (cdr as) next-ds
+                   (cons (eval-expr-typed expr env index-type) acc)))
+            (else
+             (loop (cdr as) next-ds (cons (eval-expr expr env) acc))))))))
 (define (eval-index array args env)
   (let ((dims (array-value-dims array))
         (values (eval-index-arguments args (array-value-dims array) env)))
