@@ -2252,7 +2252,13 @@
   (cond
     ((current-task-has-entry? entry-name)
      (task-value-from-value *current-task*))
-    (else (lexically-visible-entry-task entry-name env))))
+    ((and *current-task*
+          (let ((task (task-value-from-value *current-task*))
+                (found (lexically-visible-entry-task entry-name env)))
+            (and found
+                 (not (eq? found task))
+                 found))))
+    (else #f)))
 
 (define (task-entry-call-info base-expr args env)
   (guard (e (#t #f))
