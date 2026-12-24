@@ -218,7 +218,7 @@
           (scheme write)
           (srfi 69)
           (only (tr7-ada util) ada-internal-error cadddr caddr cddddr display-to-string string-ci=?)
-          (only (tr7-ada state) *constrained-record-types*)
+          (only (tr7-ada state) *constrained-record-types* *derived-type-parents* *type-representations*)
           (only (tr7-ada exact-numbers) exact-rational->flonum exact-rational?)
           (only (tr7-ada values) any boolean-value? exact-integer-value? flonum-value? location-get number-value? raise-constraint! type-name)
           )
@@ -369,11 +369,28 @@
 (define (scalar-base-delta t)
   (if (>= (length t) 11) (list-ref t 10) (scalar-delta t)))
 
+(define (fixed-representation-small type)
+  (let loop ((name (and (pair? type) (type-name type))) (depth 0))
+    (and (symbol? name)
+         (< depth 64)
+         (let ((entry (assq name *type-representations*)))
+           (let ((small (and entry (assq 'small (cdr entry)))))
+             (or (and small
+                      (let ((v (cdr small)))
+                        (cond ((exact-rational? v)
+                               (exact-rational->flonum v))
+                              ((number? v) (inexact v))
+                              (else #f))))
+                 (let ((parent (assq name *derived-type-parents*)))
+                   (and parent (loop (cdr parent) (+ depth 1))))))))))
 (define (scalar-small-delta type)
-  (let ((delta (and (scalar-type? type)
+  (let ((representation-small
+         (and (scalar-type? type) (fixed-representation-small type)))
+        (delta (and (scalar-type? type)
                     (or (scalar-base-delta type)
                         (scalar-delta type)))))
     (cond
+      (representation-small representation-small)
       ((not delta) #f)
       ((scalar-digits type) (inexact delta))
       (else
