@@ -28,6 +28,7 @@
     define-object!
     define-type!
     define-proc!
+    replace-proc!
     find-package-frame
     register-package-frame!
     remove-qualified-bindings!
@@ -411,6 +412,21 @@
           (cond ((null? frames) #f)
                 ((eq? (cdar frames) frame) (caar frames))
                 (else (loop (cdr frames))))))))
+
+(define (replace-proc! name closure env)
+  ;; Replace a library-level subprogram binding (recompilation semantics)
+  ;; instead of adding another overload.
+  (let* ((frame (car env))
+         (slot (frame-slot frame 2))
+         (new-slot
+          (let loop ((s slot) (acc '()))
+            (cond ((null? s) (reverse acc))
+                  ((eq? (caar s) name) (loop (cdr s) acc))
+                  (else (loop (cdr s) (cons (car s) acc)))))))
+    (when (and (not *private-scope*) (list? closure))
+      #f)
+    (frame-set-slot! frame 2 new-slot (length new-slot))
+    (define-proc! name closure env)))
 
 (define (find-package-frame name)
   (let* ((name (or (expand-package-alias name) name))

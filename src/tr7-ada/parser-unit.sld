@@ -44,10 +44,19 @@
          (if (memq pname '(elaborate elaborate_all))
              (begin
                (expect-value! "(")
-               (let ((target (parse-selected-name)))
-                 (expect-value! ")")
-                 (expect-value! ";")
-                 (loop (cons (list 'elaborate-clause pname target) acc))))
+               (let loop-targets ((targets '()))
+                 (let ((target (parse-selected-name)))
+                   (if (accept-value! ",")
+                       (loop-targets (cons target targets))
+                       (begin
+                         (expect-value! ")")
+                         (expect-value! ";")
+                         (let ((all (reverse (cons target targets))))
+                           (loop (append-reverse
+                                  (map (lambda (t)
+                                         (list 'elaborate-clause pname t))
+                                       all)
+                                  acc))))))))
              (begin
                (let skip ()
                  (if (peek-value? ";")
