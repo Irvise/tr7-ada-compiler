@@ -36,7 +36,7 @@
           (only (tr7-ada util) ada-internal-error cadddr caddr remove-eq)
           (only (tr7-ada state) *activated-tasks* *activating-tasks* *call-stack* *completed-masters* *pending-abort-tasks* *pending-completion-tasks* *rendezvous-tasks* *current-task* *current-task-entry* *deferred-task-activations* *package-frames* *protected-ceilings* *return-type* *select-entry-call-context* *select-force-delay-tasks* *suspended-tasks* *task-bodies* *task-completing* *task-owner-frames* *task-pending-calls* *task-exception-handlers* *task-return* *task-type-priorities* *task-waits* state-set-activated-tasks! state-set-activating-tasks! state-set-call-stack! state-set-completed-masters! state-set-pending-abort-tasks! state-set-pending-completion-tasks! state-set-rendezvous-tasks! state-set-current-task! state-set-current-task-entry! state-set-deferred-task-activations! state-set-return-type! state-set-select-entry-call-context! state-set-select-force-delay-tasks! state-set-suspended-tasks! state-set-task-completing! state-set-task-owner-frames! state-set-task-pending-calls! state-set-task-return! state-set-task-waits!)
           (only (tr7-ada values) ada-exception-condition? location-type any location-force-set! location-get location-mutable? make-location make-procedure overload-set-procs overload-set? predefined-exception procedure-body procedure-decls procedure-env procedure-name procedure-params procedure-return procedure-value? raise-constraint! raise-program-error! type-name)
-          (only (tr7-ada types) access-value? array-value-elems array-value? dereference-access protected-value-frame protected-value-type protected-value? record-type? record-value-fields record-value? task-type-discriminants task-type-entries task-type? task-value-done? task-value-env task-value-frame task-value-pending-exception task-value-priority task-value-resume task-value-set-done! task-value-set-env! task-value-set-frame! task-value-set-pending-exception! task-value-set-resume! task-value-set-waiting! task-value-type task-value-waiting? task-value? scalar-type? scalar-low scalar-high enum-type? enum-base-name scalar-base)
+          (only (tr7-ada types) access-value? array-value-elems array-value? dereference-access protected-value-frame protected-value-type protected-value? record-type? record-value-fields record-value? task-type-discriminants task-type-entries task-type? task-value-done? task-value-env task-value-frame task-value-pending-exception task-value-priority task-value-resume task-value-set-done! task-value-set-env! task-value-set-frame! task-value-set-pending-exception! task-value-set-resume! task-value-set-waiting! task-value-type task-value-waiting? task-value? scalar-type? scalar-low scalar-high enum-type? enum-base-name scalar-base profile-type-compatible?)
           (only (tr7-ada env) define-object! define-proc! find-package-frame frame-lookup-entry frame-slot lookup-object lookup-proc lookup-type make-frame)
           (only (tr7-ada simple-packages) current-active-priority set-active-priority!)
           (only (tr7-ada runtime-values) compare-values record-descendant-of?)
@@ -106,13 +106,6 @@
          (lookup-type (cadr (cadr expr)) env))
         (else #f)))
 
-(define (type-profile-compatible? formal actual)
-  (or (not formal) (not actual)
-      (eq? (type-name formal) (type-name actual))
-      (and (scalar-type? formal) (scalar-type? actual)
-           (eq? (scalar-base formal) (scalar-base actual)))
-      (and (enum-type? formal) (enum-type? actual)
-           (eq? (enum-base-name formal) (enum-base-name actual)))))
 
 (define (accept-profile-matches? stmt args caller-env task-env)
   ;; A call may omit trailing parameters that have defaults.
@@ -133,7 +126,7 @@
                                  (expression-static-type
                                   (arg-association-expr (car actuals))
                                   caller-env)))))
-             (and (type-profile-compatible? formal actual)
+             (and (profile-type-compatible? formal actual)
                   (loop (cdr params) (cdr actuals))))))))
 
 (define (accept-profile-tag-matches? stmt env profile)
@@ -142,7 +135,7 @@
     (and (= (length params) (length (car profile)))
          (let loop ((ps params) (ts (car profile)))
            (cond ((null? ps) #t)
-                 ((type-profile-compatible?
+                 ((profile-type-compatible?
                    (guard (e (#t #f))
                      (resolve-type-spec (caddr (car ps)) env))
                    (car ts))
@@ -996,9 +989,9 @@
                        (cond
                          ((null? ps) (null? ts))
                          ((null? ts) #f)
-                         ((or (type-profile-compatible? (caddr (car ps))
+                         ((or (profile-type-compatible? (caddr (car ps))
                                                          (car ts))
-                              (type-profile-compatible? (car ts)
+                              (profile-type-compatible? (car ts)
                                                          (caddr (car ps))))
                           (loop (cdr ps) (cdr ts)))
                          (else #f)))))))))

@@ -45,7 +45,7 @@
           (only (tr7-ada util) ada-internal-error caddr package-parent-name string-prefix?)
           (only (tr7-ada state) *hidden-procedures* *main-program-name* *package-aliases* *package-frames* *private-scope* *type-qualified-names* *user-operator-defined?* state-set-hidden-procedures! state-set-package-frames! state-set-type-qualified-names! state-set-user-operator-defined-p!)
           (only (tr7-ada values) builtin? location-get make-overload-set overload-set-procs overload-set? procedure-params procedure-return procedure-value? same-procedure-binding? symbol-append type-name)
-          (only (tr7-ada types) access-type-designated access-type?)
+          (only (tr7-ada types) access-type-designated access-type? profile-type-compatible?)
           )
   (begin
 
@@ -283,15 +283,7 @@
        (string-prefix? "anonymous-" (symbol->string name))))
 
 (define (same-profile-type? a b)
-  (cond
-    ((eq? (type-name a) (type-name b)) #t)
-    ((and (access-type? a) (access-type? b)
-          (anonymous-profile-type-name? (type-name a))
-          (anonymous-profile-type-name? (type-name b)))
-     (let ((da (access-type-designated a))
-           (db (access-type-designated b)))
-       (and da db (same-profile-type? da db))))
-    (else #f)))
+  (profile-type-compatible? a b))
 
 (define (procedure-profile-matches? proc params ret)
   (and (= (length (procedure-params proc)) (length params))

@@ -72,6 +72,7 @@
     task-value-set-env!
     task-value-pending-exception
     task-value-set-pending-exception!
+    profile-type-compatible?
     make-protected-type
     protected-type?
     protected-type-discriminants
@@ -220,7 +221,7 @@
           (scheme write)
           (srfi 69)
           (only (tr7-ada util) ada-internal-error cadddr caddr cddddr display-to-string string-ci=?)
-          (only (tr7-ada state) *constrained-record-types* *derived-type-parents* *type-representations*)
+          (only (tr7-ada state) *constrained-record-types* *derived-type-parents* *type-base-descriptors* *type-representations*)
           (only (tr7-ada exact-numbers) exact-rational->flonum exact-rational?)
           (only (tr7-ada values) any boolean-value? exact-integer-value? flonum-value? location-get number-value? raise-constraint! type-name)
           )
@@ -333,6 +334,45 @@
 (define (task-value-set-env! v env) (vector-set! (vector-ref v 2) 5 env))
 (define (task-value-pending-exception v) (vector-ref (vector-ref v 2) 6))
 (define (task-value-set-pending-exception! v e) (vector-set! (vector-ref v 2) 6 e))
+
+(define (profile-type-ultimate-base type)
+  (let loop ((t type) (depth 0))
+    (if (or (> depth 64) (not (pair? t)))
+        t
+        (let ((entry (let find ((es *type-base-descriptors*))
+                       (cond ((null? es) #f)
+                             ((eq? (caar es) t) (car es))
+                             (else (find (cdr es)))))))
+          (if entry
+              (loop (cdr entry) (+ depth 1))
+              t)))))
+
+(define (anonymous-profile-type-name? name)
+  (and (symbol? name)
+       (let ((s (symbol->string name)))
+         (and (>= (string-length s) 10)
+              (string=? (substring s 0 10) "anonymous-")))))
+
+(define (profile-type-compatible? a b)
+  ;; Ada subprogram/entry profile matching compares the nominal identity of
+  ;; each parameter type, ignoring subtype constraints but preserving derived
+  ;; type distinctions.  Unconstrained subtypes map back to their ultimate
+  ;; base descriptor; derived types keep their own identity.
+  (cond
+    ((not a) #t)
+    ((not b) #t)
+    ((eq? a b) #t)
+    (else
+     (let ((ba (profile-type-ultimate-base a))
+           (bb (profile-type-ultimate-base b)))
+       (or (eq? ba bb)
+           (eq? (type-name ba) (type-name bb))
+           (and (access-type? a) (access-type? b)
+                (anonymous-profile-type-name? (type-name a))
+                (anonymous-profile-type-name? (type-name b))
+                (let ((da (access-type-designated a))
+                      (db (access-type-designated b)))
+                  (and da db (profile-type-compatible? da db)))))))))
 
 (define (make-protected-type name discriminants ops components env
                             bindings template)
