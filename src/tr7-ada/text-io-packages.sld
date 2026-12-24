@@ -1,34 +1,36 @@
 ;;; Ada.Text_IO and child package installers.
 (define-library (tr7-ada text-io-packages)
   (export install-text-io-child-packages!
-          install-text-io-package!)
+          install-text-io-package!
+          reset-text-io-open-files!)
   (import
           (scheme base)
           (scheme char)
           (scheme write)
           (scheme file)
           (only (tr7-ada util) ada-internal-error caddr)
-          (only (tr7-ada state) *current-error-file* *current-input-file* *current-output-file* *text-files* state-set-current-error-file! state-set-current-input-file! state-set-current-output-file! state-set-text-files!)
+          (only (tr7-ada state) *current-error-file* *current-input-file* *current-output-file* *open-text-output-files* *text-files* state-set-current-error-file! state-set-open-text-output-files! state-set-current-input-file! state-set-current-output-file! state-set-text-files!)
           (only (tr7-ada values) builtin exact-integer-value? location-get make-cell make-exception-object max-integer predefined-exception)
           (only (tr7-ada types) enum-value-index make-enum-type make-enum-value make-scalar-type value->string-for-output)
           (only (tr7-ada env) define-object! define-proc! define-type! lookup-object lookup-type make-frame mirror-package! register-package-frame!)
-          (only (tr7-ada text-io-model) host-file-lines host-write-text-file join-lines make-text-file text-file-buffer text-file-col text-file-file-terminator? text-file-flush! text-file-input-char text-file-input-offset text-file-input-text text-file-kind text-file-line text-file-line-length text-file-lines text-file-lines-view text-file-mode text-file-name text-file-new-line! text-file-open? text-file-page text-file-page-length text-file-position text-file-put! text-file-require-input-mode! text-file-set-buffer! text-file-set-col! text-file-set-file-terminator! text-file-set-input-offset! text-file-set-input-text! text-file-set-kind! text-file-set-line! text-file-set-line-length! text-file-set-lines! text-file-set-mode! text-file-set-name! text-file-set-open! text-file-set-page! text-file-set-page-length! text-file-set-position! text-file-sync-position! text-file-unread-char text-file? text-io-new-line-args text-io-output-text! text-io-value-equal?)
+          (only (tr7-ada text-io-model) host-file-lines host-write-text-file join-lines make-text-file text-file-buffer text-file-col text-file-file-terminator? text-file-flush! text-file-input-char text-file-input-offset text-file-input-text text-file-kind text-file-line text-file-line-length text-file-lines text-file-lines-view text-file-mode text-file-name text-file-new-line! text-file-open? text-file-page text-file-page-length text-file-position text-file-put! text-file-require-input-mode! text-file-set-buffer! text-file-set-col! text-file-set-file-terminator! text-file-set-dirty! text-file-set-input-offset! text-file-set-input-text! text-file-set-input-text-lazy! text-file-set-kind! text-file-set-line! text-file-set-line-length! text-file-set-lines! text-file-set-mode! text-file-set-name! text-file-set-open! text-file-set-page! text-file-set-page-length! text-file-set-position! text-file-sync-position! text-file-unread-char text-file? text-io-new-line-args text-io-output-text! text-io-value-equal?)
           )
   (begin
 
-(define *open-text-output-files* '())
+(define (reset-text-io-open-files!)
+  (state-set-open-text-output-files! '()))
 
 (define (register-open-output-file! file)
   (unless (memq file *open-text-output-files*)
-    (set! *open-text-output-files*
-          (cons file *open-text-output-files*))))
+    (state-set-open-text-output-files!
+     (cons file *open-text-output-files*))))
 
 (define (unregister-open-output-file! file)
-  (set! *open-text-output-files*
-        (let loop ((fs *open-text-output-files*))
-          (cond ((null? fs) '())
-                ((eq? (car fs) file) (loop (cdr fs)))
-                (else (cons (car fs) (loop (cdr fs))))))))
+  (state-set-open-text-output-files!
+   (let loop ((fs *open-text-output-files*))
+     (cond ((null? fs) '())
+           ((eq? (car fs) file) (loop (cdr fs)))
+           (else (cons (car fs) (loop (cdr fs))))))))
 
 (define (require-open-text-file file where)
   (unless (and (text-file? file) (text-file-open? file))
@@ -254,6 +256,7 @@
                   (text-file-set-col! file 1)
                   (text-file-set-input-text! file "")
                   (text-file-set-input-offset! file 0)
+                  (text-file-set-dirty! file #f)
                   #f)))
      (list frame))
     (define-proc!
@@ -306,9 +309,11 @@
                   (text-file-set-page! file 1)
                   (text-file-set-line! file 1)
                   (text-file-set-col! file 1)
-                    (text-file-set-input-text!
-                     file (if (= mode-index 0) (join-lines lines) ""))
+                    (if (= mode-index 0)
+                        (text-file-set-input-text-lazy! file)
+                        (text-file-set-input-text! file ""))
                     (text-file-set-input-offset! file 0)
+                    (text-file-set-dirty! file (= mode-index 2))
                     #f))))
      (list frame))
     (define-proc!
@@ -711,7 +716,8 @@
                           (text-file-set-buffer!
                            file
                            (string-append (text-file-buffer file)
-                                          (make-string (- to col) #\space))))
+                                          (make-string (- to col) #\space)))
+                          (text-file-set-dirty! file #t))
                         (text-file-set-col! file to)))
                       #f)))
      (list frame))
@@ -728,7 +734,8 @@
                     (let* ((name (text-file-name file))
                            (lines (or (text-file-lines-view name) '())))
                       (text-file-set-lines!
-                       name (append lines (list (string (integer->char 12))))))
+                       name (append lines (list (string (integer->char 12)))))
+                      (text-file-set-dirty! file #t))
                     (text-file-set-page! file (+ (text-file-page file) 1))
                     (text-file-set-line! file 1)
                     (text-file-set-col! file 1)
@@ -865,8 +872,11 @@
                   (text-file-set-page! file 1)
                   (text-file-set-line! file 1)
                   (text-file-set-col! file 1)
-                    (text-file-set-input-text! file (join-lines lines))
+                    (if (= mode-index 0)
+                        (text-file-set-input-text-lazy! file)
+                        (text-file-set-input-text! file ""))
                     (text-file-set-input-offset! file 0)
+                    (text-file-set-dirty! file (= mode-index 2))
                     #f))))
      (list frame))
     (register-package-frame! 'ada.text_io frame)

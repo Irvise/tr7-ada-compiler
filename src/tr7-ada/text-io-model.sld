@@ -9,6 +9,7 @@
           make-text-file
           text-file-buffer
           text-file-col
+          text-file-dirty?
           text-file-file-terminator?
           text-file-flush!
           text-file-input-char
@@ -27,13 +28,16 @@
           text-file-page-length
           text-file-position
           text-file-put!
+          text-file-read-line-bounded!
           text-file-read-token
           text-file-require-input-mode!
           text-file-set-buffer!
           text-file-set-col!
+          text-file-set-dirty!
           text-file-set-file-terminator!
           text-file-set-input-offset!
           text-file-set-input-text!
+          text-file-set-input-text-lazy!
           text-file-set-kind!
           text-file-set-line!
           text-file-set-line-length!
@@ -76,7 +80,15 @@
     ((and (string? a) (string? b)) (string=? a b))
     (else (eq? a b))))
 
-(define (make-text-file) (vector 'text-file #f 0 #f 0 '() 'file "" 0 0 0 1 1 1 #f))
+;; Bounds for numeric input parsing.  They keep adversarial Text_IO numeric
+;; tokens from triggering unbounded bignum allocation or exponentiation.
+(define max-numeric-digit-length 2000)
+(define max-numeric-exponent 10000)
+(define max-numeric-token-length 8192)
+
+(define (make-text-file)
+  (vector 'text-file #f 0 #f 0 '() 'file "" 0 0 0 1 1 1 #f
+          #f 1 1 1 #f #f #f #f #f #f))
 
 (define (text-file? v)
   (and (vector? v) (eq? (vector-ref v 0) 'text-file)))
@@ -110,19 +122,66 @@
 
 (define (text-file-set-kind! v kind) (vector-set! v 6 kind))
 
+(define (text-file-clear-unread! v)
+  (when (>= (vector-length v) 19)
+    (vector-set! v 15 #f)))
+
+(define (text-file-clear-input-line-cache! v)
+  (when (>= (vector-length v) 22)
+    (vector-set! v 19 #f)
+    (vector-set! v 20 #f)
+    (vector-set! v 21 #f))
+  (when (>= (vector-length v) 25)
+    (vector-set! v 23 #f)
+    (vector-set! v 24 #f)))
+
 (define (text-file-input-text v)
-  (if (>= (vector-length v) 9) (vector-ref v 7) ""))
+  (if (< (vector-length v) 9)
+      ""
+      (let ((text (vector-ref v 7)))
+        (if (string? text)
+            text
+            ;; Lazy join: an input file stored as a line list is joined only
+            ;; when character-level access actually needs the full string.
+            (let* ((name (text-file-name v))
+                   (lines (and name (text-file-lines-view name)))
+                   (joined (if lines (join-lines lines) "")))
+              (vector-set! v 7 joined)
+              joined)))))
 
 (define (text-file-input-offset v)
   (if (>= (vector-length v) 9) (vector-ref v 8) 0))
 
-(define (text-file-set-input-text! v text) (vector-set! v 7 text))
+(define (text-file-set-input-text! v text)
+  (vector-set! v 7 text)
+  (text-file-clear-input-line-cache! v)
+  (text-file-clear-unread! v))
+
+(define (text-file-set-input-text-lazy! v)
+  (vector-set! v 7 #f)
+  (text-file-clear-input-line-cache! v)
+  (text-file-clear-unread! v))
+
+(define (text-file-input-total-length v)
+  ;; Determine the input length without forcing a lazy full-file join when the
+  ;; line cache can already answer it.
+  (cond
+    ((and (>= (vector-length v) 9) (string? (vector-ref v 7)))
+     (string-length (vector-ref v 7)))
+    ((eq? (text-file-kind v) 'file)
+     (text-file-ensure-input-line-cache! v)
+     (let ((starts (vector-ref v 21)))
+       (if (> (vector-length starts) 1)
+           (vector-ref starts (- (vector-length starts) 1))
+           0)))
+    (else 0)))
 
 (define (text-file-set-input-offset! v offset)
   (vector-set! v 8 offset)
   (when (and (>= (vector-length v) 15)
-             (< offset (string-length (text-file-input-text v))))
-    (vector-set! v 14 #f)))
+             (< offset (text-file-input-total-length v)))
+    (vector-set! v 14 #f))
+  (text-file-clear-unread! v))
 
 (define (text-file-line-length v)
   (if (>= (vector-length v) 11) (vector-ref v 9) 0))
@@ -149,6 +208,13 @@
 
 (define (text-file-set-col! v n) (vector-set! v 13 n))
 
+(define (text-file-dirty? v)
+  (if (>= (vector-length v) 23) (vector-ref v 22) #f))
+
+(define (text-file-set-dirty! v flag)
+  (when (>= (vector-length v) 23)
+    (vector-set! v 22 (and flag #t))))
+
 (define (text-file-set-name! v name) (vector-set! v 1 name))
 
 (define (text-file-set-mode! v mode) (vector-set! v 2 mode))
@@ -162,7 +228,8 @@
 
 (define (text-file-buffer-append! v text)
   (when (> (string-length text) 0)
-    (vector-set! v 5 (cons text (vector-ref v 5)))))
+    (vector-set! v 5 (cons text (vector-ref v 5)))
+    (text-file-set-dirty! v #t)))
 
 (define (text-file-lines name)
   ;; Snapshot of the file's lines.  Callers may retain or mutate the result
@@ -254,6 +321,7 @@
     ((standard-output) (newline) #f)
     ((standard-error) (newline (current-error-port)) #f)
     (else
+     (text-file-set-dirty! file #t)
      (let* ((name (text-file-name file))
             (page-length (text-file-page-length file)))
        (text-file-append-line! name (text-file-buffer file))
@@ -267,36 +335,37 @@
            (text-file-set-line! file (+ (text-file-line file) 1)))
        (text-file-set-col! file 1)))))
 
+(define (strip-trailing-return line)
+  (if (and (> (string-length line) 0)
+           (char=? (string-ref line (- (string-length line) 1)) #\return))
+      (substring line 0 (- (string-length line) 1))
+      line))
+
 (define (host-file-lines name)
+  ;; Stream the host file in bounded chunks rather than materializing the
+  ;; entire file as a character list plus a second full string.
   (if (not (file-exists? name))
       '()
-      (let* ((port (open-input-file name))
-             (text
-              (let loop ((chars '()))
-                (let ((ch (read-char port)))
-                  (if (eof-object? ch)
-                      (begin (close-input-port port)
-                             (list->string (reverse chars)))
-                      (loop (cons ch chars))))))
-             (n (string-length text)))
-        (let loop ((i 0) (start 0) (acc '()))
-          (cond
-            ((>= i n)
-             (reverse
-              (if (< start n)
-                  (cons (substring text start n) acc)
-                  acc)))
-            ((char=? (string-ref text i) #\newline)
-             (let* ((line (substring text start i))
-                    (line (if (and (> (string-length line) 0)
-                                   (char=?
-                                    (string-ref line
-                                                (- (string-length line) 1))
-                                    #\return))
-                              (substring line 0 (- (string-length line) 1))
-                              line)))
-               (loop (+ i 1) (+ i 1) (cons line acc))))
-            (else (loop (+ i 1) start acc)))))))
+      (let ((port (open-input-file name)))
+        (let loop ((acc '()) (line-chars '()))
+          (let ((chunk (read-string 8192 port)))
+            (if (or (eof-object? chunk) (= (string-length chunk) 0))
+                (begin
+                  (close-input-port port)
+                  (reverse
+                   (if (null? line-chars)
+                       acc
+                       (cons (list->string (reverse line-chars)) acc))))
+                (let scan ((cs (string->list chunk))
+                           (a acc)
+                           (lc line-chars))
+                  (cond
+                    ((null? cs) (loop a lc))
+                    ((char=? (car cs) #\newline)
+                     (let ((line (strip-trailing-return
+                                  (list->string (reverse lc)))))
+                       (scan (cdr cs) (cons line a) '())))
+                    (else (scan (cdr cs) a (cons (car cs) lc)))))))))))
 
 (define (host-write-text-file name lines buffer)
   (call-with-output-file
@@ -313,11 +382,13 @@
   (when (and (text-file-open? file)
              (eq? (text-file-kind file) 'file)
              (text-file-name file)
-             (not (= (text-file-mode file) 0)))
+             (not (= (text-file-mode file) 0))
+             (text-file-dirty? file))
     (host-write-text-file
      (text-file-name file)
      (or (text-file-lines-view (text-file-name file)) '())
-     (text-file-buffer file))))
+     (text-file-buffer file))
+    (text-file-set-dirty! file #f)))
 
 (define (text-io-output-text! file text)
   (let ((target (or file *current-output-file*)))
@@ -360,11 +431,57 @@
               (if (char=? (string-ref text i) #\newline)
                   (+ n 1) n)))))
 
+(define (text-file-ensure-input-line-cache! file)
+  (let* ((name (text-file-name file))
+         (lines (and name (text-file-lines-view name)))
+         (head (if (pair? lines) lines '())))
+    (unless (and (>= (vector-length file) 22)
+                 (eq? (vector-ref file 19) head)
+                 (vector-ref file 20)
+                 (vector-ref file 21))
+      (let* ((lv (list->vector head))
+             (n (vector-length lv))
+             (starts (make-vector (+ n 1) 0)))
+        (let loop ((k 0) (pos 0))
+          (when (< k n)
+            (let ((next (+ pos (string-length (vector-ref lv k)))))
+              (if (= k (- n 1))
+                  (vector-set! starts (+ k 1) next)
+                  (begin
+                    (vector-set! starts (+ k 1) (+ next 1))
+                    (loop (+ k 1) (+ next 1)))))))
+        (vector-set! file 19 head)
+        (vector-set! file 20 lv)
+        (vector-set! file 21 starts)
+        (when (>= (vector-length file) 25)
+          (vector-set! file 23 #f)
+          (vector-set! file 24 #f))))))
+
+(define (text-file-line-index-for-offset starts n offset)
+  ;; Largest k in [0,n] with starts[k] <= offset; callers cap the final line.
+  (if (<= n 0)
+      0
+      (let loop ((lo 0) (hi n))
+        (if (< lo hi)
+            (let ((mid (quotient (+ lo hi 1) 2)))
+              (if (<= (vector-ref starts mid) offset)
+                  (loop mid hi)
+                  (loop lo (- mid 1))))
+            lo))))
+
 (define (text-file-sync-position! file)
-  (text-file-set-position!
-   file
-   (count-newlines (text-file-input-text file)
-                   (text-file-input-offset file))))
+  (if (eq? (text-file-kind file) 'file)
+      (begin
+        (text-file-ensure-input-line-cache! file)
+        (let* ((starts (vector-ref file 21))
+               (n (- (vector-length starts) 1))
+               (offset (text-file-input-offset file))
+               (line-index (text-file-line-index-for-offset starts n offset)))
+          (text-file-set-position!
+           file (if (or (<= n 0) (< line-index n))
+                    line-index
+                    (- n 1)))))
+      (text-file-set-position! file 0)))
 
 (define (input-offset-for-line lines position)
   (let loop ((ls lines) (i 0) (offset 0))
@@ -394,38 +511,148 @@
                 ((char=? ch #\newline)
                  (list->string (reverse chars)))
                 (else (loop (cons ch chars))))))
-      (let* ((lines (or (text-file-lines-view (text-file-name file)) '()))
-             (position (text-file-position file)))
-        (when (>= position (length lines))
-          (raise (list 'ada-exception
-                       (predefined-exception 'end_error)
-                       "Get_Line: end of file")))
-        (let ((line (list-ref lines position))
-              (new-position (+ position 1)))
-          (text-file-set-position! file new-position)
-          (text-file-set-input-offset!
-           file (input-offset-for-line lines new-position))
-          line))))
+      (let ((position (text-file-position file)))
+        (text-file-ensure-input-line-cache! file)
+        (let ((lines (vector-ref file 20))
+              (starts (vector-ref file 21)))
+          (when (>= position (vector-length lines))
+            (raise (list 'ada-exception
+                         (predefined-exception 'end_error)
+                         "Get_Line: end of file")))
+          (let ((line (vector-ref lines position))
+                (new-position (+ position 1)))
+            (text-file-set-position! file new-position)
+            (text-file-set-input-offset! file (vector-ref starts new-position))
+            line)))))
 
-(define (text-file-recompute-input-position! file)
-  (let* ((text (text-file-input-text file))
-         (offset (text-file-input-offset file)))
-    (let loop ((i 0) (line 1) (page 1) (col 1))
-      (if (>= i offset)
-          (begin (text-file-set-line! file line)
-                 (text-file-set-page! file page)
-                 (text-file-set-col! file col))
-          (let ((ch (string-ref text i)))
-            (cond
-              ((char=? ch #\newline)
-               (loop (+ i 1) (+ line 1) page 1))
-              ((char=? ch (integer->char 12))
-               (let ((j (if (and (< (+ i 1) (string-length text))
-                                 (char=? (string-ref text (+ i 1)) #\newline))
-                            (+ i 2) (+ i 1))))
-                 (loop j 1 (+ page 1) 1)))
-              (else
-               (loop (+ i 1) line page (+ col 1)))))))))
+(define (text-file-line-chars file line-index)
+  ;; Character vector for one input line, cached for the current line.  TR7
+  ;; string-ref is O(index) for UTF-8 strings, so indexing a line string at a
+  ;; growing column inside a scan would otherwise be quadratic.
+  (text-file-ensure-input-line-cache! file)
+  (unless (and (>= (vector-length file) 25)
+               (vector-ref file 23)
+               (= (vector-ref file 23) line-index)
+               (vector-ref file 24))
+    (let* ((lines (vector-ref file 20))
+           (chars (list->vector
+                   (string->list (vector-ref lines line-index)))))
+      (vector-set! file 23 line-index)
+      (vector-set! file 24 chars)))
+  (vector-ref file 24))
+
+(define (text-file-char-at-offset file offset)
+  ;; Character at a joined-input offset, using the indexed line store.
+  (text-file-ensure-input-line-cache! file)
+  (let* ((starts (vector-ref file 21))
+         (n (- (vector-length starts) 1)))
+    (if (or (<= n 0)
+            (>= offset (vector-ref starts n)))
+        #f
+        (let* ((k (text-file-line-index-for-offset starts n offset))
+               (line-start (vector-ref starts k))
+               (lines (vector-ref file 20))
+               (line (vector-ref lines k))
+               (line-len (string-length line)))
+          (if (and (< k (- n 1))
+                   (= offset (+ line-start line-len)))
+              #\newline
+              (let* ((col (- offset line-start))
+                     (chars (text-file-line-chars file k)))
+                (and (< col (vector-length chars))
+                     (vector-ref chars col))))))))
+
+(define (text-file-read-line-bounded! file max-length)
+  ;; Read up to max-length characters of the current line, stopping at a line
+  ;; or page terminator.  The file-backed path works over the indexed line
+  ;; store instead of scanning a full joined string character by character.
+  (text-file-require-input-mode! file "Get_Line")
+  (if (eq? (text-file-kind file) 'standard-input)
+      (let loop ((chars '()) (count 0))
+        (cond
+          ((>= count max-length) (list->string (reverse chars)))
+          (else
+           (let ((ch (text-file-input-char file)))
+             (cond
+               ((not ch)
+                (if (text-file-file-terminator? file)
+                    (raise (list 'ada-exception
+                                 (predefined-exception 'end_error)
+                                 "Get_Line: end of file"))
+                    (begin
+                      (text-file-set-file-terminator! file #t)
+                      (text-file-sync-position! file)
+                      (list->string (reverse chars)))))
+               ((or (char=? ch #\newline)
+                    (char=? ch (integer->char 12)))
+                (list->string (reverse chars)))
+               (else (loop (cons ch chars) (+ count 1))))))))
+      (let ((start (text-file-input-offset file)))
+        (text-file-ensure-input-line-cache! file)
+        (let* ((starts (vector-ref file 21))
+               (n-lines (- (vector-length starts) 1))
+               (total (if (> (vector-length starts) 0)
+                          (vector-ref starts n-lines) 0)))
+          (cond
+            ((or (<= n-lines 0) (>= start total))
+             (if (text-file-file-terminator? file)
+                 (raise (list 'ada-exception
+                              (predefined-exception 'end_error)
+                              "Get_Line: end of file"))
+                 (begin
+                   (text-file-set-file-terminator! file #t)
+                   (text-file-sync-position! file)
+                   "")))
+            (else
+             (let* ((k (text-file-line-index-for-offset starts n-lines start))
+                    (line-start (vector-ref starts k))
+                    (lines (vector-ref file 20))
+                    (line (vector-ref lines k))
+                    (line-len (string-length line))
+                    (start-col (- start line-start))
+                    (chars (text-file-line-chars file k)))
+               (let scan ((col start-col) (count 0))
+                 (cond
+                   ((>= count max-length)
+                    (text-file-set-input-offset! file (+ line-start col))
+                    (text-file-set-col! file
+                                        (+ (text-file-col file) count))
+                    (text-file-sync-position! file)
+                    (substring line start-col col))
+                   ((>= col line-len)
+                    (if (< k (- n-lines 1))
+                        ;; Virtual newline at the end of a non-final line.
+                        (begin
+                          (text-file-set-input-offset!
+                           file (+ line-start line-len 1))
+                          (text-file-set-line!
+                           file (+ (text-file-line file) 1))
+                          (text-file-set-col! file 1)
+                          (text-file-sync-position! file)
+                          (substring line start-col col))
+                        ;; End of the final line (no trailing newline).
+                        (begin
+                          (text-file-set-file-terminator! file #t)
+                          (text-file-set-input-offset!
+                           file (+ line-start line-len))
+                          (text-file-set-col! file
+                                              (+ (text-file-col file) count))
+                          (text-file-sync-position! file)
+                          (substring line start-col col))))
+                   ((char=? (vector-ref chars col) (integer->char 12))
+                    (let ((next-offset
+                           (+ line-start col 1
+                              (if (and (= (+ col 1) line-len)
+                                       (< k (- n-lines 1)))
+                                  1 0))))
+                      (text-file-set-input-offset! file next-offset)
+                      (text-file-set-page!
+                       file (+ (text-file-page file) 1))
+                      (text-file-set-line! file 1)
+                      (text-file-set-col! file 1)
+                      (text-file-sync-position! file)
+                      (substring line start-col col)))
+                   (else (scan (+ col 1) (+ count 1))))))))))))
 
 (define (text-file-advance-input-position! file ch)
   (cond
@@ -438,6 +665,13 @@
      (text-file-set-col! file 1))
     (else
      (text-file-set-col! file (+ (text-file-col file) 1)))))
+
+(define (text-file-record-unread! file offset line page col)
+  (when (>= (vector-length file) 19)
+    (vector-set! file 15 offset)
+    (vector-set! file 16 line)
+    (vector-set! file 17 page)
+    (vector-set! file 18 col)))
 
 (define (text-file-input-char file)
   (text-file-require-input-mode! file "Get")
@@ -460,18 +694,22 @@
                   (state-set-standard-input-offset! 0)
                   (loop))))))))
     (else
-     (let* ((text (text-file-input-text file))
-            (offset (text-file-input-offset file)))
-       (if (< offset (string-length text))
-           (let* ((ch (string-ref text offset))
-                  (next-offset
+     (let* ((offset (text-file-input-offset file))
+            (ch (text-file-char-at-offset file offset)))
+       (if ch
+           (let* ((next-offset
                    (if (and (char=? ch (integer->char 12))
-                            (< (+ offset 1) (string-length text))
-                            (char=? (string-ref text (+ offset 1)) #\newline))
+                            (let ((next (text-file-char-at-offset
+                                         file (+ offset 1))))
+                              (and next (char=? next #\newline))))
                        (+ offset 2)
-                       (+ offset 1))))
+                       (+ offset 1)))
+                  (prev-line (text-file-line file))
+                  (prev-page (text-file-page file))
+                  (prev-col (text-file-col file)))
              (text-file-set-input-offset! file next-offset)
              (text-file-advance-input-position! file ch)
+             (text-file-record-unread! file offset prev-line prev-page prev-col)
              ch)
            #f)))))
 
@@ -479,10 +717,16 @@
   (if (eq? (text-file-kind file) 'standard-input)
       (when (> *standard-input-offset* 0)
         (state-set-standard-input-offset! (- *standard-input-offset* 1)))
-      (let ((offset (text-file-input-offset file)))
-        (when (> offset 0)
-          (text-file-set-input-offset! file (- offset 1))
-          (text-file-recompute-input-position! file)))))
+      (let ((previous (and (>= (vector-length file) 19)
+                           (vector-ref file 15))))
+        (when previous
+          (vector-set! file 8 previous)
+          (when (< previous (text-file-input-total-length file))
+            (text-file-set-file-terminator! file #f))
+          (text-file-set-line! file (vector-ref file 16))
+          (text-file-set-page! file (vector-ref file 17))
+          (text-file-set-col! file (vector-ref file 18))
+          (vector-set! file 15 #f)))))
 
 (define (text-file-read-token file)
   (let loop ((started #f) (chars '()))
@@ -508,6 +752,25 @@
          (list->string (reverse chars)))
         (else (loop #t (cons ch chars)))))))
 
+(define (ada-decimal-token-bounds-ok? token start len)
+  (let* ((body (substring token start len))
+         (body-len (string-length body))
+         (e-pos (string-find-exponent body))
+         (mantissa (if e-pos (substring body 0 e-pos) body))
+         (exp-text (if e-pos (substring body (+ e-pos 1) body-len) "")))
+    (and (or (not e-pos) (parse-exponent-value exp-text))
+         (let ((mantissa-len (string-length mantissa)))
+           (let loop ((i 0) (digits 0))
+             (cond
+               ((>= i mantissa-len) (<= digits max-numeric-digit-length))
+               (else
+                (let ((ch (string-ref mantissa i)))
+                  (if (and (char>=? ch #\0) (char<=? ch #\9))
+                      (if (>= digits max-numeric-digit-length)
+                          #f
+                          (loop (+ i 1) (+ digits 1)))
+                      (loop (+ i 1) digits))))))))))
+
 (define (ada-parse-number token)
   (if (not (string? token))
       #f
@@ -522,19 +785,28 @@
                      (cond ((>= i (string-length body)) #f)
                            ((char=? (string-ref body i) #\#) i)
                            (else (loop (+ i 1)))))))
-        (if hash
-            (let* ((base (string->number (substring body 0 hash)))
-                   (rest (substring body (+ hash 1) (string-length body)))
-                   (end (let loop ((i 0))
-                          (cond ((>= i (string-length rest)) i)
-                                ((char=? (string-ref rest i) #\#) i)
-                                (else (loop (+ i 1))))))
-                   (digits (substring rest 0 end))
-                   (value (and base (string->number digits base))))
-              (if (and value negative?) (- value)
-                  (if negative? #f value)))
-            (let ((value (string->number token)))
-              (if value value #f))))))
+        (and (> len 0)
+             (<= len max-numeric-token-length)
+             (if hash
+                 (let* ((base-text (substring body 0 hash))
+                        (base (and (<= (string-length base-text) 32)
+                                   (string->number base-text)))
+                        (rest (substring body (+ hash 1) (string-length body)))
+                        (end (let loop ((i 0))
+                               (cond ((>= i (string-length rest)) i)
+                                     ((char=? (string-ref rest i) #\#) i)
+                                     (else (loop (+ i 1))))))
+                        (digits (substring rest 0 end))
+                        (value (and base
+                                    (<= (string-length digits)
+                                        max-numeric-digit-length)
+                                    (string->number digits base))))
+                   (if (and value negative?) (- value)
+                       (if negative? #f value)))
+                 (let ((value (and (ada-decimal-token-bounds-ok?
+                                    token start len)
+                                   (string->number token))))
+                   (if value value #f)))))))
 
 (define (numeric-digit-value ch base)
   (cond
@@ -581,6 +853,25 @@
              i)
             (else (loop (+ i 1)))))))
 
+(define (parse-bounded-decimal-digits str limit)
+  ;; Parse non-negative decimal digits with Ada underscore rules, returning #f
+  ;; as soon as the magnitude would exceed limit (before any bignum growth).
+  (let ((len (string-length str)))
+    (let loop ((i 0) (value 0) (any? #f) (prev-digit? #f))
+      (cond
+        ((= i len) (and any? value))
+        ((char=? (string-ref str i) #\_)
+         (and prev-digit?
+              (< (+ i 1) len)
+              (let ((d (numeric-digit-value (string-ref str (+ i 1)) 10)))
+                (and d (loop (+ i 1) value any? #f)))))
+        (else
+         (let ((d (numeric-digit-value (string-ref str i) 10)))
+           (and d
+                (let ((next (+ (* value 10) d)))
+                  (and (<= next limit)
+                       (loop (+ i 1) next #t #t))))))))))
+
 (define (parse-exponent-value str)
   (if (= (string-length str) 0)
       0
@@ -590,13 +881,21 @@
              (start (if (or negative? positive?) 1 0)))
         (if (>= start (string-length str))
             #f
-            (let ((digits (numeric-digits-value
-                           (substring str start (string-length str)) 10)))
+            (let ((digits (parse-bounded-decimal-digits
+                           (substring str start (string-length str))
+                           max-numeric-exponent)))
               (and digits
                    (if negative? (- digits) digits)))))))
 
+(define (bounded-numeric-digits-value str base)
+  (and (<= (string-length str) max-numeric-digit-length)
+       (numeric-digits-value str base)))
+
 (define (scaled-integer-value sig exp-adjust base kind)
   (cond
+    ((or (not (integer? exp-adjust))
+         (> (abs exp-adjust) max-numeric-exponent))
+     #f)
     ((>= exp-adjust 0)
      (* sig (expt base exp-adjust)))
     (else
@@ -607,8 +906,9 @@
 
 (define (parse-based-literal body delimiter-pos kind)
   (let* ((delimiter (string-ref body delimiter-pos))
-         (base (numeric-digits-value
-                (substring body 0 delimiter-pos) 10))
+         (base-text (substring body 0 delimiter-pos))
+         (base (and (<= (string-length base-text) 32)
+                    (numeric-digits-value base-text 10)))
          (close (string-find-char body delimiter (+ delimiter-pos 1))))
     (and base (>= base 2) (<= base 16) close
          (let* ((num-text (substring body (+ delimiter-pos 1) close))
@@ -619,11 +919,11 @@
                                           (string-length num-text))
                                #f))
                 (int-val (and (> (string-length int-text) 0)
-                              (numeric-digits-value int-text base)))
+                              (bounded-numeric-digits-value int-text base)))
                 (frac-len (if frac-text (string-length frac-text) 0))
                 (frac-val (and frac-text
                                (> frac-len 0)
-                               (numeric-digits-value frac-text base)))
+                               (bounded-numeric-digits-value frac-text base)))
                 (exp-part (substring body (+ close 1) (string-length body)))
                 (exp (cond
                        ((= (string-length exp-part) 0) 0)
@@ -652,13 +952,14 @@
                         (substring mantissa (+ dot 1) (string-length mantissa))
                         #f))
          (int-len (string-length int-text))
-         (int-val (cond ((> int-len 0) (numeric-digits-value int-text 10))
+         (int-val (cond ((> int-len 0)
+                         (bounded-numeric-digits-value int-text 10))
                         (dot 0)
                         (else #f)))
          (frac-len (if frac-text (string-length frac-text) 0))
          (frac-val (and frac-text
                         (> frac-len 0)
-                        (numeric-digits-value frac-text 10)))
+                        (bounded-numeric-digits-value frac-text 10)))
          (exp (parse-exponent-value exp-text)))
     (and int-val
          (if dot frac-val #t)
@@ -748,7 +1049,7 @@
       (else #f))))
 
 (define (read-numeric-token file kind)
-  (let loop ((state 'start) (delim #f) (previous #f) (chars '()))
+  (let loop ((state 'start) (delim #f) (previous #f) (chars '()) (count 0))
     (let ((ch (text-file-input-char file)))
       (if (not ch)
           (list->string (reverse chars))
@@ -767,7 +1068,10 @@
                            (if (memq state '(exp-sign exp-start)) #f state)
                            next)))
             (if next
-                (loop next delim ch (cons ch chars))
+                (if (>= count max-numeric-token-length)
+                    (raise (list 'ada-exception *data-error*
+                                 "numeric input too long"))
+                    (loop next delim ch (cons ch chars) (+ count 1)))
                 (begin
                   (text-file-unread-char file)
                   (list->string (reverse chars)))))))))
