@@ -1,0 +1,46 @@
+diff --git a/tr7.c b/tr7.c
+index 9fa6cde..7dd6170 100644
+--- a/tr7.c
++++ b/tr7.c
+@@ -579,6 +579,7 @@ typedef struct tr7_continuation
+    tr7_head_t head;
+    tr7_t dynawind;
+    tr7_t params;
++   tr7_t guards;
+    tr7_t noper;
+    tr7_t stack[];
+ }
+@@ -2261,7 +2262,7 @@ mark_cell:
+       goto mark_cell_next;
+ 
+    case Tr7_Head_Kind_Continuation:
+-      exmark = 2 + TR7_HEAD_VALUE(TR7_CELL_HEAD(cell));
++      exmark = 3 + TR7_HEAD_VALUE(TR7_CELL_HEAD(cell));
+       break;
+ 
+ #if USE_SCHEME_LAZY
+@@ -2401,7 +2402,7 @@ mark_cell:
+       goto mark_cell_next;
+ 
+    case Tr7_Head_Kind_Continuation:
+-      exmark = 2 + TR7_HEAD_VALUE(TR7_CELL_HEAD(cell));
++      exmark = 3 + TR7_HEAD_VALUE(TR7_CELL_HEAD(cell));
+       break;
+ 
+ #if USE_SCHEME_LAZY
+@@ -9718,6 +9719,7 @@ static tr7_t mk_continuation(tr7_engine_t tsc)
+    TR7_CELL_HEAD(x) = TR7_MAKE_HEAD(size, Tr7_Head_Kind_Continuation);
+    x->dynawind = tsc->stof_dynawinds;
+    x->params = tsc->stof_params;
++   x->guards = tsc->stof_guards;
+    x->noper = TR7_FROM_UINT(noper);
+    memcpy(&x->stack, tsc->stack.head, noper * sizeof(tr7_t));
+    memcpy(&x->stack[noper], tsc->stack.data, ndata * sizeof(tr7_t));
+@@ -10705,6 +10707,7 @@ static eval_status_t _oper_cont(tr7_engine_t tsc)
+    OPER_POP(tsc, 3);
+    tsc->stof_dynawinds = item->dynawind;
+    tsc->stof_params = item->params;
++   tsc->stof_guards = item->guards;
+    return do_pop_status_pop(tsc, nargs, Cycle_Return);
+ }
+ /*

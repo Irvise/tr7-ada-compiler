@@ -4,6 +4,8 @@
 # only by the differential test suite.
 
 TR7_DIR := third_party/tr7
+TR7_BUILD_DIR := build/tr7-src
+TR7_GUARD_PATCH := patches/tr7-continuation-guards.patch
 BUILD   := build
 TR7I    := $(BUILD)/tr7i
 
@@ -13,10 +15,13 @@ all: host
 
 host: $(TR7I)
 
-$(TR7I): $(TR7_DIR)/tr7.c $(TR7_DIR)/tr7.h $(TR7_DIR)/Makefile
+$(TR7I): $(TR7_DIR)/tr7.c $(TR7_DIR)/tr7.h $(TR7_DIR)/Makefile $(TR7_GUARD_PATCH)
 	@mkdir -p $(BUILD)
-	$(MAKE) -C $(TR7_DIR) tr7i
-	cp $(TR7_DIR)/tr7i $@
+	rm -rf $(TR7_BUILD_DIR)
+	cp -a $(TR7_DIR) $(TR7_BUILD_DIR)
+	patch -d $(TR7_BUILD_DIR) -p1 < $(TR7_GUARD_PATCH)
+	$(MAKE) -C $(TR7_BUILD_DIR) tr7i
+	cp $(TR7_BUILD_DIR)/tr7i $@
 
 check-host: host
 	$(TR7I) -c '(display "tr7 host OK") (newline)'

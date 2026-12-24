@@ -34,8 +34,8 @@
           (scheme inexact)
           (srfi 69)
           (only (tr7-ada util) ada-internal-error cadddr caddr remove-eq)
-          (only (tr7-ada state) *activated-tasks* *activating-tasks* *guarded-task-root* *call-stack* *completed-masters* *pending-abort-tasks* *pending-completion-tasks* *rendezvous-tasks* *current-task* *current-task-entry* *deferred-task-activations* *package-frames* *protected-ceilings* *return-type* *select-entry-call-context* *select-force-delay-tasks* *suspended-tasks* *task-bodies* *task-completing* *task-owner-frames* *task-pending-calls* *task-exception-handlers* *task-return* *task-type-priorities* *task-waits* state-set-activated-tasks! state-set-activating-tasks! state-set-guarded-task-root! state-set-call-stack! state-set-completed-masters! state-set-pending-abort-tasks! state-set-pending-completion-tasks! state-set-rendezvous-tasks! state-set-current-task! state-set-current-task-entry! state-set-deferred-task-activations! state-set-return-type! state-set-select-entry-call-context! state-set-select-force-delay-tasks! state-set-suspended-tasks! state-set-task-completing! state-set-task-owner-frames! state-set-task-pending-calls! state-set-task-return! state-set-task-waits!)
-          (only (tr7-ada values) builtin? location-type any location-force-set! location-get location-mutable? make-location make-procedure overload-set-procs overload-set? predefined-exception procedure-body procedure-decls procedure-env procedure-name procedure-params procedure-return procedure-value? raise-constraint! raise-program-error! type-name)
+          (only (tr7-ada state) *activated-tasks* *activating-tasks* *call-stack* *completed-masters* *pending-abort-tasks* *pending-completion-tasks* *rendezvous-tasks* *current-task* *current-task-entry* *deferred-task-activations* *package-frames* *protected-ceilings* *return-type* *select-entry-call-context* *select-force-delay-tasks* *suspended-tasks* *task-bodies* *task-completing* *task-owner-frames* *task-pending-calls* *task-exception-handlers* *task-return* *task-type-priorities* *task-waits* state-set-activated-tasks! state-set-activating-tasks! state-set-call-stack! state-set-completed-masters! state-set-pending-abort-tasks! state-set-pending-completion-tasks! state-set-rendezvous-tasks! state-set-current-task! state-set-current-task-entry! state-set-deferred-task-activations! state-set-return-type! state-set-select-entry-call-context! state-set-select-force-delay-tasks! state-set-suspended-tasks! state-set-task-completing! state-set-task-owner-frames! state-set-task-pending-calls! state-set-task-return! state-set-task-waits!)
+          (only (tr7-ada values) location-type any location-force-set! location-get location-mutable? make-location make-procedure overload-set-procs overload-set? predefined-exception procedure-body procedure-decls procedure-env procedure-name procedure-params procedure-return procedure-value? raise-constraint! raise-program-error! type-name)
           (only (tr7-ada types) access-value? array-value-elems array-value? dereference-access protected-value-frame protected-value-type protected-value? record-type? record-value-fields record-value? task-type-discriminants task-type-entries task-type? task-value-done? task-value-frame task-value-priority task-value-resume task-value-set-done! task-value-set-frame! task-value-set-resume! task-value-set-waiting! task-value-type task-value-waiting? task-value? scalar-type? scalar-low scalar-high enum-type? enum-base-name scalar-base)
           (only (tr7-ada env) define-object! define-proc! find-package-frame frame-lookup-entry frame-slot lookup-object lookup-proc lookup-type make-frame)
           (only (tr7-ada simple-packages) current-active-priority set-active-priority!)
@@ -407,27 +407,6 @@
   (state-set-pending-abort-tasks! (remove-eq task *pending-abort-tasks*))
   (state-set-pending-completion-tasks!
    (remove-eq task *pending-completion-tasks*)))
-(define (abort-task-on-unhandled-exception! task)
-  (when (task-value? task)
-    (clear-task-exception-handlers! task)
-    (task-value-set-done! task #t)
-    (cleanup-task-references! task)
-    (resolve-pending-aborts!)
-    (resolve-pending-completions!)))
-(define (with-task-exception-isolation task thunk)
-  (guard (e ((ada-exception-condition? e)
-             (abort-task-on-unhandled-exception! task)
-             'normal)
-            (else (raise e)))
-    (thunk)))
-
-(define (resume-task-call task resume)
-  (if (or (pair? *task-exception-handlers*)
-          (assq task *task-exception-handlers*))
-      (resume 'resume)
-      (with-task-exception-isolation
-       task (lambda () (resume 'resume)))))
-
 (define (finalize-task-frame! task)
   (let ((frame (task-value-frame task)))
     (when frame
@@ -571,94 +550,11 @@
       ;; Aborting the executing task (directly or by aborting an enclosing
       ;; task whose tree includes it) must stop its body immediately.  The
       ;; control signal unwinds through the task root guard so no subsequent
-      ;; statement runs and no host guard is crossed by a continuation jump.
-      ;; Only raise the explicit abort control signal when the executing
-      ;; task is running under the task-root guard.  Yielding task bodies
-      ;; run without that host guard on TR7; there the abort has already
-      ;; terminated/marked the task and baseline cooperative cleanup applies.
+      ;; statement runs.
       (when (and *current-task*
-                 *guarded-task-root*
                  (let ((current (task-value-from-value *current-task*)))
                    (and current (task-value-done? current))))
         (signal-current-task-abort!)))))
-
-;;; TR7 continuations do not save the host guard stack.  A task body that can
-;;; suspend (directly or through a called subprogram or entry) must therefore
-;;; run without an outer task-root guard; unhandled Ada exceptions in such task
-;;; bodies are not isolated by a host guard, matching the cooperative runtime
-;;; contract.  Calls to known builtins and non-yielding user subprograms stay in
-;;; the guarded fast path so task exception isolation and abort unwinding work.
-(define (ast-may-yield? tree env visited)
-  (cond
-    ((not (pair? tree)) #f)
-    ((and (symbol? (car tree))
-          (memq (car tree)
-                '(delay-stmt accept-stmt select-stmt async-select-stmt
-                  entry-call-alt)))
-     #t)
-    ((and (symbol? (car tree)) (eq? (car tree) 'apply))
-     (or (call-base-may-yield? (cadr tree) env visited)
-         (ast-may-yield? (caddr tree) env visited)))
-    (else
-     (or (ast-may-yield? (car tree) env visited)
-         (ast-may-yield? (cdr tree) env visited)))))
-
-(define (call-base-may-yield? base env visited)
-  (let* ((name (cond
-                 ((and (pair? base) (eq? (car base) 'name)) (cadr base))
-                 ((and (pair? base) (eq? (car base) 'select))
-                  (dotted-name base))
-                 (else #f)))
-         (proc (and name
-                    (guard (e (#t #f)) (lookup-proc name env)))))
-    (cond
-      ((not name) #f)
-      ((not proc)
-       ;; A bare name may denote a type conversion; a selected name without a
-       ;; visible procedure is typically an entry call.  Treat unresolved
-       ;; calls as non-yielding so non-yielding task bodies keep exception
-       ;; isolation on TR7 (indirect entry-call yields remain a documented
-       ;; cooperative-runtime limitation).
-       #f)
-      ((builtin? proc) #f)
-      ((or (procedure-value? proc) (overload-set? proc))
-       (procedure-proc-may-yield? proc env visited))
-      (else #t))))
-
-(define (procedure-proc-may-yield? proc env visited)
-  (let ((procs (cond ((overload-set? proc) (overload-set-procs proc))
-                     ((procedure-value? proc) (list proc))
-                     (else '()))))
-    (let loop ((ps procs))
-      (cond
-        ((null? ps) #f)
-        ((and (procedure-value? (car ps))
-              (not (memq (car ps) visited)))
-         (let* ((p (car ps))
-                (body (procedure-body p)))
-           (if (and (pair? body)
-                    (not (and (symbol? (car body))
-                              (eq? (car body) 'rename)))
-                    (ast-may-yield? body (procedure-env p)
-                                    (cons p visited)))
-               #t
-               (loop (cdr ps)))))
-        (else (loop (cdr ps)))))))
-
-(define (task-body-may-yield? body env)
-  (ast-may-yield? body env '()))
-
-(define (execute-task-body-root body env)
-  (if (task-body-may-yield? body env)
-      (execute-body body env)
-      (let ((task (and *current-task*
-                       (task-value-from-value *current-task*)))
-            (result #f))
-        (dynamic-wind
-          (lambda () (state-set-guarded-task-root! task))
-          (lambda () (set! result (execute-body body env #t)))
-          (lambda () (state-set-guarded-task-root! #f)))
-        result)))
 
 (define (task-dependents-done? task)
   (let ((frame (task-value-frame task)))
@@ -825,7 +721,7 @@
                                                *task-type-priorities*)
                                      (activate-tasks-in-frame! frame))
                                    (set-active-priority! #f)
-                                   (let ((signal (execute-task-body-root body task-env)))
+                                   (let ((signal (execute-body body task-env #t)))
                                      (when (or (eq? signal 'normal)
                                                (eq? signal 'task-terminate))
                                        (complete-task! task))
@@ -867,7 +763,7 @@
                (call/cc
                 (lambda (caller)
                   (state-set-task-return! caller)
-                  (resume-task-call task resume)))))))
+                  (resume 'resume)))))))
      tasks)
     (state-set-suspended-tasks! (append excluded *suspended-tasks*))
     (state-set-current-task! saved-task)
@@ -1166,7 +1062,7 @@
                             (task-value-set-frame! task frame)
                             (install-task-discriminants! type frame)
                             (exec-declarations decls task-env)
-                            (let ((signal (execute-task-body-root body task-env)))
+                            (let ((signal (execute-body body task-env #t)))
                               (if (not (or (eq? signal 'normal)
                                            (eq? signal 'task-terminate)
                                            (eq? signal 'task-aborted)
