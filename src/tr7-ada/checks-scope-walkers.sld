@@ -92,11 +92,22 @@
                      (loop (cdr frames))))
                (loop (cdr frames)))))))
 
+(define *predefined-integer-subtype-names*
+  '(natural positive count positive_count field number_base
+    year_number month_number day_number hour_number minute_number
+    second_number time_offset day_count leap_seconds_count))
+(define *predefined-duration-subtype-names*
+  '(day_duration second_duration))
+(define (predefined-subtype-parent name)
+  (cond ((memq name *predefined-integer-subtype-names*) 'integer)
+        ((memq name *predefined-duration-subtype-names*) 'duration)
+        (else #f)))
 (define (ultimate-subtype-name scope name)
   (let loop ((n name) (depth 0))
     (if (> depth 64)
         n
-        (let ((parent (lookup-subtype-parent scope n)))
+        (let ((parent (or (lookup-subtype-parent scope n)
+                          (predefined-subtype-parent n))))
           (if parent (loop parent (+ depth 1)) n)))))
 
 (define (function-decl-return-spec decl)
@@ -220,15 +231,33 @@
                          "' requires Boolean operands")))))
    (list (caddr expr) (cadddr expr))))
 
+(define (callable-return-type-spec scope name arity)
+  (let ((entries (scope-return-entries scope name arity)))
+    (and (pair? entries)
+         (let* ((specs (map (lambda (e) (cadddr e)) entries))
+                (spec (car specs))
+                (name0 (type-spec-declared-name spec)))
+           (if (and name0
+                    (let loop ((ss (cdr specs)))
+                      (cond ((null? ss) #t)
+                            ((eq? (type-spec-declared-name (car ss)) name0)
+                             (loop (cdr ss)))
+                            (else #f))))
+               spec
+               #f)))))
 (define (expression-type-spec expr scope)
   (cond
     ((not (pair? expr)) #f)
-    ((eq? (car expr) 'name) (scope-lookup-value-type scope (cadr expr)))
+    ((eq? (car expr) 'name)
+     (or (scope-lookup-value-type scope (cadr expr))
+         (callable-return-type-spec scope (cadr expr) 0)))
     ((eq? (car expr) 'apply)
      (let ((base (cadr expr)))
        (cond
          ((and (pair? base) (eq? (car base) 'name))
-          (scope-lookup-value-type scope (cadr base)))
+          (or (scope-lookup-value-type scope (cadr base))
+              (callable-return-type-spec scope (cadr base)
+                                         (length (caddr expr)))))
          ((and (pair? base) (eq? (car base) 'select)
                (name-expr-symbol base))
           (scope-lookup-value-type scope (name-expr-symbol base)))
@@ -249,18 +278,9 @@
 (define (check-qualified-expression expr scope)
   (let* ((mark-name (name-expr-symbol (cadr expr)))
          (inner-spec (expression-type-spec (caddr expr) scope))
-         (actual-name (and inner-spec (type-spec-declared-name inner-spec)))
-         (mark-cat (and mark-name
-                        (guard (e (#t #f))
-                          (if *current-package*
-                              (type-spec-category
-                               (list 'type-ref mark-name) scope
-                               *current-package*)
-                              (type-spec-category
-                               (list 'type-ref mark-name) scope))))))
+         (actual-name (and inner-spec (type-spec-declared-name inner-spec))))
     (when (and mark-name actual-name
                (eq? (car inner-spec) 'type-ref)
-               (memq mark-cat '(integer boolean character enum))
                (not (eq? mark-name actual-name))
                (not (dotted-symbol? mark-name))
                (not (dotted-symbol? actual-name)))

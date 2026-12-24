@@ -327,47 +327,94 @@
     (if (not (boolean-value? value))
         (raise-program-error! "condition is not Boolean")
         value)))
-(define (overloaded-callee-expression? expr env)
-  (let ((base (cond
-                ((and (pair? expr) (eq? (car expr) 'name)) expr)
-                ((and (pair? expr) (eq? (car expr) 'apply)) (cadr expr))
-                (else #f))))
-    (and (pair? base) (eq? (car base) 'name)
-         (let* ((proc (guard (e (#t #f))
-                         (lookup-proc (cadr base) env)))
-                (procs (cond ((overload-set? proc) (overload-set-procs proc))
-                             ((procedure-value? proc) (list proc))
-                             (else '()))))
-           (and (> (length procs) 1)
-                (let ((first (procedure-return (car procs))))
-                  (and first
-                       (any (lambda (p)
-                              (let ((ret (procedure-return p)))
-                                (and ret
-                                     (not (eq? (type-name ret)
-                                               (type-name first))))))
-                            (cdr procs)))))))))
+(define *predefined-integer-subtype-names*
+  '(natural positive count positive_count field number_base
+    year_number month_number day_number hour_number minute_number
+    second_number time_offset day_count leap_seconds_count
+    ada.calendar.year_number ada.calendar.month_number
+    ada.calendar.day_number ada.calendar.formatting.hour_number
+    ada.calendar.formatting.minute_number
+    ada.calendar.formatting.second_number ada.calendar.time_zones.time_offset
+    ada.calendar.arithmetic.day_count
+    ada.calendar.arithmetic.leap_seconds_count
+    ada.containers.count_type ada.containers.hash_type
+    system.name system.priority system.interrupt_priority))
+(define *predefined-duration-subtype-names*
+  '(day_duration second_duration
+    ada.calendar.day_duration ada.calendar.formatting.second_duration))
+(define (canonical-qualification-type-name type)
+  (let ((name (and (pair? type) (type-name type))))
+    (cond ((memq name *predefined-integer-subtype-names*) 'integer)
+          ((memq name *predefined-duration-subtype-names*) 'duration)
+          (else name))))
+(define (qualification-types-compatible? expected actual)
+  (let ((expected-base (subtype-ultimate-base expected))
+        (actual-base (subtype-ultimate-base actual)))
+    (or (eq? expected-base actual-base)
+        (and (pair? expected-base) (pair? actual-base)
+             (or (eq? (type-name expected-base)
+                      (type-name actual-base))
+                 (eq? (canonical-qualification-type-name expected-base)
+                      (canonical-qualification-type-name actual-base))))
+        (class-wide-type? expected-base)
+        (class-wide-type? actual-base))))
+(define (callable-callee-shape expr)
+  ;; Return (NAME . ARITY) for a name or apply expression whose callee is a
+  ;; simple name, or #f.
+  (cond
+    ((and (pair? expr) (eq? (car expr) 'name) (symbol? (cadr expr)))
+     (cons (cadr expr) 0))
+    ((and (pair? expr) (eq? (car expr) 'apply)
+          (pair? (cadr expr)) (eq? (car (cadr expr)) 'name)
+          (symbol? (cadr (cadr expr))))
+     (cons (cadr (cadr expr)) (length (caddr expr))))
+    (else #f)))
+(define (overloaded-callee-compatible? expr type env)
+  ;; Return 'not-overloaded for a non-overloaded callee, #t when at least one
+  ;; overload return type matches the qualification mark, #f when the callee
+  ;; is overloaded but none returns a compatible type.
+  (let ((shape (callable-callee-shape expr)))
+    (if (not shape)
+        'not-overloaded
+        (let* ((proc (guard (e (#t #f))
+                       (lookup-proc (car shape) env)))
+               (procs (cond ((overload-set? proc) (overload-set-procs proc))
+                            ((procedure-value? proc) (list proc))
+                            (else '()))))
+          (if (<= (length procs) 1)
+              'not-overloaded
+              (if (any (lambda (p)
+                         (let ((ret (and (procedure-value? p)
+                                         (procedure-return p))))
+                           (and ret (qualification-types-compatible? type ret))))
+                       procs)
+                  #t
+                  #f))))))
+(define (char-literal-compatible? type)
+  (or (enum-type? type)
+      (and (scalar-type? type) (eq? (scalar-base type) 'character))))
+(define (string-literal-compatible? type)
+  (or (string-type? type)
+      (and (array-type? type)
+           (let ((elem (array-element-type type)))
+             (and (scalar-type? elem)
+                  (eq? (scalar-base elem) 'character))))))
 (define (qualification-operand-compatible? inner type env)
   (cond
-    ((not (or (scalar-type? type) (enum-type? type))) #t)
-    ((and (scalar-type? type) (eq? (scalar-base type) 'float)) #t)
-    ((overloaded-callee-expression? inner env) #t)
     ((universal-numeric-expression? inner) #t)
-    ((and (pair? inner) (memq (car inner) '(string char))) #t)
-    ((and (pair? inner)
-          (memq (car inner)
-                '(aggregate null-record-aggregate extension-aggregate)))
-     #t)
+    ((and (pair? inner) (eq? (car inner) 'string))
+     (string-literal-compatible? type))
+    ((and (pair? inner) (eq? (car inner) 'char))
+     (char-literal-compatible? type))
     (else
-     (let ((inferred (guard (e (#t #f))
-                       (infer-expression-type inner env))))
-       (or (not inferred)
-           (let ((expected-base (subtype-ultimate-base type))
-                 (actual-base (subtype-ultimate-base inferred)))
-             (or (eq? expected-base actual-base)
-                 (and (pair? expected-base) (pair? actual-base)
-                      (eq? (type-name expected-base)
-                           (type-name actual-base))))))))))
+     (let ((overloaded (overloaded-callee-compatible? inner type env)))
+       (cond
+         ((eq? overloaded 'not-overloaded)
+          (let ((inferred (guard (e (#t #f))
+                            (infer-expression-type inner env))))
+            (or (not inferred)
+                (qualification-types-compatible? type inferred))))
+         (else overloaded))))))
 (define (eval-expr expr env) (eval-expr-typed expr env #f))
 (define (eval-expr-typed expr env expected)
   (cond
