@@ -412,17 +412,23 @@
      (static-check-decl-list (caddr decl) '()))
     ((protected-entry-body)
      (when (>= (length decl) 7)
-       (let ((params (list-ref decl 3)))
-         (check-parameters params)
-         (let* ((base (remove-names (parameter-names params)
-                                    outer-constants))
-                (constants
-                 (static-check-decl-list (list-ref decl 5) base)))
-           (static-check-statements
-            (list-ref decl 6) '()
-            (append (parameter-in-constants params)
-                    (remove-names (parameter-names params) constants))
-            '() 'procedure)))))
+       (let ((params (list-ref decl 3))
+             (saved-access *access-in-parameters*))
+         (set! *access-in-parameters*
+               (append (parameter-access-names params)
+                       *access-in-parameters*))
+         (guard (e (#t (set! *access-in-parameters* saved-access) (raise e)))
+           (check-parameters params)
+           (let* ((base (remove-names (parameter-names params)
+                                      outer-constants))
+                  (constants
+                   (static-check-decl-list (list-ref decl 5) base)))
+             (static-check-statements
+              (list-ref decl 6) '()
+              (append (parameter-in-constants params)
+                      (remove-names (parameter-names params) constants))
+              '() 'procedure)))
+         (set! *access-in-parameters* saved-access))))
     ((protected-type-decl protected-decl)
      (when (>= (length decl) 5)
        (when (>= (length decl) 3)
@@ -596,10 +602,16 @@
               (param-names (parameter-names params))
               (body-constants
                (append (parameter-in-constants params)
-                       (remove-names param-names constants))))
-         (check-parameters params)
-         (static-check-statements (list-ref stmt 4) labels body-constants
-                                  loops 'procedure))))
+                       (remove-names param-names constants)))
+              (saved-access *access-in-parameters*))
+         (set! *access-in-parameters*
+               (append (parameter-access-names params)
+                       *access-in-parameters*))
+         (guard (e (#t (set! *access-in-parameters* saved-access) (raise e)))
+           (check-parameters params)
+           (static-check-statements (list-ref stmt 4) labels body-constants
+                                    loops 'procedure))
+         (set! *access-in-parameters* saved-access))))
     ((select-stmt)
      (for-each
       (lambda (alt)
