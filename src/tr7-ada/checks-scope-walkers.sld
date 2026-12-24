@@ -2,6 +2,7 @@
 (define-library (tr7-ada checks-scope-walkers)
   (export generic-body-formals-entry
           initialize-task-maps!
+          call-with-task-scope
           set-generic-body-formals!
           call-with-current-package
           collect-package-spec-contexts
@@ -578,23 +579,37 @@
 (define *task-discriminant-map* '())
 
 ;; Task declarations and their bodies may be in different compilation units
-;; (a package spec and its body), so entries are keyed by qualified package
-;; name and task name rather than by the bare task name.
+;; (a package spec and its body), but nested task types in different
+;; subprograms/blocks of one package are distinct declarations.  The current
+;; lexical scope key is the canonical package name symbol, or the declaration
+;; AST node for a subprogram/block/task body.
+(define *task-scope-key* #f)
+
+(define (call-with-task-scope key thunk)
+  (let ((saved *task-scope-key*))
+    (set! *task-scope-key* key)
+    (guard (e (#t (set! *task-scope-key* saved) (raise e)))
+      (let ((result (thunk)))
+        (set! *task-scope-key* saved)
+        result))))
+
 (define (task-qualified-name prefix name)
   (if (and (symbol? prefix) (symbol? name))
       (string->symbol
        (string-append (symbol->string prefix) "." (symbol->string name)))
       name))
 
-(define (task-map-key name)
-  (task-qualified-name *current-package* name))
-
 (define (task-map-entry name map)
-  (let ((key (task-map-key name)))
-    (or (assq key map)
-        (and (symbol? name)
-             (not *current-package*)
-             (assq name map)))))
+  (let loop ((ms map))
+    (cond ((null? ms) #f)
+          ((and (eq? (car (car ms)) *task-scope-key*)
+                (eq? (cadr (car ms)) name))
+           (car ms))
+          (else (loop (cdr ms))))))
+
+(define (task-map-value name map)
+  (let ((entry (task-map-entry name map)))
+    (and entry (caddr entry))))
 
 (define (collect-task-discriminant-map decls)
   (let loop ((ds decls) (acc '()))
@@ -605,7 +620,8 @@
                    (memq (car decl) '(task-type-decl task-decl))
                    (symbol? (cadr decl)))
               (loop (cdr ds)
-                    (cons (cons (task-map-key (cadr decl))
+                    (cons (list *task-scope-key*
+                                (cadr decl)
                                 (task-decl-discriminant-names decl))
                           acc))
               (loop (cdr ds) acc))))))
@@ -636,7 +652,8 @@
               (if (and (pair? (car ds))
                        (memq (car (car ds)) '(task-decl task-type-decl))
                        (symbol? (cadr (car ds))))
-                  (cons (cons (task-map-key (cadr (car ds)))
+                  (cons (list *task-scope-key*
+                              (cadr (car ds))
                               (task-decl-entry-names (car ds)))
                         acc)
                   acc)))))
@@ -650,42 +667,49 @@
 
 (define (initialize-task-maps! units)
   ;; Task bodies may live in a different compilation unit (for example a
-  ;; package body) from their task type declaration, so seed the maps from
-  ;; the whole compilation before walking individual units.  Track package
-  ;; prefixes while collecting so homographic task names in separate packages
-  ;; keep distinct identities; install the result once.
-  (define (walk tree prefix acc)
+  ;; package body) from the task type declaration, so seed the maps from
+  ;; the whole compilation before walking individual units.  Keys include
+  ;; the lexical scope (package, subprogram or block declaration AST), so
+  ;; nested task types with the same simple name do not collide.
+  (define (walk tree pkg-prefix scope-key acc)
     (cond
       ((not (pair? tree)) acc)
       ((and (symbol? (car tree))
             (memq (car tree) '(package-spec package-body))
             (>= (length tree) 2)
             (symbol? (cadr tree)))
-       (walk (cdr tree)
-             (task-qualified-name prefix (cadr tree))
-             acc))
+       (let ((new-pkg (task-qualified-name pkg-prefix (cadr tree))))
+         (walk (cdr tree) new-pkg new-pkg acc)))
+      ((and (symbol? (car tree))
+            (memq (car tree) '(subprogram subprogram-unit))
+            (>= (length tree) 2))
+       (walk (cdr tree) pkg-prefix tree acc))
       ((and (symbol? (car tree))
             (memq (car tree) '(task-decl task-type-decl))
             (>= (length tree) 2)
             (symbol? (cadr tree)))
-       (let* ((key (task-qualified-name prefix (cadr tree)))
-              (next-acc (cons (list key
-                                    (task-decl-entry-names tree)
-                                    (task-decl-discriminant-names tree))
-                              acc)))
+       (let* ((record (list scope-key
+                            (cadr tree)
+                            (task-decl-entry-names tree)
+                            (task-decl-discriminant-names tree)))
+              (next-acc (cons record acc)))
          (if (pair? (cdr tree))
-             (walk (cdr tree) prefix next-acc)
+             (walk (cdr tree) pkg-prefix scope-key next-acc)
              next-acc)))
+      ((and (symbol? (car tree))
+            (memq (car tree) '(task-body-decl block))
+            (pair? (cdr tree)))
+       (walk (cdr tree) pkg-prefix tree acc))
       (else
        (let ((acc (if (pair? (car tree))
-                      (walk (car tree) prefix acc)
+                      (walk (car tree) pkg-prefix scope-key acc)
                       acc)))
-         (walk (cdr tree) prefix acc)))))
+         (walk (cdr tree) pkg-prefix scope-key acc)))))
   (let ((records
          (let loop ((us units) (acc '()))
            (if (null? us)
                acc
-               (loop (cdr us) (walk (car us) #f acc))))))
+               (loop (cdr us) (walk (car us) #f #f acc))))))
     ;; RECORDS is newest-first; fold oldest-first with CONS so later
     ;; declarations shadow earlier ones in the resulting alist.
     (let loop ((rs (reverse records)) (entries '()) (discs '()))
@@ -695,8 +719,10 @@
             (set! *task-discriminant-map* discs))
           (let ((record (car rs)))
             (loop (cdr rs)
-                  (cons (cons (car record) (cadr record)) entries)
-                  (cons (cons (car record) (caddr record)) discs)))))))
+                  (cons (list (car record) (cadr record) (caddr record))
+                        entries)
+                  (cons (list (car record) (cadr record) (cadddr record))
+                        discs)))))))
 
 (define (walk-scope-decls decls scope)
   (let ((saved-task-entry-map *task-entry-map*)
@@ -793,15 +819,18 @@
                 (body (if (>= (length decl) 7) (list-ref decl 6) '())))
            (walk-param-decls params scope)
            (when ret (walk-scope ret scope))
-           (let* ((inner (scope-push-value-frame
-                          scope
-                          (parameter-list-names params)
-                          (parameter-value-types params)))
-                  (inner (if (>= (length decl) 2)
-                             (scope-add-values inner (list (cadr decl)))
-                             inner))
-                  (inner (walk-scope-decls decls inner)))
-             (walk-scope-stmts body inner))))
+           (call-with-task-scope
+            decl
+            (lambda ()
+              (let* ((inner (scope-push-value-frame
+                             scope
+                             (parameter-list-names params)
+                             (parameter-value-types params)))
+                     (inner (if (>= (length decl) 2)
+                                (scope-add-values inner (list (cadr decl)))
+                                inner))
+                     (inner (walk-scope-decls decls inner)))
+                (walk-scope-stmts body inner))))))
         ((subprogram-forward subprogram-rename)
          (when (>= (length decl) 4)
            (walk-param-decls (list-ref decl 3) scope))
@@ -881,7 +910,10 @@
                 (inner (scope-apply-contexts scope contexts)))
            (call-with-current-package
             new-pkg
-            (lambda () (walk-scope-decls decls inner)))))
+            (lambda ()
+              (call-with-task-scope
+               new-pkg
+               (lambda () (walk-scope-decls decls inner)))))))
         ((package-body)
          (let* ((name (if (>= (length decl) 2) (cadr decl) #f))
                 (decls (if (>= (length decl) 3) (list-ref decl 2) '()))
@@ -925,8 +957,11 @@
               (call-with-private-view
                new-pkg
                (lambda ()
-                 (let ((body-scope (walk-scope-decls decls inner)))
-                   (walk-scope-stmts stmts body-scope))))))))
+                 (call-with-task-scope
+                  new-pkg
+                  (lambda ()
+                    (let ((body-scope (walk-scope-decls decls inner)))
+                      (walk-scope-stmts stmts body-scope))))))))))
         ((private-part)
          (call-with-private-view
           *current-package*
@@ -957,19 +992,21 @@
          (let* ((name (if (>= (length decl) 2) (cadr decl) #f))
                 (decls (if (>= (length decl) 3) (list-ref decl 2) '()))
                 (body (if (>= (length decl) 4) (list-ref decl 3) '()))
-                (entries (let ((entry (and (symbol? name)
-                                           (task-map-entry
-                                            name *task-entry-map*))))
-                           (if entry (cdr entry) '())))
-                (discs (let ((entry (and (symbol? name)
-                                         (task-map-entry
-                                          name *task-discriminant-map*))))
-                         (if entry (cdr entry) '())))
-                (inner (walk-scope-decls decls
-                                         (scope-add-values
-                                          (scope-add-values scope entries)
-                                          discs))))
-           (walk-scope-stmts body inner)))
+                (entries (or (and (symbol? name)
+                                  (task-map-value name *task-entry-map*))
+                             '()))
+                (discs (or (and (symbol? name)
+                                (task-map-value name *task-discriminant-map*))
+                           '())))
+           (call-with-task-scope
+            decl
+            (lambda ()
+              (let ((inner (walk-scope-decls
+                            decls
+                            (scope-add-values
+                             (scope-add-values scope entries)
+                             discs))))
+                (walk-scope-stmts body inner))))))
         ((protected-type-decl protected-decl)
          (let* ((discs (if (>= (length decl) 3) (list-ref decl 2) '()))
                 (ops (if (>= (length decl) 4) (list-ref decl 3) '()))
@@ -1100,8 +1137,11 @@
         ((loop)
          (walk-scope-stmts (cadr stmt) scope))
         ((block)
-         (let* ((inner (walk-scope-decls (cadr stmt) scope)))
-           (walk-scope-stmts (caddr stmt) inner)))
+         (call-with-task-scope
+          stmt
+          (lambda ()
+            (let* ((inner (walk-scope-decls (cadr stmt) scope)))
+              (walk-scope-stmts (caddr stmt) inner)))))
         ((accept-stmt)
          (let* ((params (if (>= (length stmt) 4) (list-ref stmt 3) '()))
                 (body (if (>= (length stmt) 5) (list-ref stmt 4) '()))
