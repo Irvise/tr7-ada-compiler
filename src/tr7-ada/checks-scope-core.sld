@@ -561,7 +561,27 @@
 (define (package-spec-contexts-entry name)
   (assq name *package-spec-contexts*))
 
+;; A scope frame is (VALUES TYPES PACKAGES BINDINGS CATEGORIES META).
+(define frame-size 6)
+(define frame-values-slot 0)
+(define frame-types-slot 1)
+(define frame-packages-slot 2)
+(define frame-bindings-slot 3)
+(define frame-categories-slot 4)
+(define frame-meta-slot 5)
+
+(define (make-scope-frame values types packages bindings categories meta)
+  (list values types packages bindings categories meta))
+
+(define (check-scope-frame frame)
+  (unless (and (list? frame) (= (length frame) frame-size))
+    (check-error "invalid scope frame"))
+  frame)
+
 (define (frame-replace frame index value)
+  (check-scope-frame frame)
+  (unless (and (integer? index) (>= index 0) (< index frame-size))
+    (check-error "scope frame index out of range"))
   (let loop ((i 0) (fs frame) (acc '()))
     (if (null? fs)
         (reverse acc)
@@ -569,13 +589,14 @@
               (cons (if (= i index) value (car fs)) acc)))))
 
 (define (frame-meta frame)
-  (if (>= (length frame) 6) (list-ref frame 5) '()))
+  (list-ref (check-scope-frame frame) frame-meta-slot))
 
 (define (make-scope values types)
-  (list (list values types '() '() '() '())))
+  (list (make-scope-frame values types '() '() '() '())))
 
 (define (scope-push-value-frame scope names bindings)
-  (cons (list names '() '() bindings '() '()) scope))
+  (cons (make-scope-frame names '() '() bindings '() '())
+        (map check-scope-frame scope)))
 
 (define (scope-add-values scope names)
   (if (null? names)
@@ -913,9 +934,8 @@
     (else (gather-type-records (cdr decls) pkg private-stack acc))))
 
 (define (make-category-scope entries scope)
-  ;; Scope frames have six slots: values, types, packages, value-types,
-  ;; categories and metadata (see make-scope / scope-add-meta).
-  (cons (list '() '() '() '() entries '()) scope))
+  (cons (make-scope-frame '() '() '() '() entries '())
+        (map check-scope-frame scope)))
 
 (define (record-qualified-category entry)
   (let ((owner (category-entry-owner entry)))
