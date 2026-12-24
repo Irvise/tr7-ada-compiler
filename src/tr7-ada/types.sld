@@ -58,6 +58,7 @@
     make-task-value-like
     task-value?
     task-value-type
+    task-value-identity
     task-value-resume
     task-value-done?
     task-value-frame
@@ -320,6 +321,7 @@
   value)
 (define (task-value? v) (and (vector? v) (eq? (vector-ref v 0) 'task)))
 (define (task-value-type v) (vector-ref v 1))
+(define (task-value-identity v) (vector-ref v 2))
 (define (task-value-resume v) (vector-ref (vector-ref v 2) 1))
 (define (task-value-done? v) (vector-ref (vector-ref v 2) 2))
 (define (task-value-frame v) (vector-ref (vector-ref v 2) 0))

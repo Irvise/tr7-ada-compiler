@@ -26,10 +26,11 @@
   (import
           (scheme base)
           (scheme char)
+          (srfi 69)
           (only (tr7-ada util) ada-internal-error caddr)
           (only (tr7-ada state) *current-input-file* *current-task* *data-error* *layout-error* *modular-types* *task-waits* state-set-modular-types! state-set-task-waits!)
           (only (tr7-ada values) builtin builtin-data builtin? find-raw-entry location-get location-set! location-type make-cell procedure-value? raise-constraint! raise-program-error! type-name)
-          (only (tr7-ada types) access-value-cell access-value? make-scalar-type null-access? pad-output-left record-field-location scalar-digits task-value?)
+          (only (tr7-ada types) access-value-cell access-value? make-scalar-type null-access? pad-output-left record-field-location scalar-digits task-value-identity task-value?)
           (only (tr7-ada env) define-in-frame! define-object! define-proc! define-type! expand-package-alias find-package-frame frame-lookup-type frame-slot lookup-object lookup-type make-frame mirror-package! register-package-frame!)
           (only (tr7-ada simple-packages) calendar-arithmetic-difference-values calendar-split-day-duration-values calendar-split-time-values environment-variables-list)
           (only (tr7-ada text-io) render-floating-image text-file-input-char text-file-unread-char text-file? text-io-output-text!)
@@ -331,14 +332,12 @@
     (location-set! (record-field-location obj 'state) #f)
     #f))
 
+(define (task-wait-key task)
+  (if (task-value? task) (task-value-identity task) task))
 (define (stc-mark-task-waiting! task)
-  (state-set-task-waits! (cons (cons task '(stc)) *task-waits*)))
+  (hash-table-set! *task-waits* (task-wait-key task) '(stc)))
 (define (stc-clear-task-wait! task)
-  (state-set-task-waits!
-   (let loop ((entries *task-waits*) (acc '()))
-     (cond ((null? entries) (reverse acc))
-           ((eq? (caar entries) task) (loop (cdr entries) acc))
-           (else (loop (cdr entries) (cons (car entries) acc)))))))
+  (hash-table-delete! *task-waits* (task-wait-key task)))
 
 (define (execute-stc-suspend args env)
   (let* ((obj (eval-expr (stc-object-argument args) env))

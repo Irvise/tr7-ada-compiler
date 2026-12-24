@@ -14,7 +14,7 @@
           (only (tr7-ada state) *current-task* *current-task-entry* *task-pending-calls* *user-operator-defined?* object-address-value state-set-user-operator-defined-p!)
           (only (tr7-ada numeric-support) asan-flonum asan-flonum-if-number flonum-ulp)
           (only (tr7-ada values) any boolean-value? builtin? exact-integer-value? location-accessibility location-get location-type make-cell make-procedure max-integer min-integer number-value? overload-set-procs overload-set? procedure-params procedure-return procedure-value? raise-constraint! symbol-append type-name)
-          (only (tr7-ada types) access-value? ada-character-image ada-character-value ada-image ada-wide-character-image array-element-type array-type-dims array-type? array-value-dims array-value? class-wide-type? decimal-aft decimal-fore dereference-access dim-count dim-unbounded? discrete-position discriminated-record-type? enum-base-name enum-high enum-literals enum-low enum-type? enum-value-index enum-value-type enum-value? integer-type-width make-access-type make-access-value make-class-wide-type make-enum-type make-enum-value make-scalar-float-full make-scalar-type make-scalar-type-constrained make-string-type null-access? private-type? protected-value-type protected-value? record-constraints record-type-constrained? record-type? record-value-constrained? record-value-fields record-value-tag record-value-type record-value? scalar-base scalar-base-delta scalar-base-digits scalar-base-high scalar-base-low scalar-delta scalar-digits scalar-high scalar-low scalar-small-delta scalar-type? string-high string-low string-type? task-type-entries task-type? task-value-done? task-value-type task-value?)
+          (only (tr7-ada types) access-value? ada-character-image ada-character-value ada-image ada-wide-character-image array-element-type array-type-dims array-type? array-value-dims array-value? class-wide-type? decimal-aft decimal-fore dereference-access dim-count dim-unbounded? discrete-position discriminated-record-type? enum-base-name enum-high enum-literals enum-low enum-type? enum-value-index enum-value-type enum-value? integer-type-width make-access-type make-access-value make-class-wide-type make-enum-type make-enum-value make-scalar-float-full make-scalar-type make-scalar-type-constrained make-string-type null-access? private-type? protected-value-type protected-value? record-constraints record-type-constrained? record-type? record-value-constrained? record-value-fields record-value-tag record-value-type record-value? scalar-base scalar-base-delta scalar-base-digits scalar-base-high scalar-base-low scalar-delta scalar-digits scalar-high scalar-low scalar-small-delta scalar-type? string-high string-low string-type? task-type-entries task-type? task-value-done? task-value-identity task-value-type task-value?)
           (only (tr7-ada env) lookup-object lookup-proc lookup-type nearest-name-kind)
           (only (tr7-ada simple-packages) make-registered-tag tag-name-for-type tag-type?)
           (only (tr7-ada strings) string-lower-bound string-upper-bound)
@@ -509,10 +509,19 @@
                          (and (not candidate)
                               (not entry-index))
                          (equal? candidate entry-index))))
-                  (entry (and *current-task*
-                              (assq *current-task* *task-pending-calls*)))
+                  (pending-records
+                   (and *current-task*
+                        (let ((queue (hash-table-ref/default
+                                      *task-pending-calls*
+                                      (if (task-value? *current-task*)
+                                          (task-value-identity *current-task*)
+                                          *current-task*)
+                                      #f)))
+                          (if queue
+                              (append (car queue) (reverse (cdr queue)))
+                              '()))))
                   (pending
-                   (let loop ((cs (if entry (cdr entry) '())) (n 0))
+                   (let loop ((cs pending-records) (n 0))
                      (cond
                        ((null? cs) n)
                        ((and (pair? (car cs))
