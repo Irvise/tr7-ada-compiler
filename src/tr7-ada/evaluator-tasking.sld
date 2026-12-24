@@ -230,15 +230,27 @@
          (unless (task-queue-contains? queue *current-task*)
            (task-queue-push! queue *current-task*)))
        (*task-return* 'yielded)))))
+(define (task-type-name-derives-from? name base-name)
+  (cond
+    ((eq? name base-name) #t)
+    (else
+     (let ((parent (derived-type-parent name)))
+       (and parent (task-type-name-derives-from? parent base-name))))))
 (define (same-task-type-identity? declared type)
   (or (eq? declared type)
       ;; Task discriminant constraints create a specialized task type copy
       ;; that shares the declaration's entries and discriminant descriptors.
+      ;; A derived task type also inherits its parent's body and entries.
       (and (task-type? declared) (task-type? type)
            (eq? (type-name declared) (type-name type))
            (eq? (task-type-entries declared) (task-type-entries type))
            (eq? (task-type-discriminants declared)
-                (task-type-discriminants type)))))
+                (task-type-discriminants type)))
+      (and (task-type? declared) (task-type? type)
+           (eq? (task-type-entries declared) (task-type-entries type))
+           (not (eq? (type-name type) (type-name declared)))
+           (task-type-name-derives-from? (type-name type)
+                                         (type-name declared)))))
 (define (task-body-entry-for-type-instance type name)
   ;; Task body registrations are keyed by simple task name for compatibility,
   ;; but homographic task types in different packages each keep their own
