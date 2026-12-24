@@ -1572,6 +1572,23 @@
       ((select-guard-open? (car as) env)
        (loop (cdr as) (cons (select-unwrap-alt (car as)) acc)))
       (else (loop (cdr as) acc)))))
+(define (evaluate-open-delay-alts alts env)
+  ;; Open delay-alternative expressions are evaluated when the select
+  ;; statement is entered, even if another alternative is taken.  Replace
+  ;; the expression with #f after evaluation so it is not evaluated again
+  ;; when the delay branch is selected.
+  (map
+   (lambda (alt)
+     (if (and (pair? alt)
+              (eq? (car alt) 'delay-alt)
+              (>= (length alt) 2)
+              (cadr alt))
+         (begin
+           (eval-expr (cadr alt) env)
+           (list 'delay-alt #f
+                 (if (>= (length alt) 3) (caddr alt) '())))
+         alt))
+   alts))
 
 (define (select-entry-call-info stmt env)
   (let ((saved *select-entry-call-context*))
@@ -1753,7 +1770,8 @@
          (entry-alt (find-select-alt raw-alts 'entry-call-alt)))
     (if entry-alt
         (execute-entry-call-select raw-alts env)
-        (let* ((alts (open-select-alts raw-alts env))
+        (let* ((alts (evaluate-open-delay-alts
+                      (open-select-alts raw-alts env) env))
                (_ (when *current-task*
                     (let ((task (task-value-from-value *current-task*)))
                       (for-each
