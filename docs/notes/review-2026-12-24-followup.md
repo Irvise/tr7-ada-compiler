@@ -690,6 +690,7 @@ make guile-smoke JOBS=8 TIMEOUT=60       -> 398 passed, 0 failed, 0 timed out (3
 make acats-ada83 JOBS=4 TIMEOUT=120      -> 636 passed, 0 failed, 0 skipped, 0 timed out
 make acats-ada83-guile JOBS=4 TIMEOUT=120 -> 636 passed, 0 failed, 0 skipped, 0 timed out
 make acats-guile JOBS=4 TIMEOUT=120     -> 1113 passed, 0 failed, 0 skipped, 0 timed out
+make acats JOBS=2 TIMEOUT=120           -> 1113 passed, 0 failed, 0 skipped, 0 timed out
 ```
 
 New differential/error/package regressions include:
