@@ -256,9 +256,19 @@
      (let ((base (cadr expr)))
        (cond
          ((and (pair? base) (eq? (car base) 'name))
-          (or (scope-lookup-value-type scope (cadr base))
-              (callable-return-type-spec scope (cadr base)
-                                         (length (caddr expr)))))
+          (let ((value-spec (scope-lookup-value-type scope (cadr base)))
+                (cat (let ((spec (scope-lookup-value-type scope (cadr base))))
+                       (and spec
+                            (guard (e (#t #f))
+                              (if *current-package*
+                                  (type-spec-category spec scope
+                                                      *current-package*)
+                                  (type-spec-category spec scope)))))))
+            (if (and value-spec (memq cat '(array string)))
+                #f
+                (or value-spec
+                    (callable-return-type-spec scope (cadr base)
+                                               (length (caddr expr)))))))
          ((and (pair? base) (eq? (car base) 'select)
                (name-expr-symbol base))
           (scope-lookup-value-type scope (name-expr-symbol base)))
@@ -279,9 +289,18 @@
 (define (check-qualified-expression expr scope)
   (let* ((mark-name (name-expr-symbol (cadr expr)))
          (inner-spec (expression-type-spec (caddr expr) scope))
-         (actual-name (and inner-spec (type-spec-declared-name inner-spec))))
+         (actual-name (and inner-spec (type-spec-declared-name inner-spec)))
+         (mark-cat (and mark-name
+                        (guard (e (#t #f))
+                          (if *current-package*
+                              (type-spec-category
+                               (list 'type-ref mark-name) scope
+                               *current-package*)
+                              (type-spec-category
+                               (list 'type-ref mark-name) scope))))))
     (when (and mark-name actual-name
                (eq? (car inner-spec) 'type-ref)
+               (memq mark-cat '(integer boolean character enum real))
                (not (eq? mark-name actual-name))
                (not (dotted-symbol? mark-name))
                (not (dotted-symbol? actual-name)))

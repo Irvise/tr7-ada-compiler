@@ -70,7 +70,7 @@
           (only (tr7-ada exact-numbers) exact-rational?)
           (only (tr7-ada numeric-support) asan-flonum)
           (only (tr7-ada values) any boolean-value? builtin-function builtin-kind builtin? current-accessibility-level exact-integer-value? exception-object? flonum-value? location-get location-set! make-cell make-overload-set overload-set-procs overload-set? procedure-body procedure-name procedure-params procedure-primitive? procedure-return procedure-value? raise-constraint! raise-program-error! type-name)
-          (only (tr7-ada types) access-type-designated access-type? access-value? array-base-name array-element-type array-index-name array-type-dims array-type? array-value-dims array-value-elems array-value-type array-value? character-array-type? class-wide-base class-wide-type? container-vector-value? deferred-constraint-error? dereference-access dim-unbounded? enum-base-name enum-char-value enum-literals enum-type? enum-value-type enum-value? make-access-type make-access-value make-array-type-dims make-array-value-dims make-enum-value make-record-value null-access private-type? protected-type? record-constraints record-type? record-value? scalar-base scalar-type? string->character-array string-type? task-type? task-value?)
+          (only (tr7-ada types) access-type-designated access-type? access-value? array-base-name array-element-type array-index-name array-type-dims array-type? array-value-dims array-value-elems array-value-type array-value? character-array-type? class-wide-base class-wide-type? container-vector-value? deferred-constraint-error? dereference-access dim-unbounded? enum-base-name enum-char-value enum-literals enum-type? enum-value-type enum-value? make-access-type make-access-value make-array-type-dims make-array-value-dims make-enum-value make-record-value null-access private-type? protected-type? record-constraints record-type? record-value? scalar-base scalar-delta scalar-type? string->character-array string-type? task-type? task-value?)
           (only (tr7-ada env) define-object! lookup-object lookup-proc lookup-type make-frame nearest-name-kind)
           (only (tr7-ada strings) character-set-binary character-set-value?)
           (only (tr7-ada runtime-values) compare-values comparison-value controlled-contains? copy-value record-is-covered? require-type type-accepts?)
@@ -399,13 +399,25 @@
            (let ((elem (array-element-type type)))
              (and (scalar-type? elem)
                   (eq? (scalar-base elem) 'character))))))
+(define (contextual-qualification-expression? inner)
+  ;; Operators, aggregates and conditional expressions may be resolved
+  ;; contextually against the subtype mark; their inferred type outside that
+  ;; context is not necessarily the qualification operand type.
+  (and (pair? inner)
+       (memq (car inner)
+             '(binary unary operator-call if-expr
+               aggregate null-record-aggregate extension-aggregate))))
+(define (fixed-scalar-type? type)
+  (and (scalar-type? type) (scalar-delta type) #t))
 (define (qualification-operand-compatible? inner type env)
   (cond
     ((universal-numeric-expression? inner) #t)
+    ((contextual-qualification-expression? inner) #t)
     ((and (pair? inner) (eq? (car inner) 'string))
      (string-literal-compatible? type))
     ((and (pair? inner) (eq? (car inner) 'char))
      (char-literal-compatible? type))
+    ((private-type? type) #t)
     (else
      (let ((overloaded (overloaded-callee-compatible? inner type env)))
        (cond
@@ -413,6 +425,9 @@
           (let ((inferred (guard (e (#t #f))
                             (infer-expression-type inner env))))
             (or (not inferred)
+                (private-type? inferred)
+                (and (or (fixed-scalar-type? type)
+                         (fixed-scalar-type? inferred)))
                 (qualification-types-compatible? type inferred))))
          (else overloaded))))))
 (define (eval-expr expr env) (eval-expr-typed expr env #f))
