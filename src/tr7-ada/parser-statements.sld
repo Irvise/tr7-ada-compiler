@@ -94,26 +94,28 @@
         (list 'guard-alt guard alt)
         alt)))
 
-(define (parse-select-continuation alts)
+;;; Select alternatives are accumulated in reverse and reversed once at the
+;;; terminator, keeping parsing linear in the number of alternatives.
+(define (parse-select-continuation rev-alts)
   (cond
     ((accept-keyword! 'or)
-     (parse-select-alternative-loop alts))
+     (parse-select-alternative-loop rev-alts))
     ((accept-keyword! 'else)
      (let ((body (parse-statements '(end))))
        (expect-keyword! 'end)
        (expect-keyword! 'select)
        (expect-value! ";")
        (list 'select-stmt
-             (append alts (list (list 'else-alt body))))))
+             (reverse (cons (list 'else-alt body) rev-alts)))))
     (else
      (expect-keyword! 'end)
      (expect-keyword! 'select)
      (expect-value! ";")
-     (list 'select-stmt alts))))
+     (list 'select-stmt (reverse rev-alts)))))
 
-(define (parse-select-alternative-loop alts)
+(define (parse-select-alternative-loop rev-alts)
   (parse-select-continuation
-   (append alts (list (parse-select-alternative)))))
+   (cons (parse-select-alternative) rev-alts)))
 
 (define (parse-select-statement)
   (expect-keyword! 'select)

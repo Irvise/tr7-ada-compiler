@@ -12,7 +12,7 @@
           (srfi 69)
           (only (tr7-ada util) ada-internal-error cadddr caddr display-to-string package-parent-name)
           (only (tr7-ada state) *assignment-rhs-expr* *tagged-type-parents*)
-          (only (tr7-ada values) exact-integer-value? location-get location-identity location-mutable? location-set! location-type make-location overload-set-procs overload-set? procedure-return procedure-value? raise-constraint! symbol-append type-name)
+          (only (tr7-ada values) exact-integer-value? location-get location-identity location-mutable? location-set! location-type make-location overload-set-procs overload-set? procedure-return procedure-value? raise-constraint! raise-program-error! symbol-append type-name)
           (only (tr7-ada types) access-type-designated access-type? access-value-cell access-value-type access-value? array-base-name array-element-type array-index-name array-type? array-value-dims array-value-elems array-value-high array-value-low array-value-total array-value-type array-value? class-wide-base class-wide-type? container-vector-value? dereference-access discrete-position enum-type? make-array-type-base make-array-value make-class-wide-type make-record-value-with-constrained make-string-type private-type? record-field-location record-fields record-type-constrained? record-type? record-value-fields record-value-set-tag! record-value-tag record-value? scalar-base scalar-type? string-type? task-type?)
           (only (tr7-ada env) lookup-object lookup-proc lookup-type symbol-last-suffix)
           (only (tr7-ada strings) register-string-lower-bound! register-string-upper-bound! string-lower-bound string-upper-bound)
@@ -21,6 +21,7 @@
           (only (tr7-ada names) dotted-name)
           (only (tr7-ada hooks) hook-invoke hook-set! make-hook)
           (only (tr7-ada evaluator-attributes) eval-attribute-base)
+          (only (tr7-ada evaluator-types) subtype-ultimate-base)
           )
   (begin
 
@@ -411,8 +412,21 @@
                   (memq (car inner) '(name select))
                   (guard (e (#t #f)) (eval-lvalue inner env)))))
        (if inner-location
-           (make-location
-            type (location-mutable? inner-location)
+           (begin
+             (let ((inferred (guard (e (#t #f))
+                               (infer-expression-type inner env))))
+               (when (and inferred
+                          (let ((expected-base (subtype-ultimate-base type))
+                                (actual-base (subtype-ultimate-base inferred)))
+                            (not (or (eq? expected-base actual-base)
+                                     (and (pair? expected-base)
+                                          (pair? actual-base)
+                                          (eq? (type-name expected-base)
+                                               (type-name actual-base)))))))
+                 (raise-program-error!
+                  "qualified expression operand type does not match subtype mark")))
+             (make-location
+              type (location-mutable? inner-location)
             (lambda ()
               (require-type type (location-get inner-location)
                             "qualified expression"))
@@ -422,8 +436,9 @@
                 (location-set! inner-location
                                (require-type (location-type inner-location)
                                              checked
-                                             "qualified expression")))))
-           (let ((value (copy-value (eval-expr-typed inner env type))))
+                                             "qualified expression"))))))
+           (let ((value (copy-value (eval-expr-typed
+                                     inner env (subtype-ultimate-base type)))))
              (make-location type #t
                             (lambda () value)
                             (lambda (new-value)

@@ -8,7 +8,7 @@
           equality-type-names equality-value-dynamic-type eval-binary
           eval-unary find-user-equality-procedure infer-expression-type
           predefined-universal-expected? universal-expression?
-          modulus-for-type predefined-equality? set-evaluator-operators-hooks!)
+          modulus-for-type predefined-equality? set-evaluator-operators-hooks! universal-numeric-expression?)
   (import
           (scheme base)
           (scheme char)
@@ -20,7 +20,7 @@
           (only (tr7-ada state) *modular-types* *user-operator-defined?* *active-generic-type-bindings*)
           (only (tr7-ada exact-numbers) exact-rational-abs exact-rational-add exact-rational-div exact-rational-mul exact-rational-neg exact-rational-pow exact-rational-sub exact-rational-zero? exact-rational?)
           (only (tr7-ada numeric-support) as-exact-rational asan-flonum complex-safe-number exact-rational-operand? numeric-real?)
-          (only (tr7-ada values) any boolean-value? bounded-as-text bounded-max bounded-text bounded-value? builtin? exact-integer-value? flonum-value? location-get location-type make-bounded-value make-cell max-integer min-integer number-value? overload-set-procs overload-set? primitive-procedures-of-type procedure-env procedure-forward? procedure-name procedure-params procedure-primitive? procedure-return procedure-value? raise-constraint! symbol-append type-name)
+          (only (tr7-ada values) any boolean-value? bounded-as-text bounded-max bounded-text bounded-value? builtin? exact-integer-value? flonum-value? location-get location-type make-bounded-value make-cell max-integer min-integer number-value? overload-set-procs overload-set? primitive-procedures-of-type procedure-env procedure-forward? procedure-name procedure-params procedure-primitive? procedure-return procedure-value? raise-constraint! raise-program-error! symbol-append type-name)
           (only (tr7-ada types) access-type-designated access-type? access-value-type access-value? array-base-name array-element-type array-index-name array-type-dims array-type? array-value-dims array-value-elems array-value-high array-value-low array-value-type array-value? character-array-type? class-wide-type? container-vector-type? dim-bounded? dim-count discrete-position enum-char-value enum-low enum-type? enum-value-type enum-value? make-array-type-base make-array-type-dims make-array-value make-array-value-dims make-class-wide-type make-enum-value make-scalar-type private-type? record-discriminants record-fields record-type? record-value-fields record-value-type record-value? scalar-base scalar-high scalar-low scalar-type? string->character-array string-type? task-type?)
           (only (tr7-ada env) define-object! find-package-frame frame-lookup-entry lookup-object lookup-proc lookup-type make-frame symbol-last-suffix)
           (only (tr7-ada numerics) complex-binary-op complex-unary-op complex-value? imaginary-value-type imaginary-value? math-pow random-generator-type random-generator? random-state-type random-state?)
@@ -434,7 +434,31 @@
      (access-value-type (cadr expr)))
     ((and (pair? expr) (eq? (car expr) 'name))
      (let ((loc (lookup-object (cadr expr) env)))
-       (and loc (location-type loc))))
+       (or (and loc (location-type loc))
+           (let ((proc (guard (e (#t #f))
+                         (lookup-proc (cadr expr) env))))
+             (cond
+               ((procedure-value? proc)
+                (procedure-return proc))
+               ((overload-set? proc)
+                (let* ((procs (overload-set-procs proc))
+                       (types
+                        (let loop ((ps procs) (acc '()))
+                          (cond ((null? ps) (reverse acc))
+                                ((and (procedure-value? (car ps))
+                                      (procedure-return (car ps)))
+                                 (loop (cdr ps)
+                                       (cons (procedure-return (car ps)) acc)))
+                                (else (loop (cdr ps) acc))))))
+                  (and (pair? types)
+                       (let ((first (car types)))
+                         (if (any (lambda (t)
+                                    (not (eq? (type-name t)
+                                              (type-name first))))
+                                  (cdr types))
+                             #f
+                             first)))))
+               (else #f))))))
     ((and (pair? expr) (eq? (car expr) 'apply))
      (infer-apply-expression-type expr env))
     ((and (pair? expr) (eq? (car expr) 'attr))
@@ -473,9 +497,15 @@
     ((and (pair? expr) (eq? (car expr) 'membership))
      (lookup-type 'boolean env))
     ((and (pair? expr) (eq? (car expr) 'binary))
-     (or (infer-binary-operator-type (cadr expr)
-                                     (caddr expr) (cadddr expr) env)
-         (infer-expression-type (caddr expr) env)))
+     (let* ((op (cadr expr))
+            (inferred (infer-binary-operator-type
+                       op (caddr expr) (cadddr expr) env)))
+       (cond
+         (inferred inferred)
+         ((memq op '(= /= < <= > >= and-then or-else))
+          (or (lookup-type 'boolean env)
+              (make-scalar-type 'boolean 'boolean #f #t)))
+         (else (infer-expression-type (caddr expr) env)))))
     ((and (pair? expr) (eq? (car expr) 'qualified))
      (guard (e (#t #f))
        (let ((mark (cadr expr)))
@@ -543,6 +573,30 @@
                           (universal-expression? (cadr (car as))))
                      (loop (cdr as)))
                     (else #f))))))
+    (else #f)))
+(define (universal-argument-expression expr)
+  (if (and (pair? expr) (eq? (car expr) 'pos))
+      (cadr expr)
+      expr))
+(define (universal-numeric-expression? expr)
+  (cond
+    ((not (pair? expr)) #f)
+    ((memq (car expr) '(int real)) #t)
+    ((memq (car expr) '(unary operator-call))
+     (let ((op (cadr expr))
+           (args (caddr expr)))
+       (and (memq op '(+ - abs))
+            (pair? args)
+            (let loop ((as args))
+              (cond ((null? as) #t)
+                    ((universal-numeric-expression?
+                      (universal-argument-expression (car as)))
+                     (loop (cdr as)))
+                    (else #f))))))
+    ((eq? (car expr) 'binary)
+     (and (memq (cadr expr) '(+ - * / ** mod rem))
+          (universal-numeric-expression? (caddr expr))
+          (universal-numeric-expression? (cadddr expr))))
     (else #f)))
 (define (user-binary-operator op left-expr right-expr env . expected-arg)
   (let ((expected (and (pair? expected-arg) (car expected-arg))))
@@ -914,14 +968,8 @@
 (define (enum-literal-expression? expr)
   (and (pair? expr) (memq (car expr) '(name char))))
 (define (universal-literal-expression? expr)
-  (and (pair? expr)
-       (cond
-         ((memq (car expr) '(int real string char)) #t)
-         ((eq? (car expr) 'operator-call)
-          (and (memq (cadr expr) '(+ -))
-               (pair? (caddr expr))
-               (universal-literal-expression? (car (caddr expr)))))
-         (else #f))))
+  (or (universal-numeric-expression? expr)
+      (and (pair? expr) (memq (car expr) '(string char)))))
 (define (derived-scalar-type? type)
   (and (pair? type)
        (scalar-type? type)
@@ -966,8 +1014,12 @@
                   (else right0)))
          (left-types (equality-type-names left-expr left env))
          (right-types (equality-type-names right-expr right env))
+         (both-universal?
+          (and (universal-numeric-expression? left-expr)
+               (universal-numeric-expression? right-expr)))
          (type-names
           (cond
+            (both-universal? '())
             ((and (derived-scalar-type? left-inferred)
                   (universal-literal-expression? right-expr))
              (list (type-name left-inferred)))
@@ -979,26 +1031,30 @@
                (cond ((null? ns) (reverse acc))
                      ((memq (car ns) acc) (loop (cdr ns) acc))
                      (else (loop (cdr ns) (cons (car ns) acc)))))))))
-    (if (eq? op '=)
-        (let ((proc (find-user-equality-procedure
-                     '= type-names left right env)))
-          (if proc
-              (if (call-procedure-with-values proc (list left right) env)
-                  #t #f)
-              (if (predefined-equality? left right env) #t #f)))
-        (let ((neq-proc (find-user-equality-procedure
-                         '/= type-names left right env)))
-          (if neq-proc
-              (if (call-procedure-with-values neq-proc
-                                              (list left right) env)
-                  #t #f)
-              (let ((eq-proc (find-user-equality-procedure
-                              '= type-names left right env)))
-                (if eq-proc
-                    (if (call-procedure-with-values eq-proc
-                                                    (list left right) env)
-                        #f #t)
-                    (if (predefined-equality? left right env) #f #t))))))))
+    (if both-universal?
+        (if (eq? op '=)
+            (if (predefined-equality? left right env) #t #f)
+            (if (predefined-equality? left right env) #f #t))
+        (if (eq? op '=)
+            (let ((proc (find-user-equality-procedure
+                         '= type-names left right env)))
+              (if proc
+                  (if (call-procedure-with-values proc (list left right) env)
+                      #t #f)
+                  (if (predefined-equality? left right env) #t #f)))
+            (let ((neq-proc (find-user-equality-procedure
+                             '/= type-names left right env)))
+              (if neq-proc
+                  (if (call-procedure-with-values neq-proc
+                                                  (list left right) env)
+                      #t #f)
+                  (let ((eq-proc (find-user-equality-procedure
+                                  '= type-names left right env)))
+                    (if eq-proc
+                        (if (call-procedure-with-values eq-proc
+                                                        (list left right) env)
+                            #f #t)
+                        (if (predefined-equality? left right env) #f #t)))))))))
 (define (eval-binary-default op left-expr right-expr env . expected-arg)
   (let ((expected (and (pair? expected-arg) (car expected-arg))))
   (case op

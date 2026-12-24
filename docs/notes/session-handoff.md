@@ -10,13 +10,13 @@
 Verified on this revision:
 
 ```
-differential: 352 passed, 0 failed, 0 skipped, 0 timed out
-Guile smoke:  352 passed, 0 failed, 0 timed out
+differential: 359 passed, 0 failed, 0 skipped, 0 timed out
+Guile smoke:  359 passed, 0 failed, 0 timed out
 ACATS-TR7:    1113 passed, 0 failed, 0 skipped, 0 timed out
 ACATS-Guile:  1113 passed, 0 failed, 0 skipped, 0 timed out
 
 Legacy Ada 83 ACATS subset: 71 passed, 0 failed, 0 skipped, 0 timed out
-Extended Ada 83 subset:     458 passed, 0 failed, 0 skipped, 0 timed out
+Extended Ada 83 subset:     492 passed, 0 failed, 0 skipped, 0 timed out
 ```
 
 The two hosts are TR7 (primary) and Guile (`guile --r7rs`).

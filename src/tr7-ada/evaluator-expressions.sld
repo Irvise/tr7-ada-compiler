@@ -69,7 +69,7 @@
           (only (tr7-ada state) *assignment-target-location* *current-stmt* *current-task* *expected-apply-type* *expected-indexed-element-type* *share-next-aggregate-cache* *statement-call* state-set-expected-apply-type! state-set-expected-indexed-element-type! state-set-share-next-aggregate-cache! state-set-statement-call!)
           (only (tr7-ada exact-numbers) exact-rational?)
           (only (tr7-ada numeric-support) asan-flonum)
-          (only (tr7-ada values) any boolean-value? builtin-function builtin-kind builtin? current-accessibility-level exact-integer-value? exception-object? flonum-value? location-get location-set! make-cell make-overload-set overload-set-procs overload-set? procedure-body procedure-name procedure-params procedure-primitive? procedure-return procedure-value? raise-constraint! type-name)
+          (only (tr7-ada values) any boolean-value? builtin-function builtin-kind builtin? current-accessibility-level exact-integer-value? exception-object? flonum-value? location-get location-set! make-cell make-overload-set overload-set-procs overload-set? procedure-body procedure-name procedure-params procedure-primitive? procedure-return procedure-value? raise-constraint! raise-program-error! type-name)
           (only (tr7-ada types) access-type-designated access-type? access-value? array-base-name array-element-type array-index-name array-type-dims array-type? array-value-dims array-value-elems array-value-type array-value? character-array-type? class-wide-base class-wide-type? container-vector-value? deferred-constraint-error? dereference-access dim-unbounded? enum-base-name enum-char-value enum-literals enum-type? enum-value-type enum-value? make-access-type make-access-value make-array-type-dims make-array-value-dims make-enum-value make-record-value null-access private-type? protected-type? record-constraints record-type? record-value? scalar-base scalar-type? string->character-array string-type? task-type? task-value?)
           (only (tr7-ada env) define-object! lookup-object lookup-proc lookup-type make-frame nearest-name-kind)
           (only (tr7-ada strings) character-set-binary character-set-value?)
@@ -84,7 +84,7 @@
           (only (tr7-ada evaluator-attributes) eval-attribute eval-attribute-base)
           (only (tr7-ada evaluator-lvalues) eval-lvalue)
           (only (tr7-ada evaluator-defaults) call-with-shared-aggregate-choice-cache default-value eval-aggregate infer-array-dimensions)
-          (only (tr7-ada evaluator-operators) aggregate-context-type aggregate-expression? aggregate-type-for arith-add arith-div arith-mod arith-mul arith-pow arith-rem arith-sub binary-modular-modulus binary-operands boolean-array-map boolean-array? concat-values equality-type-names equality-value-dynamic-type eval-binary eval-unary infer-expression-type modulus-for-type predefined-equality?)
+          (only (tr7-ada evaluator-operators) aggregate-context-type aggregate-expression? aggregate-type-for arith-add arith-div arith-mod arith-mul arith-pow arith-rem arith-sub binary-modular-modulus binary-operands boolean-array-map boolean-array? concat-values equality-type-names equality-value-dynamic-type eval-binary eval-unary infer-expression-type modulus-for-type predefined-equality? universal-numeric-expression?)
           (only (tr7-ada evaluator-calls) call-closure set-call-standard-operator-hook!)
           (only (tr7-ada evaluator-expression-aggregates) box-expression? eval-delta-aggregate eval-extension-aggregate eval-fixed-binary fixed-scalar-type? set-evaluator-expression-aggregates-hooks!)
           (only (tr7-ada evaluator-expression-bounds) array-canonical-offsets bound-in-index-subtype? check-null-string-index-bounds! coerce-allocator-array-result constrained-access-subtype? dim-null-range? validate-array-dim-bounds!)
@@ -205,9 +205,19 @@
             (loop (cdr ls) (cons (car ls) acc))
             (loop (cdr ls) acc)))))
 (define (procedure-boolean-return-types proc)
-  (let ((procs (cond ((overload-set? proc) (overload-set-procs proc))
-                     ((procedure-value? proc) (list proc))
-                     (else '()))))
+  (let* ((procs (cond ((overload-set? proc) (overload-set-procs proc))
+                      ((procedure-value? proc) (list proc))
+                      (else '())))
+         ;; Derived-type primitive cloning can duplicate a visible function
+         ;; with a new Boolean return type.  Prefer explicit declarations when
+         ;; both are present so they do not look like ambiguous overloads.
+         (explicit (let loop ((ps procs) (acc '()))
+                     (cond ((null? ps) (reverse acc))
+                           ((and (procedure-value? (car ps))
+                                 (not (derived-procedure? (car ps))))
+                            (loop (cdr ps) (cons (car ps) acc)))
+                           (else (loop (cdr ps) acc)))))
+         (procs (if (pair? explicit) explicit procs)))
     (let loop ((ps procs) (acc '()))
       (cond
         ((null? ps) (reverse acc))
@@ -309,17 +319,55 @@
             ((null? candidates) fallback)
             ((null? (cdr candidates)) (car candidates))
             (else
-             (or (let find ((cs candidates))
-                   (cond ((null? cs) #f)
-                         ((boolean-scalar-type? (car cs)) (car cs))
-                         (else (find (cdr cs)))))
-                 (car candidates)))))
+             (raise-program-error!
+              "ambiguous Boolean condition (multiple Boolean types)"))))
          (value (if expected
                     (eval-expr-typed expr env expected)
                     (eval-expr expr env))))
     (if (not (boolean-value? value))
-        (ada-internal-error "condition is not Boolean")
+        (raise-program-error! "condition is not Boolean")
         value)))
+(define (overloaded-callee-expression? expr env)
+  (let ((base (cond
+                ((and (pair? expr) (eq? (car expr) 'name)) expr)
+                ((and (pair? expr) (eq? (car expr) 'apply)) (cadr expr))
+                (else #f))))
+    (and (pair? base) (eq? (car base) 'name)
+         (let* ((proc (guard (e (#t #f))
+                         (lookup-proc (cadr base) env)))
+                (procs (cond ((overload-set? proc) (overload-set-procs proc))
+                             ((procedure-value? proc) (list proc))
+                             (else '()))))
+           (and (> (length procs) 1)
+                (let ((first (procedure-return (car procs))))
+                  (and first
+                       (any (lambda (p)
+                              (let ((ret (procedure-return p)))
+                                (and ret
+                                     (not (eq? (type-name ret)
+                                               (type-name first))))))
+                            (cdr procs)))))))))
+(define (qualification-operand-compatible? inner type env)
+  (cond
+    ((not (or (scalar-type? type) (enum-type? type))) #t)
+    ((and (scalar-type? type) (eq? (scalar-base type) 'float)) #t)
+    ((overloaded-callee-expression? inner env) #t)
+    ((universal-numeric-expression? inner) #t)
+    ((and (pair? inner) (memq (car inner) '(string char))) #t)
+    ((and (pair? inner)
+          (memq (car inner)
+                '(aggregate null-record-aggregate extension-aggregate)))
+     #t)
+    (else
+     (let ((inferred (guard (e (#t #f))
+                       (infer-expression-type inner env))))
+       (or (not inferred)
+           (let ((expected-base (subtype-ultimate-base type))
+                 (actual-base (subtype-ultimate-base inferred)))
+             (or (eq? expected-base actual-base)
+                 (and (pair? expected-base) (pair? actual-base)
+                      (eq? (type-name expected-base)
+                           (type-name actual-base))))))))))
 (define (eval-expr expr env) (eval-expr-typed expr env #f))
 (define (eval-expr-typed expr env expected)
   (cond
@@ -664,6 +712,9 @@
                   (make-enum-value type i))
                  (else (loop (cdr lits) (+ i 1))))))
             (else
+             (when (not (qualification-operand-compatible? inner type env))
+               (raise-program-error!
+                "qualified expression operand type does not match subtype mark"))
              (convert-value type
                             (eval-expr-typed inner env
                                              (subtype-ultimate-base type))

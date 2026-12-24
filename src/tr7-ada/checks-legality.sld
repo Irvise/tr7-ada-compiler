@@ -7,7 +7,7 @@
           (only (tr7-ada util) cadddr caddr cddddr display-to-string)
           (only (tr7-ada values) any)
           (only (tr7-ada checks-core) access-type-name? add-declared-name check-error constant-decl-access? constant-object? declared-names dotted-symbol-suffix known-object-name? remove-names unwrap-limited-def)
-          (only (tr7-ada checks-scope-core) *predefined-value-names*)
+          (only (tr7-ada checks-scope-core) *predefined-type-names* *predefined-value-names*)
           (only (tr7-ada checks-scope) static-check-use)
           )
   (begin
@@ -93,7 +93,7 @@
 
 (define (subprogram-profile decl)
   (if (and (pair? decl)
-           (memq (car decl) '(subprogram subprogram-forward subprogram-rename))
+           (memq (car decl) '(subprogram subprogram-forward subprogram-rename generic-subprogram-decl))
            (>= (length decl) 5))
       (let ((name (cadr decl))
             (is-function (caddr decl))
@@ -513,12 +513,20 @@
           (string-append "assignment to constant '"
                          (symbol->string name) "'")))
        (let ((target (cadr stmt)))
-         (when (and (pair? target) (eq? (car target) 'name)
-                    (not (known-object-name? (cadr target)))
-                    (not (memq (cadr target) *predefined-value-names*)))
-           (check-error
-            (string-append "undeclared assignment target '"
-                           (symbol->string (cadr target)) "'"))))
+         (when (and (pair? target) (eq? (car target) 'name))
+           (cond
+             ((or (memq (cadr target) '(true false))
+                  (and (not (known-object-name? (cadr target)))
+                       (memq (cadr target) *predefined-type-names*)))
+              (check-error
+               (string-append "assignment target '"
+                              (symbol->string (cadr target))
+                              "' is not a variable")))
+             ((and (not (known-object-name? (cadr target)))
+                   (not (memq (cadr target) *predefined-value-names*)))
+              (check-error
+               (string-append "undeclared assignment target '"
+                              (symbol->string (cadr target)) "'"))))))
        (static-check-statement (cadr stmt) labels constants
                                loops return-context)
        (static-check-statement (caddr stmt) labels constants
