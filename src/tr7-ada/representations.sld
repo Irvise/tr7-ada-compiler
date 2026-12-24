@@ -45,10 +45,14 @@
                 (let loop ((as alist) (acc '()))
                   (cond ((null? as) (reverse acc))
                         ((eq? (caar as) key) (loop (cdr as) acc))
-                        (else (loop (cdr as) (cons (car as) acc))))))))
-    (if entry
-        (set-cdr! entry new-alist)
-        (state-set-type-representations! (cons (cons name new-alist) *type-representations*)))))
+                        (else (loop (cdr as) (cons (car as) acc)))))))
+         (new-entry (cons name new-alist)))
+    (state-set-type-representations!
+     (let loop ((entries *type-representations*) (acc '()))
+       (cond ((null? entries) (reverse (cons new-entry acc)))
+             ((eq? (caar entries) name)
+              (append (reverse (cons new-entry acc)) (cdr entries)))
+             (else (loop (cdr entries) (cons (car entries) acc))))))))
 
 (define (inherit-type-representations! source target)
   (let ((entry (assq source *type-representations*)))

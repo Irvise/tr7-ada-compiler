@@ -88,7 +88,7 @@
 
 (define (make-text-file)
   (vector 'text-file #f 0 #f 0 '() 'file "" 0 0 0 1 1 1 #f
-          #f 1 1 1 #f #f #f #f #f #f))
+          #f 1 1 1 #f #f #f #f #f #f #f))
 
 (define (text-file? v)
   (and (vector? v) (eq? (vector-ref v 0) 'text-file)))
@@ -133,7 +133,9 @@
     (vector-set! v 21 #f))
   (when (>= (vector-length v) 25)
     (vector-set! v 23 #f)
-    (vector-set! v 24 #f)))
+    (vector-set! v 24 #f))
+  (when (>= (vector-length v) 26)
+    (vector-set! v 25 #f)))
 
 (define (text-file-input-text v)
   (if (< (vector-length v) 9)
@@ -231,45 +233,76 @@
     (vector-set! v 5 (cons text (vector-ref v 5)))
     (text-file-set-dirty! v #t)))
 
+;; *text-files* maps external names to immutable records
+;; #(VERSION LINES LAST-PAIR).  Runtime updates replace the alist entry through
+;; the state setter and bump VERSION so per-file line caches are invalidated,
+;; including caches held by another view open on the same external name.  The
+;; line list itself is a tail-extended shared view (LAST-PAIR points at its
+;; final pair) to keep New_Line O(1).
+(define (make-text-file-lines-record version lines)
+  (vector version lines (and (pair? lines) (last-pair lines))))
+
+(define (text-file-lines-record name)
+  (let ((entry (assoc name *text-files*)))
+    (and entry (cdr entry))))
+
+(define (text-file-lines-record-version record)
+  (vector-ref record 0))
+
+(define (text-file-lines-record-lines record)
+  (vector-ref record 1))
+
+(define (text-file-replace-lines-record! name record)
+  (let loop ((fs *text-files*) (acc '()))
+    (cond
+      ((null? fs)
+       (state-set-text-files!
+        (reverse (cons (cons name record) acc))))
+      ((equal? (caar fs) name)
+       (state-set-text-files!
+        (append (reverse (cons (cons name record) acc)) (cdr fs))))
+      (else (loop (cdr fs) (cons (car fs) acc))))))
+
 (define (text-file-lines name)
   ;; Snapshot of the file's lines.  Callers may retain or mutate the result
   ;; without affecting the file model; use text-file-lines-view for the
   ;; shared read-only view.
-  (let ((entry (assoc name *text-files*)))
-    (and entry
-         (let ((lines (car (cdr entry))))
+  (let ((record (text-file-lines-record name)))
+    (and record
+         (let ((lines (text-file-lines-record-lines record)))
            (if (pair? lines) (append lines '()) lines)))))
 
 (define (text-file-lines-view name)
   ;; Live view of the file's lines, shared with the file model.  It must be
   ;; treated as read-only and not retained across writes: New_Line extends it
   ;; in place.  Internal hot paths use this to stay linear.
-  (let ((entry (assoc name *text-files*)))
-    (and entry (car (cdr entry)))))
+  (let ((record (text-file-lines-record name)))
+    (and record (text-file-lines-record-lines record))))
 
 (define (text-file-set-lines! name lines)
-  (let ((entry (assoc name *text-files*)))
-    (if entry
-        (begin
-          (set-car! (cdr entry) lines)
-          (set-cdr! (cdr entry) (and (pair? lines) (last-pair lines))))
-        (state-set-text-files! (cons (cons name
-                          (cons lines (and (pair? lines) (last-pair lines))))
-                    *text-files*)))))
+  (let ((record (text-file-lines-record name)))
+    (text-file-replace-lines-record!
+     name
+     (make-text-file-lines-record
+      (if record (+ (text-file-lines-record-version record) 1) 0)
+      lines))))
 
 (define (last-pair xs)
   (if (null? (cdr xs)) xs (last-pair (cdr xs))))
 
 (define (text-file-append-line! name line)
-  (let ((entry (assoc name *text-files*)))
-    (if entry
-        (let ((record (cdr entry))
-              (cell (list line)))
-          (if (null? (car record))
-              (begin (set-car! record cell)
-                     (set-cdr! record cell))
-              (begin (set-cdr! (cdr record) cell)
-                     (set-cdr! record cell))))
+  (let ((record (text-file-lines-record name)))
+    (if record
+        (let* ((lines (text-file-lines-record-lines record))
+               (cell (list line))
+               (new-lines (if (null? lines) cell lines)))
+          (when (pair? lines)
+            (set-cdr! (vector-ref record 2) cell))
+          (text-file-replace-lines-record!
+           name
+           (make-text-file-lines-record
+            (+ (text-file-lines-record-version record) 1)
+            new-lines)))
         (text-file-set-lines! name (list line)))))
 
 (define (text-io-raise-mode-error! message)
@@ -433,10 +466,13 @@
 
 (define (text-file-ensure-input-line-cache! file)
   (let* ((name (text-file-name file))
-         (lines (and name (text-file-lines-view name)))
+         (record (and name (text-file-lines-record name)))
+         (version (and record (text-file-lines-record-version record)))
+         (lines (and record (text-file-lines-record-lines record)))
          (head (if (pair? lines) lines '())))
-    (unless (and (>= (vector-length file) 22)
+    (unless (and (>= (vector-length file) 26)
                  (eq? (vector-ref file 19) head)
+                 (equal? (vector-ref file 25) version)
                  (vector-ref file 20)
                  (vector-ref file 21))
       (let* ((lv (list->vector head))
@@ -453,6 +489,8 @@
         (vector-set! file 19 head)
         (vector-set! file 20 lv)
         (vector-set! file 21 starts)
+        (when (>= (vector-length file) 26)
+          (vector-set! file 25 version))
         (when (>= (vector-length file) 25)
           (vector-set! file 23 #f)
           (vector-set! file 24 #f))))))
