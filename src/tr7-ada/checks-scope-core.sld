@@ -37,6 +37,7 @@
           scope-add-exports
           scope-add-package
           scope-add-package-alias
+          scope-add-meta
           scope-add-type-categories
           scope-add-value-types
           scope-add-values
@@ -50,6 +51,7 @@
           scope-lookup-type-category
           type-def-category
           type-spec-category
+          scope-lookup-meta
           scope-lookup-value-type
           scope-lookup-visible-package
           scope-package-body-exports-transitive
@@ -558,32 +560,34 @@
 (define (package-spec-contexts-entry name)
   (assq name *package-spec-contexts*))
 
+(define (frame-replace frame index value)
+  (let loop ((i 0) (fs frame) (acc '()))
+    (if (null? fs)
+        (reverse acc)
+        (loop (+ i 1) (cdr fs)
+              (cons (if (= i index) value (car fs)) acc)))))
+
+(define (frame-meta frame)
+  (if (>= (length frame) 6) (list-ref frame 5) '()))
+
 (define (make-scope values types)
-  (list (list values types '() '() '())))
+  (list (list values types '() '() '() '())))
 
 (define (scope-push-value-frame scope names bindings)
-  (cons (list names '() '() bindings '()) scope))
+  (cons (list names '() '() bindings '() '()) scope))
 
 (define (scope-add-values scope names)
   (if (null? names)
       scope
       (let ((frame (car scope)))
-        (cons (list (append names (car frame))
-                    (cadr frame)
-                    (caddr frame)
-                    (cadddr frame)
-                    (list-ref frame 4))
+        (cons (frame-replace frame 0 (append names (car frame)))
               (cdr scope)))))
 
 (define (scope-add-types scope names)
   (if (null? names)
       scope
       (let ((frame (car scope)))
-        (cons (list (car frame)
-                    (append names (cadr frame))
-                    (caddr frame)
-                    (cadddr frame)
-                    (list-ref frame 4))
+        (cons (frame-replace frame 1 (append names (cadr frame)))
               (cdr scope)))))
 
 (define (scope-add-package scope name exports . full-arg)
@@ -597,8 +601,7 @@
                   (cons (list name exports full)
                         (filter-package name packages))
                   (cons (list name exports full) packages))))
-        (cons (list (car frame) (cadr frame) packages (cadddr frame)
-                    (list-ref frame 4))
+        (cons (frame-replace frame 2 packages)
               (cdr scope)))))
 
 (define (filter-package name packages)
@@ -616,8 +619,7 @@
       (let* ((frame (car scope))
              (entry (list name exports exports target))
              (packages (cons entry (filter-package name (caddr frame)))))
-        (cons (list (car frame) (cadr frame) packages (cadddr frame)
-                    (list-ref frame 4))
+        (cons (frame-replace frame 2 packages)
               (cdr scope)))))
 
 (define (scope-has-value? scope name)
@@ -643,9 +645,7 @@
   (if (null? bindings)
       scope
       (let ((frame (car scope)))
-        (cons (list (car frame) (cadr frame) (caddr frame)
-                    (append bindings (cadddr frame))
-                    (list-ref frame 4))
+        (cons (frame-replace frame 3 (append bindings (cadddr frame)))
               (cdr scope)))))
 
 (define (scope-lookup-value-type scope name)
@@ -655,13 +655,32 @@
                (and entry (cdr entry)))
              (loop (cdr frames))))))
 
+(define (scope-add-meta scope key values)
+  (if (null? values)
+      scope
+      (let* ((frame (car scope))
+             (meta (frame-meta frame))
+             (entry (assq key meta))
+             (new-meta
+              (cons (cons key (append values (if entry (cdr entry) '())))
+                    (let loop ((es meta) (acc '()))
+                      (cond ((null? es) (reverse acc))
+                            ((eq? (caar es) key) (loop (cdr es) acc))
+                            (else (loop (cdr es) (cons (car es) acc))))))))
+        (cons (frame-replace frame 5 new-meta) (cdr scope)))))
+
+(define (scope-lookup-meta scope key)
+  (let loop ((frames scope))
+    (and (pair? frames)
+         (or (let ((entry (assq key (frame-meta (car frames)))))
+               (and entry (cdr entry)))
+             (loop (cdr frames))))))
 
 (define (scope-add-type-categories scope bindings)
   (if (null? bindings)
       scope
       (let ((frame (car scope)))
-        (cons (list (car frame) (cadr frame) (caddr frame) (cadddr frame)
-                    (append bindings (list-ref frame 4)))
+        (cons (frame-replace frame 4 (append bindings (list-ref frame 4)))
               (cdr scope)))))
 
 (define (category-entry-partial entry) (cadr entry))
@@ -1016,6 +1035,27 @@
               (let ((type-spec (scope-lookup-value-type scope name)))
                 (and type-spec
                      (apply type-spec-category type-spec scope pkg-arg)))))))
+        ((binary)
+         (let ((op (cadr expr)))
+           (cond
+             ((memq op '(= /= < <= > >= and-then or-else)) 'boolean)
+             ((memq op '(and or xor))
+              (let ((left (apply expression-category (caddr expr) scope pkg-arg))
+                    (right (apply expression-category (cadddr expr) scope pkg-arg)))
+                (if (or (eq? left 'boolean) (eq? right 'boolean))
+                    'boolean
+                    #f)))
+             (else #f))))
+        ((unary)
+         (if (eq? (cadr expr) 'not)
+             (let ((cat (apply expression-category (caddr expr) scope pkg-arg)))
+               (if (or (not cat) (eq? cat 'boolean)) 'boolean cat))
+             (apply expression-category (caddr expr) scope pkg-arg)))
+        ((quantified membership) 'boolean)
+        ((if-expr)
+         (let ((then-cat (apply expression-category (caddr expr) scope pkg-arg))
+               (else-cat (apply expression-category (cadddr expr) scope pkg-arg)))
+           (and then-cat (eq? then-cat else-cat) then-cat)))
         ((apply)
          (let* ((callee (cadr expr))
                 (args (caddr expr))
@@ -1312,7 +1352,9 @@
       ((symbol? (car tree))
        (walk (cdr tree) prefix acc))
       (else
-       (walk (cdr tree) prefix (walk (car tree) prefix acc))))))
+       (let* ((acc (walk (car tree) prefix acc))
+              (acc (walk (cdr tree) prefix acc)))
+         acc)))))
 (define (collect-package-exports tree acc)
   (collect-qualified-package-exports
    tree #t (collect-package-exports-mode tree #t acc)))

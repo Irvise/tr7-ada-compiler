@@ -3,6 +3,7 @@
 (define-library (tr7-ada evaluator-statements)
   (export clear-task-exception-handlers! coerce-array-assignment
           dispatch-task-exception! eval-condition execute-body execute-statements
+          signal-current-task-abort! task-abort-condition?
           set-evaluator-statements-hooks!)
   (import
           (scheme base)
@@ -128,13 +129,25 @@
                    (loop (list-tail stmts index))
                    signal)))
             (else signal))))))
+(define *task-abort-signal* (list 'task-abort))
+
+(define (task-abort-condition? value)
+  (eq? value *task-abort-signal*))
+
+(define (signal-current-task-abort!)
+  (raise *task-abort-signal*))
+
 (define (dispatch-exception condition handlers env
-                              saved-return-type saved-stack)
-  (let ((exception (cadr condition)))
+                              saved-return-type saved-stack
+                              . unhandled-thunk)
+  (let ((exception (cadr condition))
+        (unhandled (and (pair? unhandled-thunk) (car unhandled-thunk))))
 
     (let loop ((rest handlers))
       (if (null? rest)
-          (raise condition)
+          (if unhandled
+              (unhandled)
+              (raise condition))
           (let* ((handler (car rest))
                  (choices (car handler))
                  (body (cadr handler))
@@ -182,14 +195,21 @@
    decls))
 
 (define (task-exception-frames task)
-  (let ((entry (assq task *task-exception-handlers*)))
+  (let ((entry (let loop ((es *task-exception-handlers*))
+                 (cond ((null? es) #f)
+                       ((eq? (caar es) task) (car es))
+                       (else (loop (cdr es)))))))
     (and entry (cdr entry))))
 (define (push-task-exception-frame! task frame)
-  (let ((entry (assq task *task-exception-handlers*)))
-    (if entry
-        (set-cdr! entry (cons frame (cdr entry)))
-        (state-set-task-exception-handlers!
-         (cons (list task frame) *task-exception-handlers*)))))
+  (state-set-task-exception-handlers!
+   (let loop ((es *task-exception-handlers*) (acc '()))
+     (cond
+       ((null? es)
+        (reverse (cons (list task frame) acc)))
+       ((eq? (caar es) task)
+        (loop (cdr es)
+              (cons (cons task (cons frame (cdar es))) acc)))
+       (else (loop (cdr es) (cons (car es) acc)))))))
 (define (remove-task-exception-frame! task frame)
   (state-set-task-exception-handlers!
    (let loop ((es *task-exception-handlers*) (acc '()))
@@ -220,48 +240,66 @@
           (remove-task-exception-frame! task frame)
           (let ((escape (list-ref frame 4)))
             (escape (cons 'task-exception-escape condition)))))))
-(define (execute-body stmts env)
-  (let ((reversed (reverse stmts)))
-    (if (and (pair? reversed)
-             (pair? (car reversed))
-             (eq? (car (car reversed)) 'exception-handlers))
+(define (execute-body-in-task body handlers env saved-return-type saved-stack
+                              task-root?)
+  ;; Explicit task exception frame plus handler.  Task roots isolate unhandled
+  ;; Ada exceptions by terminating the task; internal errors and abort control
+  ;; signals are never converted into normal completion.
+  (let* ((unhandled (and task-root? (lambda () 'normal)))
+         (result
+          (call/cc
+          (lambda (escape)
+            (let ((frame (list handlers env saved-return-type
+                               saved-stack escape)))
+              (push-task-exception-frame! *current-task* frame)
+              (let ((result
+                     (guard
+                         (e ((ada-exception-condition? e)
+                             (remove-task-exception-frame!
+                              *current-task* frame)
+                             (dispatch-exception
+                              e handlers env
+                              saved-return-type saved-stack unhandled))
+                            ((and task-root? (task-abort-condition? e))
+                             (remove-task-exception-frame!
+                              *current-task* frame)
+                             'task-aborted)
+                            (else
+                             (remove-task-exception-frame!
+                              *current-task* frame)
+                             (raise e)))
+                       (execute-statements body env))))
+                (remove-task-exception-frame! *current-task* frame)
+                (cons 'normal result)))))))
+    (if (and (pair? result)
+             (eq? (car result) 'task-exception-escape))
+        (dispatch-exception (cdr result) handlers env
+                            saved-return-type saved-stack unhandled)
+        (cdr result))))
+
+(define (execute-body stmts env . root-arg)
+  (let* ((task-root? (and (pair? root-arg) (car root-arg)))
+         (reversed (reverse stmts))
+         (has-handlers?
+          (and (pair? reversed)
+               (pair? (car reversed))
+               (eq? (car (car reversed)) 'exception-handlers))))
+    (if has-handlers?
         (let ((body (reverse (cdr reversed)))
               (handlers (cadr (car reversed)))
               (saved-return-type *return-type*)
               (saved-stack *call-stack*))
           (if *current-task*
-              (let ((result
-                     (call/cc
-                      (lambda (escape)
-                        (let ((frame (list handlers env saved-return-type
-                                           saved-stack escape)))
-                          (push-task-exception-frame! *current-task* frame)
-                          (let ((result
-                                 (guard
-                                     (e ((ada-exception-condition? e)
-                                         (remove-task-exception-frame!
-                                          *current-task* frame)
-                                         (dispatch-exception
-                                          e handlers env
-                                          saved-return-type saved-stack))
-                                        (else
-                                         (remove-task-exception-frame!
-                                          *current-task* frame)
-                                         (raise e)))
-                                   (execute-statements body env))))
-                            (remove-task-exception-frame! *current-task* frame)
-                            (cons 'normal result)))))))
-                (if (and (pair? result)
-                         (eq? (car result) 'task-exception-escape))
-                    (dispatch-exception (cdr result) handlers env
-                                        saved-return-type saved-stack)
-                    (cdr result)))
+              (execute-body-in-task body handlers env saved-return-type
+                                    saved-stack task-root?)
               (guard (e ((ada-exception-condition? e)
                          (dispatch-exception e handlers env
                                              saved-return-type saved-stack))
                         (else (raise e)))
                 (execute-statements body env))))
-        (execute-statements stmts env))))
+        (if (and task-root? *current-task*)
+            (execute-body-in-task stmts '() env *return-type* *call-stack* #t)
+            (execute-statements stmts env)))))
 (define (ast-has-target-name? expr)
   (cond ((not (pair? expr)) #f)
         ((eq? (car expr) 'target-name) #t)

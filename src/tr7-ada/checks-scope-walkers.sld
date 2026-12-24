@@ -19,12 +19,247 @@
           (scheme char)
           (only (tr7-ada util) cadddr caddr cddddr package-first-name package-parent-name replace-dotted-first-component)
           (only (tr7-ada checks-core) check-error dotted-symbol-suffix dotted-symbol? parameter-list-names)
-          (only (tr7-ada checks-scope-core) *package-exports* *package-spec-contexts* *private-type-names* *qualified-type-categories* *protected-exports* call-with-private-view check-expression-category collect-decl-list-names collect-decl-list-public-names collect-decl-list-value-types collect-decl-type-categories derived-parent-package discriminant-names dotted-package-prefix expression-category list-drop list-head parameter-value-types scope-add-exports scope-add-package scope-add-package-alias scope-add-type-categories scope-add-value-types scope-add-values scope-apply-contexts scope-apply-decl-uses scope-has-type? scope-import-package scope-lookup-body-package scope-lookup-package scope-lookup-type-category scope-lookup-value-type scope-lookup-visible-package scope-package-body-exports-transitive scope-package-exports-transitive scope-push-value-frame scope-visible-name? type-def-category type-spec-category package-spec-contexts-entry package-spec-uses-entry)
+          (only (tr7-ada checks-scope-core) *package-exports* *package-spec-contexts* *private-type-names* *qualified-type-categories* *protected-exports* call-with-private-view check-expression-category collect-decl-list-names collect-decl-list-public-names collect-decl-list-value-types collect-decl-type-categories derived-parent-package discriminant-names dotted-package-prefix expression-category list-drop list-head parameter-value-types scope-add-exports scope-add-meta scope-add-package scope-add-package-alias scope-add-type-categories scope-add-value-types scope-add-values scope-apply-contexts scope-apply-decl-uses scope-has-type? scope-import-package scope-lookup-body-package scope-lookup-package scope-lookup-type-category scope-lookup-value-type scope-lookup-visible-package scope-package-body-exports-transitive scope-package-exports-transitive scope-push-value-frame scope-visible-name? type-def-category type-spec-category package-spec-contexts-entry package-spec-uses-entry)
           (srfi 69)
           )
   (begin
 
 (define *current-package* #f)
+
+(define (scope-category expr scope)
+  (if *current-package*
+      (expression-category expr scope *current-package*)
+      (expression-category expr scope)))
+
+(define (name-expr-symbol expr)
+  (cond
+    ((and (pair? expr) (eq? (car expr) 'name) (symbol? (cadr expr)))
+     (cadr expr))
+    ((and (pair? expr) (eq? (car expr) 'select))
+     (let ((base (name-expr-symbol (cadr expr)))
+           (member (caddr expr)))
+       (and (symbol? base) (symbol? member)
+            (string->symbol
+             (string-append (symbol->string base) "."
+                            (symbol->string member))))))
+    (else #f)))
+
+(define (type-spec-declared-name spec)
+  (cond
+    ((not (pair? spec)) #f)
+    ((eq? (car spec) 'type-ref)
+     (let ((name (cadr spec)))
+       (cond ((symbol? name) name)
+             ((pair? name) (name-expr-symbol name))
+             (else #f))))
+    ((memq (car spec) '(class-wide-ref base-type-ref))
+     (let ((name (cadr spec)))
+       (cond ((symbol? name) name)
+             ((pair? name) (name-expr-symbol name))
+             (else #f))))
+    ((eq? (car spec) 'select)
+     (name-expr-symbol spec))
+    ((memq (car spec)
+           '(range-type constrained-array not-null-spec access-spec))
+     (let ((target (and (>= (length spec) 2) (cadr spec))))
+       (cond ((symbol? target) target)
+             ((pair? target) (type-spec-declared-name target))
+             (else #f))))
+    (else #f)))
+
+(define (collect-subtype-parents decls)
+  (let loop ((ds decls) (acc '()))
+    (if (null? ds)
+        acc
+        (let* ((decl (car ds))
+               (parent (and (pair? decl)
+                            (eq? (car decl) 'subtype-decl)
+                            (>= (length decl) 3)
+                            (symbol? (cadr decl))
+                            (type-spec-declared-name (caddr decl)))))
+          (loop (cdr ds)
+                (if parent (cons (cons (cadr decl) parent) acc) acc))))))
+
+(define (lookup-subtype-parent scope name)
+  (let loop ((frames scope))
+    (and (pair? frames)
+         (let* ((frame (car frames))
+                (meta (if (>= (length frame) 6) (list-ref frame 5) '()))
+                (entry (assq 'subtypes meta)))
+           (if entry
+               (let ((found (assq name (cdr entry))))
+                 (or (and found (cdr found))
+                     (loop (cdr frames))))
+               (loop (cdr frames)))))))
+
+(define (ultimate-subtype-name scope name)
+  (let loop ((n name) (depth 0))
+    (if (> depth 64)
+        n
+        (let ((parent (lookup-subtype-parent scope n)))
+          (if parent (loop parent (+ depth 1)) n)))))
+
+(define (function-decl-return-spec decl)
+  (and (pair? decl)
+       (memq (car decl)
+             '(subprogram subprogram-forward subprogram-rename
+               generic-subprogram-decl))
+       (>= (length decl) 5)
+       (caddr decl)
+       (symbol? (cadr decl))
+       (list-ref decl 4)))
+
+(define (collect-return-entries decls)
+  (let loop ((ds decls) (acc '()))
+    (if (null? ds)
+        acc
+        (let* ((decl (car ds))
+               (spec (function-decl-return-spec decl)))
+          (if spec
+              (let* ((params (if (>= (length decl) 4)
+                                 (list-ref decl 3)
+                                 '()))
+                     (arity (if (list? params) (length params) 0))
+                     (ret-name (type-spec-declared-name spec)))
+                (loop (cdr ds)
+                      (if ret-name
+                          (cons (list (cadr decl) arity ret-name spec) acc)
+                          acc)))
+              (loop (cdr ds) acc))))))
+
+(define (callable-name-arity expr)
+  (cond
+    ((and (pair? expr) (eq? (car expr) 'name)
+          (symbol? (cadr expr)))
+     (cons (cadr expr) 0))
+    ((and (pair? expr) (eq? (car expr) 'apply)
+          (pair? (cadr expr)) (eq? (car (cadr expr)) 'name)
+          (symbol? (cadr (cadr expr))))
+     (cons (cadr (cadr expr)) (length (caddr expr))))
+    (else #f)))
+
+(define (scope-return-entries scope name arity)
+  (let loop ((frames scope))
+    (if (not (pair? frames))
+        '()
+        (let* ((frame (car frames))
+               (meta (if (>= (length frame) 6) (list-ref frame 5) '()))
+               (entry (assq 'returns meta)))
+          (if entry
+              (let ((named
+                     (let filter ((es (cdr entry)) (acc '()))
+                       (cond ((null? es) (reverse acc))
+                             ((eq? (caar es) name)
+                              (filter (cdr es) (cons (car es) acc)))
+                             (else (filter (cdr es) acc))))))
+                (if (pair? named)
+                    (let filter ((es named) (acc '()))
+                      (cond ((null? es) (reverse acc))
+                            ((= (cadr (car es)) arity)
+                             (filter (cdr es) (cons (car es) acc)))
+                            (else (filter (cdr es) acc))))
+                    (loop (cdr frames))))
+              (loop (cdr frames)))))))
+
+(define (check-condition-ambiguity! expr scope)
+  (let ((call (callable-name-arity expr)))
+    (when call
+      (let* ((name (car call))
+             (arity (cdr call))
+             (entries (scope-return-entries scope name arity))
+             (boolean-entries
+              (let loop ((es entries) (acc '()))
+                (cond ((null? es) acc)
+                      ((let ((cat (guard (e (#t #f))
+                                     (if *current-package*
+                                         (type-spec-category
+                                          (cadddr (car es)) scope
+                                          *current-package*)
+                                         (type-spec-category
+                                          (cadddr (car es)) scope)))))
+                         (eq? cat 'boolean))
+                       (loop (cdr es) (cons (car es) acc)))
+                      (else (loop (cdr es) acc)))))
+             (return-names
+              (let loop ((es boolean-entries) (names '()))
+                (cond ((null? es) names)
+                      ((memq (caddr (car es)) names)
+                       (loop (cdr es) names))
+                      (else
+                       (loop (cdr es) (cons (caddr (car es)) names)))))))
+        (when (> (length return-names) 1)
+          (check-error
+           (string-append "ambiguous expression '"
+                          (symbol->string name)
+                          "' in condition")))))))
+
+(define (check-condition-expression expr scope)
+  (check-condition-ambiguity! expr scope)
+  ;; Names and calls may resolve through overload sets/homographs that the
+  ;; lightweight scope tables cannot fully model; literal/operator shapes are
+  ;; checked here and the evaluator still verifies the resulting value.
+  (unless (and (pair? expr)
+               (or (eq? (car expr) 'name)
+                   (eq? (car expr) 'apply)
+                   (eq? (car expr) 'select)))
+    (let ((cat (scope-category expr scope)))
+      (when (and cat (not (eq? cat 'boolean)))
+        (check-error
+         (string-append "condition is not Boolean (found "
+                        (if (symbol? cat) (symbol->string cat) "?")
+                        ")"))))))
+
+(define (check-boolean-binop-operands expr scope)
+  (for-each
+   (lambda (operand)
+     (let ((cat (scope-category operand scope)))
+       (when (and cat (not (eq? cat 'boolean)))
+         (check-error
+          (string-append "operator '"
+                         (symbol->string (cadr expr))
+                         "' requires Boolean operands")))))
+   (list (caddr expr) (cadddr expr))))
+
+(define (expression-type-spec expr scope)
+  (cond
+    ((not (pair? expr)) #f)
+    ((eq? (car expr) 'name) (scope-lookup-value-type scope (cadr expr)))
+    ((eq? (car expr) 'apply)
+     (let ((base (cadr expr)))
+       (cond
+         ((and (pair? base) (eq? (car base) 'name))
+          (scope-lookup-value-type scope (cadr base)))
+         ((and (pair? base) (eq? (car base) 'select)
+               (name-expr-symbol base))
+          (scope-lookup-value-type scope (name-expr-symbol base)))
+         (else #f))))
+    ((eq? (car expr) 'qualified)
+     (let ((name (name-expr-symbol (cadr expr))))
+       (and name (list 'type-ref name))))
+    (else #f)))
+
+(define (check-qualified-expression expr scope)
+  (let* ((mark-name (name-expr-symbol (cadr expr)))
+         (inner-spec (expression-type-spec (caddr expr) scope))
+         (actual-name (and inner-spec (type-spec-declared-name inner-spec)))
+         (mark-cat (and mark-name
+                        (guard (e (#t #f))
+                          (if *current-package*
+                              (type-spec-category
+                               (list 'type-ref mark-name) scope
+                               *current-package*)
+                              (type-spec-category
+                               (list 'type-ref mark-name) scope))))))
+    (when (and mark-name actual-name
+               (eq? (car inner-spec) 'type-ref)
+               (memq mark-cat '(integer boolean character enum))
+               (not (eq? mark-name actual-name))
+               (not (dotted-symbol? mark-name))
+               (not (dotted-symbol? actual-name)))
+      (unless (eq? (ultimate-subtype-name scope mark-name)
+                   (ultimate-subtype-name scope actual-name))
+        (check-error
+         "qualified expression operand type does not match subtype mark")))))
 
 (define (call-with-current-package pkg thunk)
   (let ((saved *current-package*)
@@ -60,6 +295,26 @@
        (walk-scope-mode predicate
                         (scope-add-values scope (list var))
                         generic-actual?)))
+    ((and (symbol? (car tree))
+          (eq? (car tree) 'binary)
+          (>= (length tree) 4)
+          (memq (cadr tree) '(and-then or-else)))
+     (check-boolean-binop-operands tree scope)
+     (walk-scope-mode (caddr tree) scope generic-actual?)
+     (walk-scope-mode (cadddr tree) scope generic-actual?))
+    ((and (symbol? (car tree))
+          (eq? (car tree) 'if-expr)
+          (>= (length tree) 4))
+     (check-condition-expression (cadr tree) scope)
+     (walk-scope-mode (cadr tree) scope generic-actual?)
+     (walk-scope-mode (caddr tree) scope generic-actual?)
+     (walk-scope-mode (cadddr tree) scope generic-actual?))
+    ((and (symbol? (car tree))
+          (eq? (car tree) 'qualified)
+          (>= (length tree) 3))
+     (check-qualified-expression tree scope)
+     (walk-scope-mode (cadr tree) scope generic-actual?)
+     (walk-scope-mode (caddr tree) scope generic-actual?))
     ((and (symbol? (car tree))
           (eq? (car tree) 'name)
           (= (length tree) 2)
@@ -292,6 +547,25 @@
 
 (define *task-discriminant-map* '())
 
+;; Task declarations and their bodies may be in different compilation units
+;; (a package spec and its body), so entries are keyed by qualified package
+;; name and task name rather than by the bare task name.
+(define (task-qualified-name prefix name)
+  (if (and (symbol? prefix) (symbol? name))
+      (string->symbol
+       (string-append (symbol->string prefix) "." (symbol->string name)))
+      name))
+
+(define (task-map-key name)
+  (task-qualified-name *current-package* name))
+
+(define (task-map-entry name map)
+  (let ((key (task-map-key name)))
+    (or (assq key map)
+        (and (symbol? name)
+             (not *current-package*)
+             (assq name map)))))
+
 (define (collect-task-discriminant-map decls)
   (let loop ((ds decls) (acc '()))
     (if (null? ds)
@@ -300,13 +574,10 @@
           (if (and (pair? decl)
                    (memq (car decl) '(task-type-decl task-decl))
                    (symbol? (cadr decl)))
-              (let* ((tag (car decl))
-                     (discs (if (eq? tag 'task-type-decl)
-                                (and (>= (length decl) 5) (list-ref decl 4))
-                                (and (>= (length decl) 4) (list-ref decl 3)))))
-                (loop (cdr ds)
-                      (cons (cons (cadr decl) (discriminant-names discs))
-                            acc)))
+              (loop (cdr ds)
+                    (cons (cons (task-map-key (cadr decl))
+                                (task-decl-discriminant-names decl))
+                          acc))
               (loop (cdr ds) acc))))))
 
 (define *generic-body-formals* '())
@@ -335,7 +606,7 @@
               (if (and (pair? (car ds))
                        (memq (car (car ds)) '(task-decl task-type-decl))
                        (symbol? (cadr (car ds))))
-                  (cons (cons (cadr (car ds))
+                  (cons (cons (task-map-key (cadr (car ds)))
                               (task-decl-entry-names (car ds)))
                         acc)
                   acc)))))
@@ -350,30 +621,52 @@
 (define (initialize-task-maps! units)
   ;; Task bodies may live in a different compilation unit (for example a
   ;; package body) from their task type declaration, so seed the maps from
-  ;; the whole compilation before walking individual units.
-  (let ((entries '())
-        (discs '()))
-    (define (walk tree)
-      (cond
-        ((not (pair? tree)) #f)
-        ((and (symbol? (car tree))
-              (memq (car tree) '(task-decl task-type-decl))
-              (>= (length tree) 2)
-              (symbol? (cadr tree)))
-         (set! entries
-               (cons (cons (cadr tree) (task-decl-entry-names tree))
-                     entries))
-         (set! discs
-               (cons (cons (cadr tree)
-                           (task-decl-discriminant-names tree))
-                     discs))
-         (walk (cdr tree)))
-        (else
-         (walk (car tree))
-         (walk (cdr tree)))))
-    (for-each walk units)
-    (set! *task-entry-map* entries)
-    (set! *task-discriminant-map* discs)))
+  ;; the whole compilation before walking individual units.  Track package
+  ;; prefixes while collecting so homographic task names in separate packages
+  ;; keep distinct identities; install the result once.
+  (define (walk tree prefix acc)
+    (cond
+      ((not (pair? tree)) acc)
+      ((and (symbol? (car tree))
+            (memq (car tree) '(package-spec package-body))
+            (>= (length tree) 2)
+            (symbol? (cadr tree)))
+       (walk (cdr tree)
+             (task-qualified-name prefix (cadr tree))
+             acc))
+      ((and (symbol? (car tree))
+            (memq (car tree) '(task-decl task-type-decl))
+            (>= (length tree) 2)
+            (symbol? (cadr tree)))
+       (let* ((key (task-qualified-name prefix (cadr tree)))
+              (next-acc (cons (list key
+                                    (task-decl-entry-names tree)
+                                    (task-decl-discriminant-names tree))
+                              acc)))
+         (if (pair? (cdr tree))
+             (walk (cdr tree) prefix next-acc)
+             next-acc)))
+      (else
+       (let ((acc (if (pair? (car tree))
+                      (walk (car tree) prefix acc)
+                      acc)))
+         (walk (cdr tree) prefix acc)))))
+  (let ((records
+         (let loop ((us units) (acc '()))
+           (if (null? us)
+               acc
+               (loop (cdr us) (walk (car us) #f acc))))))
+    ;; RECORDS is newest-first; fold oldest-first with CONS so later
+    ;; declarations shadow earlier ones in the resulting alist.
+    (let loop ((rs (reverse records)) (entries '()) (discs '()))
+      (if (null? rs)
+          (begin
+            (set! *task-entry-map* entries)
+            (set! *task-discriminant-map* discs))
+          (let ((record (car rs)))
+            (loop (cdr rs)
+                  (cons (cons (car record) (cadr record)) entries)
+                  (cons (cons (car record) (caddr record)) discs)))))))
 
 (define (walk-scope-decls decls scope)
   (let ((saved-task-entry-map *task-entry-map*)
@@ -397,7 +690,13 @@
                                     decls scope *current-package* '())))
                      (scope (scope-add-decl-packages scope decls))
                      (scope (scope-apply-decl-uses scope decls))
-                     (scope (scope-add-derived-parent-packages scope decls)))
+                     (scope (scope-add-derived-parent-packages scope decls))
+                     (scope (scope-add-meta
+                             scope 'returns
+                             (collect-return-entries decls)))
+                     (scope (scope-add-meta
+                             scope 'subtypes
+                             (collect-subtype-parents decls))))
                 (for-each (lambda (decl) (walk-scope-decl decl scope)) decls)
                 scope)))
       (lambda ()
@@ -629,10 +928,12 @@
                 (decls (if (>= (length decl) 3) (list-ref decl 2) '()))
                 (body (if (>= (length decl) 4) (list-ref decl 3) '()))
                 (entries (let ((entry (and (symbol? name)
-                                           (assq name *task-entry-map*))))
+                                           (task-map-entry
+                                            name *task-entry-map*))))
                            (if entry (cdr entry) '())))
                 (discs (let ((entry (and (symbol? name)
-                                         (assq name *task-discriminant-map*))))
+                                         (task-map-entry
+                                          name *task-discriminant-map*))))
                          (if entry (cdr entry) '())))
                 (inner (walk-scope-decls decls
                                          (scope-add-values
@@ -712,9 +1013,12 @@
                           (scope-add-values scope (list (cadr stmt)))))
         ((goto) #t)
         ((exit)
-         (when (caddr stmt) (walk-scope (caddr stmt) scope)))
+         (when (caddr stmt)
+           (check-condition-expression (caddr stmt) scope)
+           (walk-scope (caddr stmt) scope)))
         ((if)
          (for-each (lambda (branch)
+                     (check-condition-expression (car branch) scope)
                      (walk-scope (car branch) scope)
                      (walk-scope-stmts (cadr branch) scope))
                    (cadr stmt))
@@ -760,6 +1064,7 @@
            (walk-scope-stmts
             body (scope-add-values scope (list var)))))
         ((while)
+         (check-condition-expression (cadr stmt) scope)
          (walk-scope (cadr stmt) scope)
          (walk-scope-stmts (caddr stmt) scope))
         ((loop)
@@ -774,6 +1079,13 @@
                                       (symbol? (cadr stmt)))
                                  (list (cadr stmt))
                                  '()))
+                (_ (when (and (pair? accept-name)
+                              (not (scope-visible-name? scope
+                                                        (car accept-name))))
+                     (check-error
+                      (string-append "undeclared entry '"
+                                     (symbol->string (car accept-name))
+                                     "' in task body"))))
                 (inner (scope-add-value-types
                         (scope-add-values
                          (scope-add-values scope
@@ -819,6 +1131,7 @@
             (let loop ((alt alt))
               (cond
                 ((and (pair? alt) (eq? (car alt) 'guard-alt))
+                 (check-condition-expression (cadr alt) scope)
                  (walk-scope (cadr alt) scope)
                  (loop (caddr alt)))
                 ((and (pair? alt) (eq? (car alt) 'accept-stmt))
