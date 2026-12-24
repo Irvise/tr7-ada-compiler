@@ -1809,7 +1809,6 @@
     (task-value-set-waiting! caller #f)
     outcome))
 
-(define max-select-resume-attempts 32)
 (define (execute-entry-call-select alts env)
   (let* ((entry-alt (car alts))
          (stmt (cadr entry-alt))
@@ -1834,7 +1833,7 @@
         (if (and (pair? delay-tail) (pair? (car delay-tail)))
             (execute-statements delay-tail env)
             'normal)))
-    (let loop ((attempts 0))
+    (let loop ()
       (let ((accepted (and prepared (attempt-prepared-entry-call prepared))))
         (cond
           (accepted
@@ -1864,7 +1863,6 @@
                                  (not (task-value-resume task))))))
                   (resumable?
                    (and (not deferred?)
-                        (< attempts max-select-resume-attempts)
                         (not (eq? task *current-task*))
                         (not (task-value-done? task))
                         (not (task-wait-info task))
@@ -1887,7 +1885,7 @@
                    (run-delay-branch)))))
               (resumable?
                (resume-task-now! task)
-               (loop (+ attempts 1)))
+               (loop))
               (else
                (run-delay-branch)))))
           (else
