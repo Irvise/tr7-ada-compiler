@@ -28,7 +28,7 @@
           (only (tr7-ada evaluator-types) fresh-anonymous-type-name resolve-type-spec)
           (only (tr7-ada evaluator-lvalues) eval-lvalue)
           (only (tr7-ada evaluator-calls) bounded-length-actual formal-subprogram-profile-matches? generic-type-actual-spec resolve-generic-actual-subprogram resolve-generic-formal-package-actual resolve-params subprogram-instance resolve-formal-subprogram-actual subprogram-instance-from-formals)
-          (only (tr7-ada evaluator-statements) execute-body)
+          (only (tr7-ada evaluator-statements) execute-body execute-body-with-prelude)
           (only (tr7-ada evaluator-expressions) activate-tasks-in-frame! eval-expr eval-expr-typed eval-procedure-call)
           )
   (begin
@@ -1512,11 +1512,13 @@
              (apply-use-clauses! contexts context-frame env)
              (exec-declarations decls penv)
              (mirror-package! name frame env)
-             (let ((signal (execute-body stmts penv)))
+             (let ((signal
+                    (execute-body-with-prelude
+                     stmts penv
+                     (lambda () (activate-tasks-in-frame! frame)))))
                (when (not (eq? signal 'normal))
                  (ada-internal-error
-                  "invalid control signal in package body")))
-             (activate-tasks-in-frame! frame)))))
+                  "invalid control signal in package body")))))))
     (else (ada-internal-error "unexpected declaration tag in handler"))))
 
 ))

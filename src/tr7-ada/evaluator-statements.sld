@@ -2,7 +2,8 @@
 ;;; to avoid import cycles with declarations and expression evaluation.
 (define-library (tr7-ada evaluator-statements)
   (export clear-task-exception-handlers! coerce-array-assignment
-          dispatch-task-exception! eval-condition execute-body execute-statements
+          dispatch-task-exception! eval-condition execute-body
+          execute-body-with-prelude execute-statements
           signal-current-task-abort! task-abort-condition?
           set-evaluator-statements-hooks!)
   (import
@@ -816,6 +817,7 @@
                        (eval-expr-typed init env2 type)
                        (default-value type))))
        (define-object! name (make-cell type #t value) env2)
+       (activate-tasks-in-frame! frame)
        (let ((signal (execute-body body env2)))
          (cond
            ((eq? signal 'normal)

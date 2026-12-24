@@ -1180,7 +1180,8 @@
          (body-info (and body-entry (cdr body-entry)))
          (decls (and body-info (vector-ref body-info 0)))
          (body (and body-info (vector-ref body-info 1))))
-    (if (not body)
+    (if (or (not body)
+            (not (task-set-contains? *activated-tasks* task)))
         (raise (list 'ada-exception
                      (predefined-exception 'tasking_error)
                      "entry call on task before activation")))
@@ -1754,12 +1755,13 @@
        (raise-program-error!
         "task activated before its body is elaborated")))
    tasks)
+  (for-each (lambda (task) (task-set-add! *activated-tasks* task)) tasks)
   (let ((failed? #f))
     (for-each
      (lambda (task)
        (guard (e ((ada-exception-condition? e)
                   (set! failed? #t)))
-         (activate-task! task)))
+         (start-task! task)))
      tasks)
     (when failed?
       (raise (list 'ada-exception
