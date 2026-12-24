@@ -36,7 +36,7 @@
           (only (tr7-ada util) ada-internal-error cadddr caddr remove-eq)
           (only (tr7-ada state) *activated-tasks* *activating-tasks* *call-stack* *completed-masters* *pending-abort-tasks* *pending-completion-tasks* *rendezvous-tasks* *current-task* *current-task-entry* *deferred-task-activations* *package-frames* *protected-ceilings* *return-type* *select-entry-call-context* *select-force-delay-tasks* *suspended-tasks* *task-bodies* *task-completing* *task-owner-frames* *task-pending-calls* *task-exception-handlers* *task-return* *task-type-priorities* *task-waits* state-set-activated-tasks! state-set-activating-tasks! state-set-call-stack! state-set-completed-masters! state-set-pending-abort-tasks! state-set-pending-completion-tasks! state-set-rendezvous-tasks! state-set-current-task! state-set-current-task-entry! state-set-deferred-task-activations! state-set-return-type! state-set-select-entry-call-context! state-set-select-force-delay-tasks! state-set-suspended-tasks! state-set-task-completing! state-set-task-owner-frames! state-set-task-pending-calls! state-set-task-return! state-set-task-waits!)
           (only (tr7-ada values) location-type any location-force-set! location-get location-mutable? make-location make-procedure overload-set-procs overload-set? predefined-exception procedure-body procedure-decls procedure-env procedure-name procedure-params procedure-return procedure-value? raise-constraint! raise-program-error! type-name)
-          (only (tr7-ada types) access-value? array-value-elems array-value? dereference-access protected-value-frame protected-value-type protected-value? record-type? record-value-fields record-value? task-type-discriminants task-type-entries task-type? task-value-done? task-value-frame task-value-priority task-value-resume task-value-set-done! task-value-set-frame! task-value-set-resume! task-value-set-waiting! task-value-type task-value-waiting? task-value? scalar-type? scalar-low scalar-high enum-type? enum-base-name scalar-base)
+          (only (tr7-ada types) access-value? array-value-elems array-value? dereference-access protected-value-frame protected-value-type protected-value? record-type? record-value-fields record-value? task-type-discriminants task-type-entries task-type? task-value-done? task-value-env task-value-frame task-value-priority task-value-resume task-value-set-done! task-value-set-env! task-value-set-frame! task-value-set-resume! task-value-set-waiting! task-value-type task-value-waiting? task-value? scalar-type? scalar-low scalar-high enum-type? enum-base-name scalar-base)
           (only (tr7-ada env) define-object! define-proc! find-package-frame frame-lookup-entry frame-slot lookup-object lookup-proc lookup-type make-frame)
           (only (tr7-ada simple-packages) current-active-priority set-active-priority!)
           (only (tr7-ada runtime-values) compare-values record-descendant-of?)
@@ -696,6 +696,7 @@
                                         (task-env (cons frame
                                                         (vector-ref body-info 2))))
                                    (task-value-set-frame! task frame)
+                                   (task-value-set-env! task task-env)
                                    (install-task-discriminants! type frame)
                                    (install-task-entry-procedures!
                                     type decls body frame task-env)
@@ -967,7 +968,71 @@
 
 (define (check-task-entry-family-bounds type entry-name index env)
   (check-entry-family-value type entry-name index env))
+(define (entry-declarations-named type name)
+  (let loop ((entries (let ((e (task-type-entries type)))
+                        (if (list? e) e '())))
+             (acc '()))
+    (cond
+      ((null? entries) (reverse acc))
+      ((and (pair? (car entries))
+            (eq? (car (car entries)) 'entry-decl)
+            (eq? (cadr (car entries)) name))
+       (loop (cdr entries) (cons (car entries) acc)))
+      (else (loop (cdr entries) acc)))))
+
 (define (call-task-entry task entry-name index args caller-env . profile-arg)
+  ;; Bind and check the entry actual parameters in the caller's context before
+  ;; any rendezvous or task switch.  This keeps default-expression evaluation,
+  ;; subtype checks and Constraint_Error propagation on the calling task; the
+  ;; accept side then binds from these prepared formals.
+  (let* ((type (task-value-type task))
+         (candidates (entry-declarations-named type entry-name))
+         (first-entry (and (pair? candidates) (car candidates)))
+         (family (and first-entry (caddr first-entry)))
+         (profile (and (pair? profile-arg) (car profile-arg)))
+         (args-exclude-index?
+          (and (pair? profile-arg) (pair? (cdr profile-arg))
+               (cadr profile-arg)))
+         (drop-first?
+          (and family (not index) (not args-exclude-index?)
+               (pair? args)))
+         (param-args (if drop-first? (cdr args) args))
+         (body-entry (task-body-entry-for-type type))
+         (body-info (and body-entry (cdr body-entry)))
+         (formal-env (or (task-value-env task)
+                         (if (and body-info (>= (vector-length body-info) 3))
+                             (vector-ref body-info 2)
+                             caller-env)))
+         (entry
+          (or (let loop ((cs candidates))
+                (and (pair? cs)
+                     (if (accept-profile-matches?
+                          (list 'entry-decl entry-name family
+                                (if (>= (length (car cs)) 4)
+                                    (list-ref (car cs) 3)
+                                    '()))
+                          param-args caller-env formal-env)
+                         (car cs)
+                         (loop (cdr cs)))))
+              first-entry))
+         (raw-params (if (and entry (>= (length entry) 4))
+                         (list-ref entry 3)
+                         '()))
+         (params (resolve-params raw-params formal-env))
+         (prep-frame (make-frame))
+         (prep-proc (make-procedure entry-name params #f '() '() formal-env))
+         (copy-outs (bind-arguments! prep-proc param-args caller-env prep-frame))
+         (forward-args
+          (map (lambda (p) (list 'pos (list 'name (car p)))) params)))
+    (let ((result
+           (call-task-entry-core
+            task entry-name index forward-args
+            (cons prep-frame caller-env)
+            profile
+            (or args-exclude-index? drop-first?))))
+      (perform-argument-copy-outs! copy-outs)
+      result)))
+(define (call-task-entry-core task entry-name index args caller-env . profile-arg)
   (let* ((type (task-value-type task))
          (body-entry (task-body-entry-for-type type))
          (body-info (and body-entry (cdr body-entry)))
@@ -1060,6 +1125,7 @@
                           (let* ((frame (make-frame))
                                  (task-env (cons frame (vector-ref body-info 2))))
                             (task-value-set-frame! task frame)
+                            (task-value-set-env! task task-env)
                             (install-task-discriminants! type frame)
                             (exec-declarations decls task-env)
                             (let ((signal (execute-body body task-env #t)))

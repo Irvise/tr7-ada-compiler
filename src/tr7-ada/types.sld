@@ -68,6 +68,8 @@
     task-value-set-waiting!
     task-value-priority
     task-value-set-priority!
+    task-value-env
+    task-value-set-env!
     make-protected-type
     protected-type?
     protected-type-discriminants
@@ -308,7 +310,7 @@
 (define (task-type-constraints t)
   (if (>= (length t) 5) (car (cddddr t)) '()))
 (define (make-task-value type)
-  (vector 'task type (vector #f #f #f #f 15)))
+  (vector 'task type (vector #f #f #f #f 15 #f)))
 (define (make-task-value-like type value)
   ;; A conversion keeps the same task entity but uses the converted type.
   (vector 'task type (vector-ref value 2)))
@@ -324,6 +326,8 @@
 (define (task-value-set-waiting! v flag) (vector-set! (vector-ref v 2) 3 flag))
 (define (task-value-priority v) (vector-ref (vector-ref v 2) 4))
 (define (task-value-set-priority! v p) (vector-set! (vector-ref v 2) 4 p))
+(define (task-value-env v) (vector-ref (vector-ref v 2) 5))
+(define (task-value-set-env! v env) (vector-set! (vector-ref v 2) 5 env))
 
 (define (make-protected-type name discriminants ops components env
                             bindings template)
