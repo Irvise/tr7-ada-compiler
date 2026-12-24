@@ -1587,7 +1587,7 @@
 (set-call-standard-operator-hook! eval-standard-operator)
 (set-evaluator-expression-aggregates-hooks! eval-expr eval-expr-typed)
 (set-evaluator-membership-hooks! eval-expr eval-expr-typed)
-(set-evaluator-expression-indexing-hooks! eval-expr)
+(set-evaluator-expression-indexing-hooks! eval-expr eval-expr-typed)
 (set-evaluator-tasking-hooks! eval-expr exec-declarations)
 (set-evaluator-expression-names-hooks! eval-expr eval-procedure-call)
 (set-evaluator-builtins-hooks! eval-expr)
