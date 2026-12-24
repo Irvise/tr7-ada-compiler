@@ -1012,6 +1012,8 @@
                                 (and parent-name
                                      (loop (lookup-type parent-name env))))))))))))
        (cond (own-task own-task)
+             ((current-task-has-entry? name)
+              (list 'task-entry-reference name))
              ((and (eq? nearest 'type) type) type)
              ((and (eq? nearest 'object) location)
               (location-get location))
@@ -1023,8 +1025,6 @@
               (call-closure proc '() env))
              (proc proc)
              (type type)
-             ((current-task-has-entry? name)
-              (list 'task-entry-reference name))
              (else (ada-internal-error
                     (string-append "unknown attribute prefix "
                                    (symbol->string name)))))))

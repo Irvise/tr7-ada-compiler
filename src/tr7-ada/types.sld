@@ -314,8 +314,9 @@
 (define (make-task-value type)
   (vector 'task type (vector #f #f #f #f 15 #f #f)))
 (define (make-task-value-like type value)
-  ;; A conversion keeps the same task entity but uses the converted type.
-  (vector 'task type (vector-ref value 2)))
+  ;; A conversion between a derived task type and its parent denotes the
+  ;; same active task entity, so keep the canonical task object identity.
+  value)
 (define (task-value? v) (and (vector? v) (eq? (vector-ref v 0) 'task)))
 (define (task-value-type v) (vector-ref v 1))
 (define (task-value-resume v) (vector-ref (vector-ref v 2) 1))

@@ -981,6 +981,27 @@
        (loop (cdr entries) (cons (car entries) acc)))
       (else (loop (cdr entries) acc)))))
 
+(define (entry-decl-profile-matches? entry profile formal-env)
+  (and profile
+       (pair? profile)
+       (list? (car profile))
+       (let ((raw-params (if (and entry (>= (length entry) 4))
+                             (list-ref entry 3)
+                             '())))
+         (and (= (length raw-params) (length (car profile)))
+              (let ((params (guard (e (#t #f))
+                             (resolve-params raw-params formal-env))))
+                (and params
+                     (let loop ((ps params) (ts (car profile)))
+                       (cond
+                         ((null? ps) (null? ts))
+                         ((null? ts) #f)
+                         ((or (type-profile-compatible? (caddr (car ps))
+                                                         (car ts))
+                              (type-profile-compatible? (car ts)
+                                                         (caddr (car ps))))
+                          (loop (cdr ps) (cdr ts)))
+                         (else #f)))))))))
 (define (call-task-entry task entry-name index args caller-env . profile-arg)
   ;; Bind and check the entry actual parameters in the caller's context before
   ;; any rendezvous or task switch.  This keeps default-expression evaluation,
@@ -1005,7 +1026,14 @@
                              (vector-ref body-info 2)
                              caller-env)))
          (entry
-          (or (let loop ((cs candidates))
+          (or (and profile
+                   (let loop ((cs candidates))
+                     (and (pair? cs)
+                          (if (entry-decl-profile-matches?
+                               (car cs) profile formal-env)
+                              (car cs)
+                              (loop (cdr cs))))))
+              (let loop ((cs candidates))
                 (and (pair? cs)
                      (if (accept-profile-matches?
                           (list 'entry-decl entry-name family
@@ -1020,65 +1048,31 @@
                          (list-ref entry 3)
                          '()))
          (params (resolve-params raw-params formal-env))
+         (effective-index
+          (if drop-first?
+              (let ((first-arg (car args)))
+                (eval-expr
+                 (if (and (pair? first-arg) (eq? (car first-arg) 'named))
+                     (caddr first-arg)
+                     (cadr first-arg))
+                 caller-env))
+              index))
+         (effective-profile
+          (or profile
+              (list (map (lambda (p) (caddr p)) params) #f)))
          (prep-frame (make-frame))
          (prep-proc (make-procedure entry-name params #f '() '() formal-env))
          (copy-outs (bind-arguments! prep-proc param-args caller-env prep-frame))
          (forward-args
           (map (lambda (p) (list 'pos (list 'name (car p)))) params)))
     (let ((result
-           (if (not *current-task*)
-               (environment-call-task-entry
-                task entry-name index forward-args
-                (cons prep-frame caller-env)
-                profile (or args-exclude-index? drop-first?))
-               (call-task-entry-core
-                task entry-name index forward-args
-                (cons prep-frame caller-env)
-                profile
-                (or args-exclude-index? drop-first?)))))
+           (call-task-entry-core
+            task entry-name effective-index forward-args
+            (cons prep-frame caller-env)
+            effective-profile
+            (or args-exclude-index? drop-first?))))
       (perform-argument-copy-outs! copy-outs)
       result)))
-(define (environment-call-task-entry
-         task entry-name index args caller-env profile args-exclude-index?)
-  (let* ((type (task-value-type task))
-         (body-entry (task-body-entry-for-type type))
-         (body-info (and body-entry (cdr body-entry))))
-    (if (not body-info)
-        (ada-internal-error "task body is not defined"))
-    (when index
-      (check-task-entry-family-bounds type entry-name index caller-env))
-    (if (or (task-value-done? task) (task-completing? task))
-        (raise (list 'ada-exception
-                     (predefined-exception 'tasking_error)
-                     "entry call on terminated task")))
-    (let* ((token (vector 'entry-call #f #f))
-           (pending
-            (list entry-name index args caller-env #f #f #f #f
-                  (current-active-priority) profile #f #f token)))
-      (add-pending-call! task pending)
-      (when (not (task-value-frame task))
-        (start-task! task))
-      (let loop ()
-        (let ((outcome (vector-ref token 1)))
-          (cond
-            (outcome
-             (if (eq? outcome 'ok)
-                 'normal
-                 (raise outcome)))
-            ((or (task-value-done? task) (task-completing? task))
-             (remove-pending-record! task pending)
-             (raise (list 'ada-exception
-                          (predefined-exception 'tasking_error)
-                          "entry call on terminated task")))
-            ((null? *suspended-tasks*)
-             (remove-pending-record! task pending)
-             (raise (list 'ada-exception
-                          (predefined-exception 'tasking_error)
-                          "entry call cannot be accepted")))
-            (else
-             (resume-suspended-tasks!)
-             (drain-runnable-tasks!)
-             (loop))))))))
 (define (call-task-entry-core task entry-name index args caller-env . profile-arg)
   (let* ((type (task-value-type task))
          (body-entry (task-body-entry-for-type type))
@@ -1192,7 +1186,10 @@
                                 (complete-task! task))
                               (*task-return* 'done))))))))))
             (when (and (vector-ref direct-token 2)
-                       (not (vector-ref direct-token 1)))
+                       (not (vector-ref direct-token 1))
+                       (or (not (task-wait-info task))
+                           (and (not saved-task)
+                                (task-has-pending-call? task))))
               (let loop ()
                 (cond
                   ((vector-ref direct-token 1) #t)
@@ -1211,9 +1208,13 @@
                     (state-set-current-task! saved-task)
                     (state-set-current-task-entry! saved-entry)
                     (state-set-task-return! saved-return)
-                    (if (eq? outcome 'ok)
-                        'normal
-                        (raise outcome)))
+                    (cond
+                      ((and saved-task
+                            (memq saved-task *pending-abort-tasks*))
+                       (abort-task-tree! saved-task)
+                       (*task-return* 'done))
+                      ((eq? outcome 'ok) 'normal)
+                      (else (raise outcome))))
               (let ((pending-exception (task-value-pending-exception task)))
               (if pending-exception
                   (begin
@@ -1291,8 +1292,15 @@
              (let ((value (eval-expr index env)))
                (or (not pidx) (equal? value pidx)))
              #t))))
-(define (take-pending-call task name index env)
-  (let ((found #f))
+(define (pending-call-matches-accept? pending stmt env)
+  (let ((profile (and (>= (length pending) 10)
+                      (list-ref pending 9))))
+    (and (pending-call-matches? pending (list-ref stmt 1) (list-ref stmt 2) env)
+         (or (not profile)
+             (accept-profile-tag-matches? stmt env profile)))))
+(define (take-pending-call task name index env . stmt-arg)
+  (let ((stmt (and (pair? stmt-arg) (car stmt-arg)))
+        (found #f))
     (state-set-task-pending-calls!
      (update-alist-entry *task-pending-calls* task
       (lambda (records)
@@ -1301,18 +1309,26 @@
             (let loop ((cs records) (prefix '()))
               (cond
                 ((null? cs) records)
-                ((pending-call-matches? (car cs) name index env)
+                ((if stmt
+                     (pending-call-matches-accept? (car cs) stmt env)
+                     (pending-call-matches? (car cs) name index env))
                  (set! found (car cs))
                  (let ((remaining (append (reverse prefix) (cdr cs))))
                    (if (null? remaining) #f remaining)))
                 (else (loop (cdr cs) (cons (car cs) prefix)))))))))
     found))
-(define (pending-call-available? task name index env)
-  (let ((entry (and task (assoc-entry *task-pending-calls* task))))
+(define (pending-call-available? task name index env . stmt-arg)
+  (let ((stmt (and (pair? stmt-arg) (car stmt-arg)))
+        (entry (and task (assoc-entry *task-pending-calls* task))))
     (and entry
          (any (lambda (pending)
-                (pending-call-matches? pending name index env))
+                (if stmt
+                    (pending-call-matches-accept? pending stmt env)
+                    (pending-call-matches? pending name index env)))
               (cdr entry)))))
+(define (task-has-pending-call? task)
+  (let ((entry (and task (assoc-entry *task-pending-calls* task))))
+    (and entry (pair? (cdr entry)) #t)))
 (define (pending-call-timed? pending)
   (and (>= (length pending) 11)
        (eq? (list-ref pending 10) 'timed-select)))
@@ -1495,11 +1511,9 @@
            (let ((pending
                   (and *current-task*
                        (take-pending-call *current-task*
-                                          name index-expr env))))
+                                          name index-expr env stmt))))
              (if pending
-                 (let ((caller (list-ref pending 5))
-                       (env-token (and (>= (length pending) 13)
-                                       (list-ref pending 12))))
+                 (let ((caller (list-ref pending 5)))
                    (clear-task-wait! *current-task*)
                    (enter-rendezvous! caller)
                    (let* ((outcome
@@ -1508,18 +1522,11 @@
                             (list-ref pending 3)
                             (and (>= (length pending) 9)
                                  (list-ref pending 8))
-                            (and (not env-token)
-                                 (not (list-ref pending 1)))))
+                            (not (list-ref pending 1))))
                           (ok? (car outcome))
                           (signal (cdr outcome)))
                      (leave-rendezvous! caller)
                      (cond
-                       (env-token
-                        (vector-set! env-token 1 (if ok? 'ok signal))
-                        (yield-current-task! #f)
-                        (unless ok?
-                          (raise-task-pending-exception! *current-task*))
-                        signal)
                        ((and caller
                              (memq caller *pending-abort-tasks*))
                         (abort-task-tree! caller)
@@ -1950,7 +1957,7 @@
                                        (pending-call-available?
                                         *current-task*
                                         (list-ref alt 1)
-                                        (list-ref alt 2) env)))
+                                        (list-ref alt 2) env alt)))
                               alt
                               (scan (cdr as)))))
                        (else (scan (cdr as)))))))
