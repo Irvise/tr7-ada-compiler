@@ -30,6 +30,7 @@
           (only (tr7-ada evaluator-lvalues) eval-lvalue)
           (only (tr7-ada evaluator-defaults) call-with-shared-aggregate-choice-cache default-value eval-aggregate inferred-aggregate-array-type)
           (only (tr7-ada evaluator-operators) aggregate-expression?)
+          (only (tr7-ada packages-time) calendar-advance-clock!)
           )
   (begin
 
@@ -300,9 +301,10 @@
             (begin
               (prelude)
               (execute-statements stmts env))))))
+(define (execute-body-noop-prelude) #f)
 (define (execute-body stmts env . root-arg)
   (execute-body-impl stmts env (and (pair? root-arg) (car root-arg))
-                     (lambda () #f)))
+                     execute-body-noop-prelude))
 (define (execute-body-with-prelude stmts env prelude)
   (execute-body-impl stmts env #f prelude))
 (define (ast-has-target-name? expr)
@@ -845,17 +847,21 @@
      (execute-statement (cadr stmt) env))
     ((select-stmt) (execute-select-stmt stmt env))
     ((delay-stmt)
-     (if *current-task*
-         (begin
-           (when (cadr stmt)
-             (expire-timed-entry-calls!
-              *current-task*
-              (eval-expr-typed (cadr stmt) env
-                               (lookup-type 'duration env))))
-           (run-deferred-tasks! *current-task*)
-           (clear-task-wait! *current-task*)
-           (yield-current-task! #t))
-         (resume-suspended-tasks!))
+     (let ((duration (and (cadr stmt)
+                          (eval-expr-typed (cadr stmt) env
+                                           (lookup-type 'duration env)))))
+       (if *current-task*
+           (begin
+             (when duration
+               (expire-timed-entry-calls! *current-task* duration)
+               (calendar-advance-clock! duration))
+             (run-deferred-tasks! *current-task*)
+             (clear-task-wait! *current-task*)
+             (yield-current-task! #t))
+           (begin
+             (when duration
+               (calendar-advance-clock! duration))
+             (resume-suspended-tasks!))))
      'normal)
     ((abort-stmt)
      (for-each

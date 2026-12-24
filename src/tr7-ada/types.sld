@@ -613,6 +613,7 @@
 (define (coerce-value-to-type type value)
   (let* ((value (if (and (scalar-type? type)
                          (eq? (scalar-base type) 'float)
+                         (not (eq? (type-name type) 'ada.calendar.time))
                          (exact-rational? value))
                     (exact-rational->flonum value)
                     value))

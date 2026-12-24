@@ -4,15 +4,22 @@
           install-calendar-time-zones-package!
           install-calendar-arithmetic-package! calendar-split-time-values
           calendar-split-day-duration-values
-          calendar-arithmetic-difference-values install-real-time-package!)
+          calendar-arithmetic-difference-values install-real-time-package!
+          calendar-advance-clock!)
   (import
           (scheme base)
           (scheme char)
           (scheme file)
           (scheme process-context)
           (only (tr7-ada util) ada-internal-error cadddr caddr)
-          (only (tr7-ada exact-numbers) exact-rational->flonum exact-rational?)
+          (only (tr7-ada exact-numbers) exact-rational->flonum exact-rational?
+                exact-rational-add exact-rational-sub exact-rational-mul
+                exact-rational-div exact-rational-compare exact-rational-floor
+                exact-rational-fraction exact-rational-neg exact-rational-abs
+                integer->exact-rational parse-exact-real
+                exact-rational-zero?)
           (only (tr7-ada values) builtin exact-integer-value? make-cell make-exception-object max-integer min-integer number-value? predefined-exception raise-constraint! type-name)
+          (only (tr7-ada state) *simulated-clock* state-set-simulated-clock!)
           (only (tr7-ada types) make-enum-type make-enum-value make-scalar-type)
           (only (tr7-ada env) define-object! define-proc! define-type! make-frame mirror-package! register-package-frame!)
           )
@@ -24,6 +31,57 @@
   (cond ((exact-rational? value) (exact-rational->flonum value))
         ((number-value? value) (inexact value))
         (else value)))
+
+(define calendar-seconds-per-day (integer->exact-rational 86400))
+(define calendar-zero-rational (integer->exact-rational 0))
+
+(define (calendar-exact-number value)
+  (cond ((exact-rational? value) value)
+        ((number? value)
+         (let ((n (inexact value)))
+           (if (< n 0)
+               (exact-rational-neg
+                (parse-exact-real (number->string (- n))))
+               (parse-exact-real (number->string n)))))
+        (else
+         (raise-constraint! "calendar value is not numeric"))))
+
+(define (calendar-exact-days value)
+  (calendar-exact-number value))
+
+(define (calendar-exact-seconds value)
+  (calendar-exact-number value))
+
+(define (calendar-days->seconds-exact days)
+  (exact-rational-mul days calendar-seconds-per-day))
+
+(define (calendar-seconds->days-exact seconds)
+  (exact-rational-div (calendar-exact-seconds seconds)
+                      calendar-seconds-per-day))
+
+(define calendar-duration-limit (integer->exact-rational 1000000000))
+
+(define (calendar-check-duration-difference seconds)
+  (when (> (exact-rational-compare
+            (exact-rational-abs seconds) calendar-duration-limit) 0)
+    (calendar-raise-time-error!
+     "Calendar time difference outside Duration range"))
+  seconds)
+
+(define (calendar-current-time)
+  (let ((value *simulated-clock*))
+    (if value
+        value
+        (let ((initial (calendar-encode 2026 12 14 0.0)))
+          (state-set-simulated-clock! initial)
+          initial))))
+
+(define (calendar-advance-clock! seconds)
+  (let ((delta (calendar-exact-seconds seconds)))
+    (when (> (exact-rational-compare delta calendar-zero-rational) 0)
+      (state-set-simulated-clock!
+       (exact-rational-add (calendar-current-time)
+                           (calendar-seconds->days-exact seconds))))))
 
 (define (calendar-int value where)
   (cond ((exact-integer-value? value) value)
@@ -83,19 +141,28 @@
   (let* ((y (calendar-int year "time year"))
          (m (calendar-int month "time month"))
          (d (calendar-int day "time day"))
-         (secs (calendar-number seconds))
-         (carry (exact (floor (/ secs 86400.0))))
-         (rem (- secs (* carry 86400.0)))
+         (secs (calendar-exact-seconds seconds))
+         (day-quotient
+          (exact-rational-floor
+           (exact-rational-div secs calendar-seconds-per-day)))
+         (rem (exact-rational-sub
+               secs
+               (exact-rational-mul
+                (integer->exact-rational day-quotient)
+                calendar-seconds-per-day)))
          (days (+ (- (calendar-days-from-civil y m d)
                      (calendar-epoch-days))
-                  carry)))
-    (+ (inexact days) (/ rem 86400.0))))
+                  day-quotient)))
+    (exact-rational-add
+     (integer->exact-rational days)
+     (exact-rational-div rem calendar-seconds-per-day))))
 
 (define (calendar-decode-value value)
-  (let* ((v (calendar-number value))
-         (whole (exact (floor v)))
-         (frac (- v whole))
-         (secs (* frac 86400.0))
+  (let* ((v (calendar-exact-days value))
+         (whole (exact-rational-floor v))
+         (frac (exact-rational-fraction v))
+         (secs (exact-rational->flonum
+                (exact-rational-mul frac calendar-seconds-per-day)))
          (civil (calendar-civil-from-days
                   (+ whole (calendar-epoch-days)))))
     (list (car civil) (cadr civil) (caddr civil) secs)))
@@ -124,10 +191,16 @@
            (m (calendar-int month "Time_Of Month"))
            (d (calendar-int day "Time_Of Day"))
            (secs (calendar-number seconds)))
+      (unless (and (>= y 1901) (<= y 2399))
+        (raise-constraint! "Time_Of: Year out of range"))
+      (unless (and (>= m 1) (<= m 12))
+        (raise-constraint! "Time_Of: Month out of range"))
+      (unless (and (>= d 1) (<= d 31))
+        (raise-constraint! "Time_Of: Day out of range"))
+      (unless (and (number? secs) (>= secs 0.0) (<= secs 86400.0))
+        (raise-constraint! "Time_Of: Seconds out of range"))
       (unless (calendar-valid-date? y m d)
         (calendar-raise-time-error! "Time_Of: invalid date"))
-      (when (or (not (number? secs)) (< secs 0.0) (> secs 86400.0))
-        (calendar-raise-time-error! "Time_Of: Seconds out of range"))
       (calendar-encode y m d secs))))
 
 (define (install-calendar-package! env)
@@ -158,7 +231,7 @@
     (define-proc!
      'clock
      (builtin "ada.calendar.clock"
-              (lambda (args) (calendar-encode 2026 12 14 0.0)))
+              (lambda (args) (calendar-current-time)))
      (list frame))
     (define-proc!
      'year
@@ -188,19 +261,38 @@
      '+
      (builtin "ada.calendar.+"
               (lambda (args)
-                (+ (calendar-number (car args))
-                   (/ (calendar-number (cadr args)) 86400.0))))
+                (let ((a (car args)) (b (cadr args)))
+                  (cond
+                    ((exact-rational? a)
+                     (exact-rational-add
+                      a (calendar-seconds->days-exact b)))
+                    ((exact-rational? b)
+                     (exact-rational-add
+                      b (calendar-seconds->days-exact a)))
+                    (else
+                     (+ (calendar-number a)
+                        (/ (calendar-number b) 86400.0)))))))
      (list frame))
     (define-proc!
      '-
      (builtin "ada.calendar.-"
               (lambda (args)
-                (let ((a (calendar-number (car args)))
-                      (b (calendar-number (cadr args))))
-                  (if (and (number? b)
-                           (> (abs b) 100000.0))
-                      (* (- a b) 86400.0)
-                      (- a (/ b 86400.0))))))
+                (let ((a (car args)) (b (cadr args)))
+                  (cond
+                    ((and (exact-rational? a) (exact-rational? b))
+                     (calendar-check-duration-difference
+                      (calendar-days->seconds-exact
+                       (exact-rational-sub a b))))
+                    ((exact-rational? a)
+                     (exact-rational-sub
+                      a (calendar-seconds->days-exact b)))
+                    ((exact-rational? b)
+                     (calendar-days->seconds-exact
+                      (exact-rational-sub
+                       (calendar-seconds->days-exact a) b)))
+                    (else
+                     (- (calendar-number a)
+                        (/ (calendar-number b) 86400.0)))))))
      (list frame))
     (define-proc!
      'split
@@ -271,7 +363,8 @@
       fields)))
 
 (define (calendar-split-time-values date tz)
-  (let* ((value (+ (calendar-number date) (/ (* tz 60.0) 86400.0)))
+  (let* ((tz-days (calendar-seconds->days-exact (* tz 60.0)))
+         (value (exact-rational-add (calendar-exact-days date) tz-days))
          (parts (calendar-decode-value value))
          (year (car parts))
          (month (cadr parts))

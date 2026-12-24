@@ -17,6 +17,8 @@
           exact-rational-abs
           exact-rational-pow
           exact-rational-compare
+          exact-rational-floor
+          exact-rational-fraction
           exact-rational->flonum
           exact-rational->fixnum
           numeric-compare)
@@ -398,6 +400,25 @@
 (define (exact-rational-compare a b)
   (big-cmp (big-mul (rat-num a) (rat-den b))
            (big-mul (rat-num b) (rat-den a))))
+
+(define (exact-rational-floor r)
+  (let* ((n (rat-num r))
+         (d (rat-den r))
+         (q (big-quotient n d))
+         (rem (big-remainder n d)))
+    (big->safe-integer
+     (if (and (big-negative? n) (not (big-zero? rem)))
+         (big-add-small q -1)
+         q))))
+
+(define (exact-rational-fraction r)
+  (let* ((n (rat-num r))
+         (d (rat-den r))
+         (q (big-quotient n d))
+         (rem (big-remainder n d)))
+    (if (and (big-negative? n) (not (big-zero? rem)))
+        (make-rat-big (big-add d rem) d)
+        (make-rat-big rem d))))
 
 (define (exact-rational->flonum r)
   (/ (big->flonum (rat-num r))
