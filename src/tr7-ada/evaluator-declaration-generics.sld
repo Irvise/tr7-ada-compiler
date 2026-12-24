@@ -1165,6 +1165,8 @@
         formals)
        (define-object! '$package-name
                        (make-cell #f #f name) (list frame))
+       (define-object! '$scope-instance
+                       (make-cell #f #f decl) (list frame))
        (register-package-frame! name frame)
        (apply-use-clauses! (cadddr spec) frame env)
        (seed-qualified-formal-procedures! (vector-ref template 1)
@@ -1431,6 +1433,8 @@
                           (symbol->string canonical-name)))
           frame))
        (apply-use-clauses! contexts frame env)
+       (define-object! '$scope-instance
+                       (make-cell #f #f decl) (list frame))
        (exec-declarations decls penv)
        (mirror-package! name frame env)))
 ((package-body)

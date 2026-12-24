@@ -1175,6 +1175,9 @@
         (saved-return-type *return-type*)
         (saved-stack *call-stack*)
         (saved-target *assignment-target-location*))
+    (define-object! '$scope-instance (make-cell #f #f proc) (list frame))
+    (define-object! '$subprogram-name
+                    (make-cell #f #f (procedure-name proc)) (list frame))
     (when *trace?*
       (trace-line "CALL" (procedure-name proc) (length saved-stack)))
     (state-set-call-stack! (cons (procedure-name proc) saved-stack))

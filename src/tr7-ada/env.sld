@@ -191,7 +191,16 @@
                            (string->symbol
                             (substring text 9 (string-length text))))))
                 (if standard-short
-                    (lookup-binding standard-short env namespace)
+                    ;; STANDARD.NAME bypasses local homographs and denotes
+                    ;; the predefined Standard declaration in the root frame.
+                    (let loop ((frames env))
+                      (if (or (null? frames) (null? (cdr frames)))
+                          (let ((entry (and (pair? frames)
+                                            (frame-lookup-entry
+                                             (car frames) namespace
+                                             standard-short))))
+                            (and entry (cdr entry)))
+                          (loop (cdr frames))))
                     (let ((program-short (program-qualified-suffix name)))
                 (if program-short
                     ;; An expanded name using the main program name denotes

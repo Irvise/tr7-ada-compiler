@@ -233,6 +233,25 @@
         (state-set-user-operator-defined-p! saved)
         value))))
 
+(define *exception-decl-cache* '())
+(define (cached-exception-object marker decl name)
+  ;; An exception declaration has one identity per declaration site, shared
+  ;; across recursive activations; generic instantiations carry their own
+  ;; marker so separate instances get distinct exception entities.
+  (let ((entry
+         (let loop ((es *exception-decl-cache*))
+           (cond ((null? es) #f)
+                 ((and (eq? (car (car es)) marker)
+                       (eq? (cadr (car es)) decl)
+                       (eq? (caddr (car es)) name))
+                  (car es))
+                 (else (loop (cdr es)))))))
+    (if entry
+        (cadddr entry)
+        (let ((object (make-exception-object name)))
+          (set! *exception-decl-cache*
+                (cons (list marker decl name object) *exception-decl-cache*))
+          object))))
 (define (exec-declaration decl env)
   (let ((tag (car decl)))
     (cond
@@ -306,12 +325,16 @@
                      operation object-type location env)))))))
         names))))
 ((exception-decl)
-     (for-each
-      (lambda (name)
-        (define-object! name
-                        (make-cell #f #f (make-exception-object name))
-                        env))
-      (cadr decl)))
+     (let* ((marker-location (lookup-object '$scope-instance env))
+            (marker (and marker-location (location-get marker-location))))
+       (for-each
+        (lambda (name)
+          (define-object!
+           name
+           (make-cell #f #f
+                      (cached-exception-object marker decl name))
+           env))
+        (cadr decl))))
 ((exception-rename)
      (let ((target (eval-lvalue (caddr decl) env)))
        (for-each (lambda (name) (define-object! name target env))

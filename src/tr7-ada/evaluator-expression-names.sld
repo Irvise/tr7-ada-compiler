@@ -516,6 +516,22 @@
       (let ((loc (record-implicit-dereference-location base)))
         (location-get loc))
       base))
+(define (subprogram-frame-lookup prefix suffix env)
+  ;; Find the nearest activation frame of subprogram PREFIX and look up
+  ;; SUFFIX specifically in that frame, avoiding a nearer homograph in a
+  ;; nested subprogram.
+  (let loop ((frames env))
+    (if (not (pair? frames))
+        'not-found
+        (let ((entry (frame-lookup-entry (car frames) 0 '$subprogram-name)))
+          (if entry
+              (let ((name (location-get (cdr entry))))
+                (if (or (eq? name prefix)
+                        (eq? (subprogram-instance-origin name) prefix))
+                    (let ((found (frame-lookup-entry (car frames) 0 suffix)))
+                      (if found (cdr found) #f))
+                    (loop (cdr frames))))
+              (loop (cdr frames)))))))
 (define (own-expanded-name full env)
   ;; Inside a subprogram M, M.X denotes the declaration X of M when X is
   ;; visible, not a recursive call of a nullary M.
@@ -533,13 +549,19 @@
     (and suffix
          (symbol? prefix)
          (on-stack? prefix)
-         (let ((location (lookup-object suffix env)))
+         (let ((frame-location (subprogram-frame-lookup prefix suffix env)))
            (cond
-             (location (cons #t (location-get location)))
-             ((lookup-proc suffix env)
-              (cons #t (nullary-function-call (lookup-proc suffix env) env)))
-             ((lookup-type suffix env)
-              (cons #t (lookup-type suffix env)))
+             ((eq? frame-location 'not-found)
+              (let ((location (lookup-object suffix env)))
+                (cond
+                  (location (cons #t (location-get location)))
+                  ((lookup-proc suffix env)
+                   (cons #t (nullary-function-call (lookup-proc suffix env) env)))
+                  ((lookup-type suffix env)
+                   (cons #t (lookup-type suffix env)))
+                  (else #f))))
+             (frame-location
+              (cons #t (location-get frame-location)))
              (else #f))))))
 
 (define (eval-select expr env)
