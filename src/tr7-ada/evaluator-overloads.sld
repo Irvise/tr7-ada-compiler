@@ -15,6 +15,7 @@
           select-operator
           select-overload
           select-result-index-overload
+          select-expected-call-overload
           set-evaluator-overloads-hooks!
           tagged-distance)
   (import
@@ -638,6 +639,94 @@
                                        (else (loop (cdr ss) acc))))))
               (chosen (choose-complete-procedure best-procs)))
          chosen)))))
+(define (expression-can-have-type? expr type env)
+  (cond
+    ((not (pair? expr))
+     (or (not type) (type-accepts? type expr)))
+    ((eq? (car expr) 'name)
+     (let ((name (cadr expr)))
+       (or (let ((loc (lookup-object name env)))
+             (and loc (overload-types-compatible? (location-type loc) type)))
+           (let ((proc (guard (e (#t #f)) (lookup-proc name env))))
+             (and proc
+                  (let ((procs (cond ((overload-set? proc)
+                                      (overload-set-procs proc))
+                                     ((procedure-value? proc) (list proc))
+                                     (else '()))))
+                    (any (lambda (p)
+                           (and (procedure-value? p)
+                                (let ((ret (procedure-return p)))
+                                  (and ret
+                                       (overload-types-compatible? ret type)))))
+                         procs)))))))
+    ((eq? (car expr) 'if-expr)
+     (and (expression-can-have-type? (caddr expr) type env)
+          (expression-can-have-type? (cadddr expr) type env)))
+    ((eq? (car expr) 'qualified)
+     (let ((inferred (guard (e (#t #f)) (infer-expression-type expr env))))
+       (and inferred (overload-types-compatible? inferred type))))
+    (else
+     (let ((inferred (guard (e (#t #f)) (infer-expression-type expr env))))
+       (and inferred (overload-types-compatible? inferred type))))))
+(define (expected-arg-compatible? proc arg-asts env)
+  (let ((params (procedure-params proc)))
+    (let loop ((as arg-asts) (pos 0))
+      (cond
+        ((null? as) #t)
+        (else
+         (let ((assoc (car as)))
+           (cond
+             ((eq? (car assoc) 'pos)
+              (and (< pos (length params))
+                   (let* ((param (list-ref params pos))
+                          (ptype (caddr param)))
+                     (and (expression-can-have-type?
+                           (cadr assoc) ptype env)
+                          (loop (cdr as) (+ pos 1))))))
+             ((eq? (car assoc) 'named)
+              (let ((param (let find ((ps params))
+                             (cond ((null? ps) #f)
+                                   ((eq? (caar ps) (cadr assoc)) (car ps))
+                                   (else (find (cdr ps)))))))
+                (and param
+                     (expression-can-have-type?
+                      (caddr assoc) (caddr param) env)
+                     (loop (cdr as) pos))))
+             (else #f))))))))
+(define (select-expected-call-overload proc args expected env)
+  (and expected
+       (let* ((procs (cond ((overload-set? proc)
+                            (overload-set-procs proc))
+                           ((procedure-value? proc) (list proc))
+                           (else '())))
+              (matching
+               (let loop ((ps procs) (acc '()))
+                 (cond
+                   ((null? ps) (reverse acc))
+                   ((and (procedure-value? (car ps))
+                         (procedure-call-arity-matches? (car ps) args)
+                         (let ((ret (procedure-return (car ps))))
+                           (and ret
+                                (overload-result-type-compatible?
+                                 expected ret)))
+                         (expected-arg-compatible? (car ps) args env))
+                    (loop (cdr ps) (cons (car ps) acc)))
+                   (else (loop (cdr ps) acc)))))
+              (exact
+               (let loop ((ps matching) (acc '()))
+                 (cond
+                   ((null? ps) (reverse acc))
+                   ((let ((ret (procedure-return (car ps))))
+                      (and ret
+                           (eq? (type-name ret) (type-name expected))))
+                    (loop (cdr ps) (cons (car ps) acc)))
+                   (else (loop (cdr ps) acc)))))
+              (matching (if (pair? exact) exact matching)))
+         (and (pair? matching)
+              (if (= (length matching) 1)
+                  (car matching)
+                  (select-overload (make-overload-set matching)
+                                   args env))))))
 (define (dispatch-augmentation-allowed? name args env)
   (and (symbol? name)
        (not (operator-call-symbol? name))

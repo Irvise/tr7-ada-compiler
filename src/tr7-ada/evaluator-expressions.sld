@@ -93,7 +93,7 @@
           (only (tr7-ada evaluator-expression-indexing) eval-index eval-positional-values eval-string-index set-evaluator-expression-indexing-hooks!)
           (only (tr7-ada evaluator-membership) case-choice-expected-type case-parsed-choice-matches? case-selector-type membership-item-match? membership-type-descriptor? range-bound-declared-type resolve-overloaded-membership-type set-evaluator-membership-hooks!)
           (only (tr7-ada evaluator-expression-names) eval-name eval-select nullary-function-call prefixed-suffix-field? prefixed-view-bound-procedure prefixed-view-call procedure-may-return-implicit-deref? record-implicit-dereference-location select-base-with-implicit-deref select-overload-for-expected set-evaluator-expression-names-hooks!)
-          (only (tr7-ada evaluator-overloads) all-procedures-named choose-complete-procedure derived-procedure? dispatch-augmentation-allowed? dispatch-candidates eval-operator-call matching-procedure-overloads operator-call-symbol? operator-candidates operator-rename-to-predefined? overload-result-type-compatible? select-operator select-overload select-result-index-overload set-evaluator-overloads-hooks!)
+          (only (tr7-ada evaluator-overloads) all-procedures-named choose-complete-procedure derived-procedure? dispatch-augmentation-allowed? dispatch-candidates eval-operator-call matching-procedure-overloads operator-call-symbol? operator-candidates operator-rename-to-predefined? overload-result-type-compatible? select-expected-call-overload select-operator select-overload select-result-index-overload set-evaluator-overloads-hooks!)
           (only (tr7-ada evaluator-tasking) abort-task-expression! activate-tasks-in-frame! activate-tasks-in-value! await-tasks-in-frame! call-protected-operation call-task-entry clear-task-wait! current-task-for-name defer-task-activation! drain-runnable-tasks! execute-accept-stmt execute-select-stmt expire-timed-entry-calls! finalize-task-frame! protected-application-info register-task-owner! resume-suspended-tasks! resume-task-now! run-deferred-tasks! set-evaluator-tasking-hooks! task-completing? task-entry-call-info terminate-tasks-in-frame! yield-current-task!)
           )
   (begin
@@ -1313,24 +1313,41 @@
                         (container-vector-value? value)))))
          (call-object (location-get location)))
         ((and full-proc (pair? args))
-         (let* ((selected
-                 (select-overload-for-expected
-                  full-proc *expected-apply-type*))
+         (let* ((expected *expected-apply-type*)
+                (expected-call
+                 (select-expected-call-overload
+                  full-proc args expected env))
+                (candidate-procs
+                 (if (overload-set? full-proc)
+                     (overload-set-procs full-proc)
+                     (list full-proc)))
                 (indexed-result
-                 (and (overload-set? full-proc)
-                      (null? (matching-procedure-overloads
-                              (overload-set-procs full-proc) args))
+                 (and (or expected
+                          (and (overload-set? full-proc)
+                               (null? (matching-procedure-overloads
+                                       (overload-set-procs full-proc) args))))
                       (select-result-index-overload
-                       (overload-set-procs full-proc)
-                       args *expected-apply-type* env))))
+                       candidate-procs args expected env)))
+                (selected
+                 (or expected-call
+                     (select-overload-for-expected full-proc expected))))
            (cond
+             (expected-call
+              (eval-procedure-call expected-call args env))
+             ((and (not expected)
+                   (overload-set? full-proc)
+                   (null? (matching-procedure-overloads
+                           (overload-set-procs full-proc) args))
+                   indexed-result)
+              (call-object
+               (eval-procedure-call indexed-result '() env)))
+             (indexed-result
+              (call-object
+               (eval-procedure-call indexed-result '() env)))
              ((and (procedure-value? selected)
                    (null? (procedure-params selected)))
               (call-object
                (eval-procedure-call selected '() env)))
-             (indexed-result
-              (call-object
-               (eval-procedure-call indexed-result '() env)))
              (else
               (eval-procedure-call selected args env)))))
         (full-proc
