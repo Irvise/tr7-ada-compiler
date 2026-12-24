@@ -872,6 +872,7 @@
                                (make-cell #f #f label) block-env)
                (let ((signal
                       (guard (e (#t
+                                 (await-tasks-in-frame! frame)
                                  (set-accessibility-level! saved-level)
                                  (finalize-controlled-in-frame! frame)
                                  (raise e)))
@@ -882,7 +883,11 @@
                             (loop (cdr rest))))
                         (register-expanded-block-packages! label decls)
                         (mirror-package! label frame block-env)
-                        (execute-body body block-env))))
+                        (activate-tasks-in-frame! frame)
+                        (let ((result (execute-body body block-env)))
+                          (await-tasks-in-frame! frame)
+                          (drain-runnable-tasks! frame)
+                          result))))
                  (set-accessibility-level! saved-level)
                  (finalize-controlled-in-frame! frame)
                  signal)))
