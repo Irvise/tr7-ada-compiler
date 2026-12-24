@@ -8,6 +8,7 @@
           join-lines
           make-text-file
           text-file-buffer
+          text-file-char-at-offset
           text-file-col
           text-file-dirty?
           text-file-file-terminator?
@@ -15,6 +16,7 @@
           text-file-input-char
           text-file-input-offset
           text-file-input-text
+          text-file-input-total-length
           text-file-kind
           text-file-line
           text-file-line-length
