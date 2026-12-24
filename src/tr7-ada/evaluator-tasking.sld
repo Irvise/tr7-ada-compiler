@@ -1930,6 +1930,10 @@
                    ;; its entry queue make progress.
                    (and *current-task*
                         task
+                        (task-value-frame task)
+                        (task-value-resume task)
+                        (or (task-wait-info task)
+                            (task-value-waiting? task))
                         (not (eq? task *current-task*))
                         (not (task-value-done? task))
                         (not (task-completing? task))
@@ -1939,6 +1943,8 @@
                         (not (eq? task *current-task*))
                         (not (task-value-done? task))
                         (not (task-wait-info task))
+                        (or (not *current-task*)
+                            (not (task-value-waiting? task)))
                         (task-value-resume task))))
              (cond
               (deferred?
