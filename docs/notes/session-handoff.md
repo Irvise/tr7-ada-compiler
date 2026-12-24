@@ -10,13 +10,13 @@
 Verified on this revision:
 
 ```
-differential: 370 passed, 0 failed, 0 skipped, 0 timed out
-Guile smoke:  370 passed, 0 failed, 0 timed out
+differential: 371 passed, 0 failed, 0 skipped, 0 timed out
+Guile smoke:  371 passed, 0 failed, 0 timed out
 ACATS-TR7:    1113 passed, 0 failed, 0 skipped, 0 timed out
 ACATS-Guile:  1113 passed, 0 failed, 0 skipped, 0 timed out
 
 Legacy Ada 83 ACATS subset: 71 passed, 0 failed, 0 skipped, 0 timed out
-Extended Ada 83 subset:     555 passed, 0 failed, 0 skipped, 0 timed out
+Extended Ada 83 subset:     559 passed, 0 failed, 0 skipped, 0 timed out
 ```
 
 The two hosts are TR7 (primary) and Guile (`guile --r7rs`).
@@ -73,7 +73,7 @@ classified 583 as Ada 83-applicable, 6 as Ada 95+, and 221 as other/incomplete
 triage (mostly multi-unit/missing-support files that need follow-up). Of the
 583 applicable tests, 227 currently pass and were added to
 `tests/acats/ada83.txt` (the extended subset is now 71 legacy `a*` tests plus
-555 `c*` Ada 83 tests, 626 total). Recent additions cover:
+559 `c*` Ada 83 tests, 630 total). Recent additions cover:
 
 - Discriminant/per-object expression evaluation and deferred component
   constraint checks (`c37010b`, `c371001`, `c371002`, `c371003`, `c37211c`,
@@ -96,7 +96,9 @@ triage (mostly multi-unit/missing-support files that need follow-up). Of the
   `cb3004a`, `cb4009a`; array index literal context `cd3014a`, `cd3014d`,
   `cd3015a`, `cd3015g`, `cd3015i`; representation inheritance `cd1c03c`,
   `cd1c03f`, `cd2b16a`, `cd2a31e`, `cd2a22i`, `cd2a24i`, `cd2a24j`; fixed-point
-  `Small` representation quantization `cd2a53a`, `cd2a53e`, `cd2d11a`.
+  `Small` representation quantization `cd2a53a`, `cd2a53e`, `cd2d11a`;
+  accept-body exception propagation `cb5001a`, `cb5001b`, `cb5002a`,
+  `c95072b`.
 
 The wider triage still leaves ~265 failures and 13 timeouts among the
 Ada 83-applicable unlisted tests (largely Text_IO formatting/file edge cases,
