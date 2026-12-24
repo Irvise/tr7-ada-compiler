@@ -400,7 +400,8 @@
        (if page-break?
            (begin
              (text-file-append-line! name (string (integer->char 12)))
-             (text-file-output-pending-append! file "\f\n")
+             (text-file-output-pending-append!
+              file (string-append (string (integer->char 12)) "\n"))
              (text-file-set-page! file (+ (text-file-page file) 1))
              (text-file-set-line! file 1))
            (text-file-set-line! file (+ (text-file-line file) 1)))
