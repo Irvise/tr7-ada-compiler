@@ -539,3 +539,4 @@ Completed a second low-risk extraction/cleanup pass:
 - Applied fixed-point `Small` representation overrides during quantization, including inherited representation clauses (`429c65a`); expanded the verified Ada 83 subset to 624 tests and differential suite to 370.
 - Added newly verified `c64005c` and `c93008a`, bringing the curated Ada 83 subset to 626 tests.
 - Propagated exceptions raised in accept bodies to both the calling and called tasks, including pending entry calls (`8f9060d`); expanded the verified Ada 83 subset to 630 tests and differential suite to 371.
+- Blocked environment entry calls through pending rendezvous and drove delayed/selecting tasks until completion, fixing task suspension before calls and non-master task exceptions (`ef84ba3`); expanded the verified Ada 83 subset to 634 tests and differential suite to 372.
