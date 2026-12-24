@@ -8,7 +8,7 @@
           (srfi 69)
           (only (tr7-ada util) cadddr caddr)
           (only (tr7-ada checks-core) collect-unit-object-names collect-unit-type-names set-access-type-names! set-known-object-names! set-known-type-names!)
-          (only (tr7-ada checks-scope-core) *predefined-type-names* *predefined-value-names* call-with-private-view collect-decl-list-names collect-decl-type-categories collect-package-body-exports collect-package-derived-parents collect-package-exports collect-package-spec-uses collect-protected-exports collect-unit-access-type-names collect-unit-package-names decl-direct-value-names make-scope scope-add-exports scope-add-package scope-add-package-alias scope-add-type-categories scope-add-values scope-apply-contexts scope-apply-decl-uses scope-import-package scope-lookup-package scope-package-body-exports-transitive set-known-package-names! set-package-body-exports! set-package-derived-parents! set-package-exports! set-package-spec-contexts! set-package-spec-uses! set-private-type-names! set-protected-exports! set-qualified-type-categories! set-unit-contexts! set-unit-decl-exports! static-check-use unit-contexts-entry unit-decl-exports-entry package-spec-uses-entry package-spec-contexts-entry)
+          (only (tr7-ada checks-scope-core) *predefined-type-names* *predefined-value-names* *unit-contexts* *unit-decl-exports* call-with-private-view collect-decl-list-names collect-decl-type-categories collect-package-body-exports collect-package-derived-parents collect-package-exports collect-package-spec-uses collect-protected-exports collect-unit-access-type-names collect-unit-package-names decl-direct-value-names make-scope scope-add-exports scope-add-package scope-add-package-alias scope-add-type-categories scope-add-values scope-apply-contexts scope-apply-decl-uses scope-import-package scope-lookup-package scope-package-body-exports-transitive set-known-package-names! set-package-body-exports! set-package-derived-parents! set-package-exports! set-package-spec-contexts! set-package-spec-uses! set-private-type-names! set-protected-exports! set-qualified-type-categories! set-unit-contexts! set-unit-decl-exports! static-check-use unit-contexts-entry unit-decl-exports-entry package-spec-uses-entry package-spec-contexts-entry)
           (only (tr7-ada checks-scope-walkers) call-with-current-package call-with-task-scope generic-body-formals-entry initialize-task-maps! set-generic-body-formals! collect-package-spec-contexts find-package-exports-by-name scope-add-ancestor-packages scope-add-decl-packages scope-add-generic-formal-packages scope-package-body-contexts walk-scope-decl walk-scope-decls walk-scope-mode walk-scope-stmts)
           )
   (begin
@@ -93,6 +93,272 @@
                           (cons (cons name (top-unit-decl-exports unit))
                                 decl-exports))
                     (loop (cdr us) contexts decl-exports))))))))
+
+(define (merge-decl-exports a b)
+  (cons (append (if (pair? a) (car a) '())
+                (if (pair? b) (car b) '()))
+        (append (if (pair? a) (cdr a) '())
+                (if (pair? b) (cdr b) '()))))
+
+(define (metadata-add-contexts table name contexts)
+  (if (null? contexts)
+      table
+      (let loop ((ms table) (acc '()) (found? #f))
+        (cond
+          ((null? ms)
+           (reverse (if found? acc (cons (cons name contexts) acc))))
+          ((eq? (caar ms) name)
+           (loop (cdr ms)
+                 (cons (cons name (append (cdar ms) contexts)) acc)
+                 #t))
+          (else (loop (cdr ms) (cons (car ms) acc) found?))))))
+
+(define (metadata-add-exports table name exports)
+  (let loop ((ms table) (acc '()) (found? #f))
+    (cond
+      ((null? ms)
+       (reverse (if found? acc (cons (cons name exports) acc))))
+      ((eq? (caar ms) name)
+       (loop (cdr ms)
+             (cons (cons name (merge-decl-exports (cdar ms) exports)) acc)
+             #t))
+      (else (loop (cdr ms) (cons (car ms) acc) found?)))))
+
+(define (exports-with-region-name exports name)
+  (if (and (symbol? name) (pair? exports))
+      (cons (cons name (car exports)) (cdr exports))
+      exports))
+
+(define (qualify-region-name prefix name)
+  (if (and (symbol? prefix) (symbol? name))
+      (string->symbol
+       (string-append (symbol->string prefix) "." (symbol->string name)))
+      name))
+
+(define (decl-parameter-names decl)
+  (let ((params (and (pair? decl) (>= (length decl) 4)
+                     (list-ref decl 3))))
+    (let loop ((ps (if (list? params) params '())) (acc '()))
+      (cond ((null? ps) (reverse acc))
+            ((and (pair? (car ps)) (symbol? (caar ps)))
+             (loop (cdr ps) (cons (caar ps) acc)))
+            (else (loop (cdr ps) acc))))))
+
+(define (decl-subprogram-decls decl)
+  (if (and (pair? decl) (eq? (car decl) 'subprogram)
+           (>= (length decl) 7))
+      (list-ref decl 5)
+      '()))
+
+(define (augment-nested-unit-metadata! units)
+  ;; Separate subunits may name nested procedures/packages as their parent;
+  ;; record the visible context/declaration exports of those nested regions.
+  (let ((contexts *unit-contexts*)
+        (exports *unit-decl-exports*))
+    (define (add-region! path contexts-list exports-val)
+      (when (symbol? path)
+        (set! contexts (metadata-add-contexts contexts path contexts-list))
+        (set! exports (metadata-add-exports exports path exports-val))))
+    (define (walk-decls prefix contexts-list exports-val decls)
+      (for-each
+       (lambda (decl)
+         (when (and (pair? decl) (symbol? (car decl)))
+           (case (car decl)
+             ((package-spec package-body)
+              (let* ((name (and (>= (length decl) 2)
+                                (symbol? (cadr decl)) (cadr decl)))
+                     (child (and name (qualify-region-name prefix name)))
+                     (own-contexts
+                      (if (eq? (car decl) 'package-body)
+                          (if (>= (length decl) 5)
+                              (list-ref decl 4) '())
+                          (if (>= (length decl) 4)
+                              (cadddr decl) '())))
+                     (child-contexts (append contexts-list own-contexts))
+                     (sub-decls (if (>= (length decl) 3) (caddr decl) '()))
+                     (child-exports
+                      (exports-with-region-name
+                       (merge-decl-exports
+                        exports-val (collect-decl-list-names sub-decls))
+                       name)))
+                (when child
+                  (add-region! child child-contexts child-exports)
+                  (walk-decls child child-contexts child-exports sub-decls))))
+             ((subprogram)
+              (let* ((name (and (>= (length decl) 2)
+                                (symbol? (cadr decl)) (cadr decl)))
+                     (child (and name (qualify-region-name prefix name)))
+                     (params (decl-parameter-names decl))
+                     (sub-decls (decl-subprogram-decls decl))
+                     (own-exports (collect-decl-list-names sub-decls))
+                     (child-exports
+                      (exports-with-region-name
+                       (merge-decl-exports
+                        exports-val
+                        (cons (append params (car own-exports))
+                              (cdr own-exports)))
+                       name)))
+                (when child
+                  (add-region! child contexts-list child-exports)
+                  (walk-decls child contexts-list child-exports sub-decls))))
+             ((subprogram-forward subprogram-rename separate-subprogram-stub)
+              (let* ((name (and (>= (length decl) 2)
+                                (symbol? (cadr decl)) (cadr decl)))
+                     (child (and name (qualify-region-name prefix name)))
+                     (params (if (memq (car decl)
+                                       '(subprogram-forward
+                                         subprogram-rename
+                                         separate-subprogram-stub))
+                                 (decl-parameter-names decl)
+                                 '()))
+                     (child-exports
+                      (exports-with-region-name
+                       (merge-decl-exports
+                        exports-val (cons params '()))
+                       name)))
+                (when child
+                  (add-region! child contexts-list child-exports))))
+             ((separate-body-stub)
+              (let ((name (and (>= (length decl) 2)
+                               (symbol? (cadr decl)) (cadr decl))))
+                (when name
+                  (add-region!
+                   (qualify-region-name prefix name)
+                   contexts-list exports-val))))
+             ((private-part)
+              (walk-decls prefix contexts-list exports-val
+                          (if (>= (length decl) 2) (cadr decl) '())))
+             ((generic-declaration)
+              (when (and (>= (length decl) 3) (pair? (caddr decl)))
+                (walk-decls prefix contexts-list exports-val
+                            (list (caddr decl)))))
+             (else #f))))
+       decls))
+    (define (walk-top-unit unit)
+      (case (car unit)
+        ((program subprogram-unit)
+         (let* ((decl (caddr unit))
+                (name (and (pair? decl) (symbol? (cadr decl)) (cadr decl)))
+                (contexts-list (if (>= (length unit) 2) (cadr unit) '()))
+                (params (decl-parameter-names decl))
+                (sub-decls (decl-subprogram-decls decl))
+                (own-exports (collect-decl-list-names sub-decls))
+                (region-exports
+                 (exports-with-region-name
+                  (cons (append params (car own-exports)) (cdr own-exports))
+                  name)))
+           (when (symbol? name)
+             (add-region! name contexts-list region-exports)
+             (walk-decls name contexts-list region-exports sub-decls))))
+        ((package-spec package-body)
+         (let* ((name (and (>= (length unit) 2)
+                           (symbol? (cadr unit)) (cadr unit)))
+                (contexts-list (scope-unit-contexts unit))
+                (sub-decls (if (>= (length unit) 3) (caddr unit) '()))
+                (region-exports
+                 (exports-with-region-name
+                  (collect-decl-list-names sub-decls) name)))
+           (when (symbol? name)
+             (add-region! name contexts-list region-exports)
+             (walk-decls name contexts-list region-exports sub-decls))))
+        (else #f)))
+    (define (process-separate-unit unit)
+      (let* ((parent (cadr unit))
+             (body (caddr unit))
+             (parent-context-entry (and (symbol? parent)
+                                        (assq parent contexts)))
+             (parent-export-entry (and (symbol? parent)
+                                       (assq parent exports))))
+        (if (not (or parent-context-entry parent-export-entry))
+            #f
+            (let ((parent-contexts (if parent-context-entry
+                                       (cdr parent-context-entry) '()))
+                  (parent-exports (if parent-export-entry
+                                      (cdr parent-export-entry)
+                                      (cons '() '()))))
+              (case (and (pair? body) (car body))
+                ((package-spec package-body)
+                 (let* ((name (and (>= (length body) 2)
+                                   (symbol? (cadr body)) (cadr body)))
+                        (region (and name
+                                     (qualify-region-name parent name)))
+                        (own-contexts
+                         (if (eq? (car body) 'package-body)
+                             (if (>= (length body) 5)
+                                 (list-ref body 4) '())
+                             (if (>= (length body) 4)
+                                 (cadddr body) '())))
+                        (region-contexts (append parent-contexts own-contexts))
+                        (sub-decls (if (>= (length body) 3)
+                                       (caddr body) '()))
+                        (region-exports
+                         (exports-with-region-name
+                          (merge-decl-exports
+                           parent-exports
+                           (collect-decl-list-names sub-decls))
+                          name)))
+                   (if region
+                       (begin
+                         (add-region! region region-contexts region-exports)
+                         (walk-decls region region-contexts
+                                     region-exports sub-decls)
+                         #t)
+                       #f)))
+                ((program subprogram-unit)
+                 (let* ((decl (caddr body))
+                        (name (and (pair? decl)
+                                   (symbol? (cadr decl)) (cadr decl)))
+                        (region (and name
+                                     (qualify-region-name parent name)))
+                        (own-contexts
+                         (if (>= (length body) 2) (cadr body) '()))
+                        (region-contexts (append parent-contexts own-contexts))
+                        (params (decl-parameter-names decl))
+                        (sub-decls (decl-subprogram-decls decl))
+                        (own-exports (collect-decl-list-names sub-decls))
+                        (region-exports
+                         (exports-with-region-name
+                          (merge-decl-exports
+                           parent-exports
+                           (cons (append params (car own-exports))
+                                 (cdr own-exports)))
+                          name)))
+                   (if region
+                       (begin
+                         (add-region! region region-contexts region-exports)
+                         (walk-decls region region-contexts
+                                     region-exports sub-decls)
+                         #t)
+                       #f)))
+                (else #f))))))
+    (for-each (lambda (unit)
+                (unless (eq? (car unit) 'separate-unit)
+                  (walk-top-unit unit)))
+              units)
+    (let loop ((pending
+                (let filter ((us units) (acc '()))
+                  (cond ((null? us) (reverse acc))
+                        ((eq? (caar us) 'separate-unit)
+                         (filter (cdr us) (cons (car us) acc)))
+                        (else (filter (cdr us) acc)))))
+               (processed '()))
+      (if (null? pending)
+          #t
+          (let ((progress? #f) (rest '()))
+            (for-each
+             (lambda (unit)
+               (cond
+                 ((memq unit processed) #t)
+                 ((process-separate-unit unit)
+                  (set! processed (cons unit processed))
+                  (set! progress? #t))
+                 (else (set! rest (cons unit rest)))))
+             pending)
+            (if progress?
+                (loop (reverse rest) processed)
+                #t))))
+    (set-unit-contexts! contexts)
+    (set-unit-decl-exports! exports)))
 
 (define (walk-scope-unit unit root)
   (let* ((contexts (scope-unit-contexts unit))
@@ -301,6 +567,7 @@
   (set-generic-body-formals!
         (collect-generic-subprogram-formals units))
   (collect-unit-metadata units)
+  (augment-nested-unit-metadata! units)
   (set-protected-exports!
         (let loop ((ts units) (acc '()))
           (if (null? ts)
