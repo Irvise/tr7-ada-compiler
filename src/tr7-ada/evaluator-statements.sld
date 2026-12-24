@@ -229,8 +229,22 @@
                               task-root?)
   ;; Explicit task exception frame plus handler.  Task roots isolate unhandled
   ;; Ada exceptions by terminating the task; internal errors and abort control
-  ;; signals are never converted into normal completion.
+  ;; signals are never converted into normal completion.  A handler body that
+  ;; re-raises (or raises another exception) also unwinds to the task root
+  ;; rather than escaping the task's scheduler frame.
   (let* ((unhandled (and task-root? (lambda () 'normal)))
+         (dispatch (lambda (condition)
+                     (let ((run (lambda ()
+                                  (dispatch-exception
+                                   condition handlers env
+                                   saved-return-type saved-stack unhandled))))
+                       (if task-root?
+                           (guard
+                               (e ((ada-exception-condition? e) 'normal)
+                                  ((task-abort-condition? e) 'task-aborted)
+                                  (else (raise e)))
+                             (run))
+                           (run)))))
          (result
           (call/cc
           (lambda (escape)
@@ -242,9 +256,7 @@
                          (e ((ada-exception-condition? e)
                              (remove-task-exception-frame!
                               *current-task* frame)
-                             (dispatch-exception
-                              e handlers env
-                              saved-return-type saved-stack unhandled))
+                             (dispatch e))
                             ((and task-root? (task-abort-condition? e))
                              (remove-task-exception-frame!
                               *current-task* frame)
@@ -258,8 +270,7 @@
                 (cons 'normal result)))))))
     (if (and (pair? result)
              (eq? (car result) 'task-exception-escape))
-        (dispatch-exception (cdr result) handlers env
-                            saved-return-type saved-stack unhandled)
+        (dispatch (cdr result))
         (cdr result))))
 
 (define (execute-body stmts env . root-arg)
