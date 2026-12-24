@@ -900,8 +900,8 @@ Legacy Ada 83 forms supported in addition to the Ada 2022 subset above:
   operations.
 
 The legacy ACATS `a*` suite (71 tests) plus the extended curated Ada 83
-subset (605 entries total in `tests/acats/ada83.txt`, 534 `c*` entries) is
-the compatibility check for these forms (`make acats-ada83`); all 605 tests
+subset (609 entries total in `tests/acats/ada83.txt`, 538 `c*` entries) is
+the compatibility check for these forms (`make acats-ada83`); all 609 tests
 pass on TR7 and Guile.
 
 ## Not implemented

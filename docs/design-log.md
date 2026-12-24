@@ -534,3 +534,4 @@ Completed a second low-risk extraction/cleanup pass:
 - Restored TR7 continuation guard stacks with a tracked host patch and simplified task guards (`c10310b`).
 - Allowed component modification through IN access accept parameters (`540139b`), fixed generic package body visibility/formal subprogram parameter-name binding (`3cdac70`), bound task entry actuals in the caller context with per-task body environments (`9f371e9`), evaluated open select delay expressions on entry (`838213e`), and awaited tasks in labeled blocks (`5fe6ef8`).
 - Expanded the verified Ada 83 subset from 563 to 605 tests on TR7 and Guile, adding 364 differential tests.
+- Preserved exception declaration identity across recursive activations and generic instantiations, fixed expanded names in nested subprogram exception scopes, and made `STANDARD.*` bypass local homographs (`14a8b67`); expanded the verified Ada 83 subset to 609 tests and differential suite to 367.
