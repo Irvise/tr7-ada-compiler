@@ -311,6 +311,7 @@ cc1310a
 cc3004a
 cc3007b
 cc3016b
+cc3016c
 cc3106b
 cc3120a
 cc3123a

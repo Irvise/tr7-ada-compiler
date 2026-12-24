@@ -27,7 +27,7 @@
           (only (tr7-ada hooks) hook-invoke hook-set! make-hook)
           (only (tr7-ada evaluator-types) fresh-anonymous-type-name resolve-type-spec)
           (only (tr7-ada evaluator-lvalues) eval-lvalue)
-          (only (tr7-ada evaluator-calls) bounded-length-actual formal-subprogram-profile-matches? generic-type-actual-spec resolve-generic-actual-subprogram resolve-generic-formal-package-actual subprogram-instance resolve-formal-subprogram-actual subprogram-instance-from-formals)
+          (only (tr7-ada evaluator-calls) bounded-length-actual formal-subprogram-profile-matches? generic-type-actual-spec resolve-generic-actual-subprogram resolve-generic-formal-package-actual resolve-params subprogram-instance resolve-formal-subprogram-actual subprogram-instance-from-formals)
           (only (tr7-ada evaluator-statements) execute-body)
           (only (tr7-ada evaluator-expressions) activate-tasks-in-frame! eval-expr eval-expr-typed eval-procedure-call)
           )
@@ -1051,8 +1051,46 @@
                           "generic actual subprogram '"
                           (symbol->string (cadr formal))
                           "' does not match formal profile")))
-                    (define-proc! (cadr formal) proc (list formal-frame))
-                    (define-proc! (cadr formal) proc (list frame)))))
+                    (let* ((pname (cadr formal))
+                           (formal-params (and (>= (length formal) 4)
+                                               (list-ref formal 3)))
+                           (formal-ret (and (>= (length formal) 5)
+                                            (list-ref formal 4)))
+                           (resolved-params
+                            (if (list? formal-params)
+                                (resolve-params formal-params profile-env)
+                                '()))
+                           (resolved-ret
+                            (and formal-ret
+                                 (resolve-type-spec formal-ret profile-env)))
+                           ;; Calls inside the generic use the formal's
+                           ;; parameter names, while the actual subprogram may
+                           ;; have different names for the same profile.
+                           ;; Keep the actual proc's parameter/result type
+                           ;; views so generic formal scalar subtypes do not
+                           ;; add constraints that the formal subprogram
+                           ;; profile (or an attribute default) does not have.
+                           (actual-params (and (procedure-value? proc)
+                                               (procedure-params proc)))
+                           (wrapper-params
+                            (if (and (pair? actual-params)
+                                     (= (length actual-params)
+                                        (length resolved-params)))
+                                (map (lambda (fp ap)
+                                       (list (car fp) (cadr fp) (caddr ap)
+                                             (cadddr fp)))
+                                     resolved-params actual-params)
+                                resolved-params))
+                           (wrapper-ret
+                            (or (and (procedure-value? proc)
+                                     (procedure-return proc))
+                                resolved-ret))
+                           (wrapper
+                            (make-procedure pname wrapper-params wrapper-ret
+                                            '() (list 'rename proc)
+                                            profile-env)))
+                      (define-proc! pname wrapper (list formal-frame))
+                      (define-proc! pname wrapper (list frame))))))
                  ((package)
                   (unless actual-spec
                     (ada-internal-error "generic package actual count mismatch"))
@@ -1163,9 +1201,16 @@
            (with-generic-type-bindings
             type-bindings
             (lambda ()
-              (exec-declarations body-decls body-env)
-              (mirror-package! (vector-ref template 1) frame
-                               (list formal-frame))
+              ;; Make each elaborated body declaration visible through
+              ;; the generic package name before elaborating the next one
+              ;; (a nested instantiation can reference an earlier body
+              ;; declaration with an expanded name).
+              (for-each
+               (lambda (d)
+                 (exec-declaration d body-env)
+                 (mirror-package! (vector-ref template 1) frame
+                                  (list formal-frame)))
+               body-decls)
               (let ((signal (execute-body body-stmts body-env)))
                 (when (not (eq? signal 'normal))
                   (ada-internal-error

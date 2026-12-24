@@ -238,6 +238,14 @@
        (and name (list 'type-ref name))))
     (else #f)))
 
+(define (current-or-ancestor-package? name)
+  (and (symbol? name) (symbol? *current-package*)
+       (let loop ((pkg *current-package*))
+         (and (symbol? pkg)
+              (let ((leaf (or (dotted-symbol-suffix pkg) pkg)))
+                (or (eq? leaf name)
+                    (loop (package-parent-name pkg))))))))
+
 (define (check-qualified-expression expr scope)
   (let* ((mark-name (name-expr-symbol (cadr expr)))
          (inner-spec (expression-type-spec (caddr expr) scope))
@@ -347,7 +355,9 @@
                       (not (memq member
                                  '(= /= < <= > >= + - * / ** & and or
                                    xor not abs mod rem)))
-                      (not (assq full *package-exports*)))
+                      (not (assq full *package-exports*))
+                      (not (and (current-or-ancestor-package? base-name)
+                                (scope-visible-name? scope member))))
              (check-error
               (string-append "undeclared member '"
                              (symbol->string member)
