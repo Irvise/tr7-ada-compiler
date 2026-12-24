@@ -1331,12 +1331,22 @@
               (state-set-current-task! saved-task)
               (state-set-current-task-entry! saved-entry)
               (state-set-task-return! saved-return)
-              (if (and saved-task
-                       (task-set-contains? *pending-abort-tasks* saved-task))
-                  (begin
-                    (abort-task-tree! saved-task)
-                    (*task-return* 'done))
-                  result)))))))))))))
+              (cond
+                ((and saved-task
+                      (task-set-contains? *pending-abort-tasks* saved-task))
+                 (abort-task-tree! saved-task)
+                 (*task-return* 'done))
+                ((and (not saved-task)
+                      (not (or (task-value-done? task)
+                               (task-completing? task)))
+                      (task-value-resume task))
+                 ;; The environment caller stays blocked until the target
+                 ;; accepts; if the target yielded before reaching its
+                 ;; matching accept (for example after another rendezvous's
+                 ;; trailing statements), drive it again.
+                 (call-task-entry-core task entry-name index args caller-env
+                                       profile args-exclude-index?))
+                (else result))))))))))))))
 (define (task-wait-info task)
   (task-map-ref *task-waits* task #f))
 (define (clear-task-wait! task)
