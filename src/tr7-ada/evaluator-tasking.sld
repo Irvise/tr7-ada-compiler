@@ -1026,13 +1026,59 @@
          (forward-args
           (map (lambda (p) (list 'pos (list 'name (car p)))) params)))
     (let ((result
-           (call-task-entry-core
-            task entry-name index forward-args
-            (cons prep-frame caller-env)
-            profile
-            (or args-exclude-index? drop-first?))))
+           (if (not *current-task*)
+               (environment-call-task-entry
+                task entry-name index forward-args
+                (cons prep-frame caller-env)
+                profile (or args-exclude-index? drop-first?))
+               (call-task-entry-core
+                task entry-name index forward-args
+                (cons prep-frame caller-env)
+                profile
+                (or args-exclude-index? drop-first?)))))
       (perform-argument-copy-outs! copy-outs)
       result)))
+(define (environment-call-task-entry
+         task entry-name index args caller-env profile args-exclude-index?)
+  (let* ((type (task-value-type task))
+         (body-entry (task-body-entry-for-type type))
+         (body-info (and body-entry (cdr body-entry))))
+    (if (not body-info)
+        (ada-internal-error "task body is not defined"))
+    (when index
+      (check-task-entry-family-bounds type entry-name index caller-env))
+    (if (or (task-value-done? task) (task-completing? task))
+        (raise (list 'ada-exception
+                     (predefined-exception 'tasking_error)
+                     "entry call on terminated task")))
+    (let* ((token (vector 'entry-call #f #f))
+           (pending
+            (list entry-name index args caller-env #f #f #f #f
+                  (current-active-priority) profile #f #f token)))
+      (add-pending-call! task pending)
+      (when (not (task-value-frame task))
+        (start-task! task))
+      (let loop ()
+        (let ((outcome (vector-ref token 1)))
+          (cond
+            (outcome
+             (if (eq? outcome 'ok)
+                 'normal
+                 (raise outcome)))
+            ((or (task-value-done? task) (task-completing? task))
+             (remove-pending-record! task pending)
+             (raise (list 'ada-exception
+                          (predefined-exception 'tasking_error)
+                          "entry call on terminated task")))
+            ((null? *suspended-tasks*)
+             (remove-pending-record! task pending)
+             (raise (list 'ada-exception
+                          (predefined-exception 'tasking_error)
+                          "entry call cannot be accepted")))
+            (else
+             (resume-suspended-tasks!)
+             (drain-runnable-tasks!)
+             (loop))))))))
 (define (call-task-entry-core task entry-name index args caller-env . profile-arg)
   (let* ((type (task-value-type task))
          (body-entry (task-body-entry-for-type type))
@@ -1109,7 +1155,8 @@
                         "entry call on aborted task")))
                 ((ada-exception-condition? outcome) (raise outcome))
                 (else 'normal))))
-          (let ((result
+          (let* ((direct-token (vector 'entry-call #f #f))
+                 (result
                  (begin
                    (enter-rendezvous! saved-task)
                    (call/cc
@@ -1118,7 +1165,8 @@
                     (state-set-current-task! task)
                     (state-set-current-task-entry!
                      (list entry-name index args caller-env
-                           caller-priority profile args-exclude-index?))
+                           caller-priority profile args-exclude-index?
+                           direct-token))
                     (let ((resume (task-value-resume task)))
                       (task-value-set-waiting! task #f)
                       (if resume
@@ -1143,8 +1191,30 @@
                               (unless (eq? signal 'task-aborted)
                                 (complete-task! task))
                               (*task-return* 'done))))))))))
+            (when (and (vector-ref direct-token 2)
+                       (not (vector-ref direct-token 1)))
+              (let loop ()
+                (cond
+                  ((vector-ref direct-token 1) #t)
+                  ((or (task-value-done? task)
+                       (task-completing? task))
+                   #t)
+                  ((null? *suspended-tasks*) #t)
+                  (else
+                   (resume-suspended-tasks!)
+                   (drain-runnable-tasks!)
+                   (loop)))))
             (leave-rendezvous! saved-task)
-            (let ((pending-exception (task-value-pending-exception task)))
+            (let ((outcome (vector-ref direct-token 1)))
+              (if outcome
+                  (begin
+                    (state-set-current-task! saved-task)
+                    (state-set-current-task-entry! saved-entry)
+                    (state-set-task-return! saved-return)
+                    (if (eq? outcome 'ok)
+                        'normal
+                        (raise outcome)))
+              (let ((pending-exception (task-value-pending-exception task)))
               (if pending-exception
                   (begin
                     (state-set-current-task! saved-task)
@@ -1194,7 +1264,7 @@
                   (begin
                     (abort-task-tree! saved-task)
                     (*task-return* 'done))
-                  result)))))))))))
+                  result)))))))))))))
 (define (task-wait-info task)
   (let ((entry (assoc-entry *task-waits* task)))
     (and entry (cdr entry))))
@@ -1427,7 +1497,9 @@
                        (take-pending-call *current-task*
                                           name index-expr env))))
              (if pending
-                 (let ((caller (list-ref pending 5)))
+                 (let ((caller (list-ref pending 5))
+                       (env-token (and (>= (length pending) 13)
+                                       (list-ref pending 12))))
                    (clear-task-wait! *current-task*)
                    (enter-rendezvous! caller)
                    (let* ((outcome
@@ -1436,27 +1508,34 @@
                             (list-ref pending 3)
                             (and (>= (length pending) 9)
                                  (list-ref pending 8))
-                            (not (list-ref pending 1))))
+                            (and (not env-token)
+                                 (not (list-ref pending 1)))))
                           (ok? (car outcome))
                           (signal (cdr outcome)))
                      (leave-rendezvous! caller)
-                     (if (and caller
-                              (memq caller *pending-abort-tasks*))
-                         (begin
-                           (abort-task-tree! caller)
-                           (resolve-pending-aborts!)
-                           (yield-current-task! #f)
-                           (unless ok?
-                             (raise-task-pending-exception! *current-task*))
-                           signal)
-                         (begin
-                           (if ok?
-                               (resume-pending-call pending)
-                               (resume-pending-call-with pending signal))
-                           (yield-current-task! #f)
-                           (unless ok?
-                             (raise-task-pending-exception! *current-task*))
-                           signal))))
+                     (cond
+                       (env-token
+                        (vector-set! env-token 1 (if ok? 'ok signal))
+                        (yield-current-task! #f)
+                        (unless ok?
+                          (raise-task-pending-exception! *current-task*))
+                        signal)
+                       ((and caller
+                             (memq caller *pending-abort-tasks*))
+                        (abort-task-tree! caller)
+                        (resolve-pending-aborts!)
+                        (yield-current-task! #f)
+                        (unless ok?
+                          (raise-task-pending-exception! *current-task*))
+                        signal)
+                       (else
+                        (if ok?
+                            (resume-pending-call pending)
+                            (resume-pending-call-with pending signal))
+                        (yield-current-task! #f)
+                        (unless ok?
+                          (raise-task-pending-exception! *current-task*))
+                        signal))))
                  (begin
                    (set-task-wait! *current-task*
                                    (list 'accept name index-expr index-value))
@@ -1480,13 +1559,18 @@
                  (args-exclude-index?
                   (and (>= (length *current-task-entry*) 7)
                        (list-ref *current-task-entry* 6))))
-             (let* ((outcome
+             (let* ((token (and (>= (length *current-task-entry*) 8)
+                                (list-ref *current-task-entry* 7)))
+                    (_ (when token (vector-set! token 2 #t)))
+                    (outcome
                      (run-accept-capturing-exception
                       stmt env args caller-env caller-priority
                       (and (not args-exclude-index?)
                            (not call-index))))
                     (ok? (car outcome))
                     (signal (cdr outcome)))
+               (when token
+                 (vector-set! token 1 (if ok? 'ok signal)))
                (clear-task-wait! *current-task*)
                (yield-current-task! #f)
                (unless ok?
