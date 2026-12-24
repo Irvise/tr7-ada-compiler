@@ -995,11 +995,11 @@
                                                          (caddr (car ps))))
                           (loop (cdr ps) (cdr ts)))
                          (else #f)))))))))
-(define (call-task-entry task entry-name index args caller-env . profile-arg)
-  ;; Bind and check the entry actual parameters in the caller's context before
-  ;; any rendezvous or task switch.  This keeps default-expression evaluation,
-  ;; subtype checks and Constraint_Error propagation on the calling task; the
-  ;; accept side then binds from these prepared formals.
+(define (prepare-task-entry-call task entry-name index args caller-env . profile-arg)
+  ;; Resolve the entry profile and bind/check actual parameters once in the
+  ;; caller's context before any rendezvous or task switch.  Default-expression
+  ;; evaluation, subtype checks and Constraint_Error propagation stay on the
+  ;; calling task; the accept side binds from the prepared formals.
   (let* ((type (task-value-type task))
          (candidates (entry-declarations-named type entry-name))
          (first-entry (and (pair? candidates) (car candidates)))
@@ -1058,14 +1058,35 @@
          (copy-outs (bind-arguments! prep-proc param-args caller-env prep-frame))
          (forward-args
           (map (lambda (p) (list 'pos (list 'name (car p)))) params)))
-    (let ((result
-           (call-task-entry-core
-            task entry-name effective-index forward-args
-            (cons prep-frame caller-env)
-            effective-profile
+    (vector task entry-name effective-index effective-profile
+            forward-args (cons prep-frame caller-env) copy-outs
             (or args-exclude-index? drop-first?))))
-      (perform-argument-copy-outs! copy-outs)
-      result)))
+(define (prepared-entry-task prepared) (vector-ref prepared 0))
+(define (prepared-entry-name prepared) (vector-ref prepared 1))
+(define (prepared-entry-index prepared) (vector-ref prepared 2))
+(define (prepared-entry-profile prepared) (vector-ref prepared 3))
+(define (prepared-entry-args prepared) (vector-ref prepared 4))
+(define (prepared-entry-env prepared) (vector-ref prepared 5))
+(define (prepared-entry-copy-outs prepared) (vector-ref prepared 6))
+(define (prepared-entry-exclude-index? prepared) (vector-ref prepared 7))
+(define (perform-prepared-entry-copy-outs! prepared)
+  (perform-argument-copy-outs! (prepared-entry-copy-outs prepared)))
+(define (invoke-prepared-task-entry! prepared)
+  (let ((result
+         (call-task-entry-core
+          (prepared-entry-task prepared)
+          (prepared-entry-name prepared)
+          (prepared-entry-index prepared)
+          (prepared-entry-args prepared)
+          (prepared-entry-env prepared)
+          (prepared-entry-profile prepared)
+          (prepared-entry-exclude-index? prepared))))
+    (perform-prepared-entry-copy-outs! prepared)
+    result))
+(define (call-task-entry task entry-name index args caller-env . profile-arg)
+  (invoke-prepared-task-entry!
+   (apply prepare-task-entry-call
+          task entry-name index args caller-env profile-arg)))
 (define (call-task-entry-core task entry-name index args caller-env . profile-arg)
   (let* ((type (task-value-type task))
          (body-entry (task-body-entry-for-type type))
@@ -1699,18 +1720,18 @@
 (define (evaluate-open-delay-alts alts env)
   ;; Open delay-alternative expressions are evaluated when the select
   ;; statement is entered, even if another alternative is taken.  Replace
-  ;; the expression with #f after evaluation so it is not evaluated again
-  ;; when the delay branch is selected.
+  ;; the expression with #f and retain the evaluated value in the fourth
+  ;; slot so it is not evaluated again when the delay branch is selected.
   (map
    (lambda (alt)
      (if (and (pair? alt)
               (eq? (car alt) 'delay-alt)
               (>= (length alt) 2)
               (cadr alt))
-         (begin
-           (eval-expr (cadr alt) env)
+         (let ((value (eval-expr (cadr alt) env)))
            (list 'delay-alt #f
-                 (if (>= (length alt) 3) (caddr alt) '())))
+                 (if (>= (length alt) 3) (caddr alt) '())
+                 value))
          alt))
    alts))
 
@@ -1728,17 +1749,6 @@
         (state-set-select-entry-call-context! saved)
         result))))
 
-(define (pre-evaluate-entry-args args env)
-  (for-each
-   (lambda (assoc)
-     (let ((expr (cond ((and (pair? assoc) (eq? (car assoc) 'named))
-                        (caddr assoc))
-                       ((and (pair? assoc) (eq? (car assoc) 'pos))
-                        (cadr assoc))
-                       (else #f))))
-       (when expr (eval-expr expr env))))
-   args))
-
 (define (task-accepting? task)
   (let ((wait (task-wait-info task)))
     (and (pair? wait) (eq? (car wait) 'accepting))))
@@ -1755,31 +1765,30 @@
        (and (memq entry-name (cadr wait)) #t))
       (else #f))))
 
-(define (attempt-entry-call info caller-env)
+(define (attempt-prepared-entry-call prepared)
   ;; Return #t when accepted, #f when not immediately possible.
-  (let* ((task (car info))
-         (entry-name (cadr info))
-         (index (caddr info))
-         (args (cadddr info)))
-    (pre-evaluate-entry-args args caller-env)
+  (let* ((task (prepared-entry-task prepared))
+         (entry-name (prepared-entry-name prepared))
+         (index (prepared-entry-index prepared)))
     (when index
       (check-task-entry-family-bounds
-       (task-value-type task) entry-name index caller-env))
+       (task-value-type task) entry-name index (prepared-entry-env prepared)))
     (cond
       ((or (task-value-done? task) (task-completing? task))
        (raise (list 'ada-exception
                     (predefined-exception 'tasking_error)
                     "entry call on terminated task")))
       ((task-waiting-for-entry? task entry-name index)
-       (call-task-entry task entry-name index args caller-env)
+       (invoke-prepared-task-entry! prepared)
        #t)
       (else #f))))
 
-(define (defer-timed-entry-call! info env delay-value)
-  (let* ((task (car info))
-         (entry-name (cadr info))
-         (index (caddr info))
-         (args (cadddr info))
+(define (defer-timed-entry-call! prepared delay-value)
+  (let* ((task (prepared-entry-task prepared))
+         (entry-name (prepared-entry-name prepared))
+         (index (prepared-entry-index prepared))
+         (args (prepared-entry-args prepared))
+         (env (prepared-entry-env prepared))
          (caller *current-task*)
          (saved-entry *current-task-entry*)
          (saved-return *task-return*)
@@ -1800,33 +1809,46 @@
     (task-value-set-waiting! caller #f)
     outcome))
 
-;; A target suspended in zero-delay yields can be resumed repeatedly without
-;; reaching an accept; bound that cooperative polling so the timeout branch is
-;; taken instead of spinning forever.  This is a scheduler fairness bound, not
-;; an Ada semantic iteration limit.
 (define max-select-resume-attempts 32)
 (define (execute-entry-call-select alts env)
   (let* ((entry-alt (car alts))
          (stmt (cadr entry-alt))
          (tail (caddr entry-alt))
          (entry-info (select-entry-call-info stmt env))
+         (prepared (and entry-info
+                        (prepare-task-entry-call
+                         (car entry-info) (cadr entry-info)
+                         (caddr entry-info) (cadddr entry-info) env)))
          (else-alt (find-select-alt alts 'else-alt))
-         (delay-alt (find-select-alt alts 'delay-alt)))
+         (delay-alt (find-select-alt alts 'delay-alt))
+         (delay-value
+          (and delay-alt
+               (if (>= (length delay-alt) 4)
+                   (list-ref delay-alt 3)
+                   (if (and (pair? delay-alt) (cadr delay-alt))
+                       (eval-expr (cadr delay-alt) env)
+                       0.0)))))
+    (define (run-delay-branch)
+      (let ((delay-tail (and delay-alt (>= (length delay-alt) 3)
+                             (caddr delay-alt))))
+        (if (and (pair? delay-tail) (pair? (car delay-tail)))
+            (execute-statements delay-tail env)
+            'normal)))
     (let loop ((attempts 0))
-      (let ((accepted (and entry-info (attempt-entry-call entry-info env))))
+      (let ((accepted (and prepared (attempt-prepared-entry-call prepared))))
         (cond
           (accepted
            (if (and (pair? tail) (pair? (car tail)))
                (execute-statements tail env)
                'normal))
-          ((and entry-info (not accepted) else-alt)
+          ((and prepared (not accepted) else-alt)
            (execute-statements (cadr else-alt) env))
-          ((and entry-info (not accepted) delay-alt)
+          ((and prepared (not accepted) delay-alt)
            ;; A timed entry call lets a target task suspended in a delay
            ;; reach its accept statement before the timeout branch is taken.
-           (let* ((task (car entry-info))
-                  (entry-name (cadr entry-info))
-                  (index (caddr entry-info))
+           (let* ((task (prepared-entry-task prepared))
+                  (entry-name (prepared-entry-name prepared))
+                  (index (prepared-entry-index prepared))
                   (deferred?
                    (and *current-task*
                         task
@@ -1849,15 +1871,10 @@
                         (task-value-resume task))))
              (cond
               (deferred?
-               (let* ((delay-value
-                      (if (and (>= (length delay-alt) 2)
-                               (cadr delay-alt))
-                          (eval-expr (cadr delay-alt) env)
-                          0.0))
-                     (outcome (defer-timed-entry-call! entry-info env
-                                                      delay-value)))
+               (let ((outcome (defer-timed-entry-call! prepared delay-value)))
                  (cond
                   ((eq? outcome 'accepted)
+                   (perform-prepared-entry-copy-outs! prepared)
                    (if (and (pair? tail) (pair? (car tail)))
                        (execute-statements tail env)
                        'normal))
@@ -1867,36 +1884,24 @@
                           (predefined-exception 'tasking_error)
                           "entry call on aborted task")))
                   (else
-                   (when (cadr delay-alt)
-                     (eval-expr (cadr delay-alt) env))
-                   (let ((delay-tail (and (>= (length delay-alt) 3)
-                                          (caddr delay-alt))))
-                     (if (and (pair? delay-tail) (pair? (car delay-tail)))
-                         (execute-statements delay-tail env)
-                         'normal))))))
+                   (run-delay-branch)))))
               (resumable?
                (resume-task-now! task)
                (loop (+ attempts 1)))
               (else
-               (when (cadr delay-alt)
-                 (eval-expr (cadr delay-alt) env))
-               (let ((delay-tail (and (>= (length delay-alt) 3)
-                                      (caddr delay-alt))))
-                 (if (and (pair? delay-tail) (pair? (car delay-tail)))
-                     (execute-statements delay-tail env)
-                     'normal))))))
+               (run-delay-branch)))))
           (else
            ;; Not a task entry call or no branch available: execute normally.
            (execute-statements (list stmt) env)))))))
 
 (define (execute-select-stmt stmt env)
   (let* ((raw-alts (cadr stmt))
-         (entry-alt (find-select-alt raw-alts 'entry-call-alt)))
+         (alts (evaluate-open-delay-alts
+                (open-select-alts raw-alts env) env))
+         (entry-alt (find-select-alt alts 'entry-call-alt)))
     (if entry-alt
-        (execute-entry-call-select raw-alts env)
-        (let* ((alts (evaluate-open-delay-alts
-                      (open-select-alts raw-alts env) env))
-               (_ (when *current-task*
+        (execute-entry-call-select alts env)
+        (let* ((_ (when *current-task*
                     (let ((task (task-value-from-value *current-task*)))
                       (for-each
                        (lambda (alt)
