@@ -670,9 +670,13 @@ All R2 findings were addressed in the following commits on `main`:
   entry-call select actuals/guards/delays, removal of the timed-select attempt
   cap, identity-hash/queue scheduler state with pending-call cleanup, and task
   conversion views over shared canonical state (R2-01, R2-06, R2-07, R2-08,
-  R2-09, R2-10). Follow-up commits `b598238`, `3a73f23`, `289b15a` isolate
-  task-handler re-raises and preserve Ada timed-entry-call queue/evaluation
-  semantics when targets are suspended or the caller is a task/environment.
+  R2-09, R2-10). Follow-up commits `b598238`, `3a73f23`, `8b45ddf`, `289b15a`
+  and `29709e2` isolate task-handler re-raises, include OUT actual types in
+  entry matching, keep environment entry calls blocked across target yields,
+  and preserve Ada timed-entry-call queue/evaluation semantics when targets
+  are suspended or the caller is a task/environment. `3e28799` keeps
+  contextual qualified expressions (operators/private views) compatible while
+  retaining nominal checks for typed scalar/derived mismatches.
 - `c95095c` was added to the curated Ada 83 subset; documentation and counts
   were updated across `status.md`, `compiler.md`, `known-issues.md`,
   `session-handoff.md`, `design-log.md` and the earlier review's R-09 row
@@ -685,6 +689,7 @@ make test JOBS=8 TIMEOUT=60              -> 398 passed, 0 failed, 0 skipped, 0 t
 make guile-smoke JOBS=8 TIMEOUT=60       -> 398 passed, 0 failed, 0 timed out (398 total)
 make acats-ada83 JOBS=4 TIMEOUT=120      -> 636 passed, 0 failed, 0 skipped, 0 timed out
 make acats-ada83-guile JOBS=4 TIMEOUT=120 -> 636 passed, 0 failed, 0 skipped, 0 timed out
+make acats-guile JOBS=4 TIMEOUT=120     -> 1113 passed, 0 failed, 0 skipped, 0 timed out
 ```
 
 New differential/error/package regressions include:
