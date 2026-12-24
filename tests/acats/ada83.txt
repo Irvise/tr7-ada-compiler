@@ -372,11 +372,17 @@ cd1009s
 cd1009x
 cd1009y
 cd1009z
+cd1c03c
+cd1c03f
 cd1c04a
 cd1c04e
 cd2a22a
 cd2a22e
+cd2a22i
 cd2a24e
+cd2a24i
+cd2a24j
+cd2a31e
 cd2a32c
 cd2a32e
 cd2a32g
@@ -387,6 +393,7 @@ cd2b11b
 cd2b11d
 cd2b11e
 cd2b11f
+cd2b16a
 cd2d13a
 cd3014a
 cd3014d

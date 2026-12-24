@@ -600,6 +600,7 @@
                           env)))
               (record-derived-type-parent! (type-name descriptor)
                                            (type-name base))
+              (inherit-type-representations! (type-name base) name)
               (when (and (not (private-type? base))
                          (not (record-type? base)))
                 (derive-primitive-subprograms!
@@ -772,6 +773,7 @@
                   (state-set-private-subtype-copies! (cons (cons copy base) *private-subtype-copies*)))
                 (define-type! name copy env))
               (define-type! name base env))))
+       (inherit-type-representations! (type-name base) name)
        (let ((desc (guard (e (#t #f)) (lookup-type name env))))
          (when desc
            (install-static-predicates! desc base aspects env name)

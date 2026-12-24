@@ -323,6 +323,12 @@
   (and (pair? base-expr) (eq? (car base-expr) 'name)
        (symbol? (cadr base-expr))
        (cadr base-expr)))
+(define (inherited-representation-get type key)
+  (let loop ((name (and (pair? type) (type-name type))) (depth 0))
+    (and (symbol? name)
+         (< depth 64)
+         (or (type-representation-get name key)
+             (loop (derived-type-parent name) (+ depth 1))))))
 (define (eval-attribute expr env)
   (let* ((base-expr (cadr expr))
          (attr (caddr expr))
@@ -696,8 +702,7 @@
       ((delta) (asan-flonum-if-number (or (scalar-delta base) 0.0)))
       ((small)
        (let* ((type (attribute-prefix-type base-expr base0 env))
-              (rep (and type
-                        (type-representation-get (type-name type) 'small))))
+              (rep (and type (inherited-representation-get type 'small))))
          (asan-flonum-if-number
           (or rep (scalar-small-delta base) 0.0))))
       ((fore) (if (scalar-type? base)
@@ -816,8 +821,7 @@
       ((storage_size)
        (let* ((type (attribute-prefix-type base-expr base0 env))
               (value (and type
-                          (type-representation-get (type-name type)
-                                                   'storage_size))))
+                          (inherited-representation-get type 'storage_size))))
          (if value value 0)))
       ((access unchecked_access)
        (let ((object-location
