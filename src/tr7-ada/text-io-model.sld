@@ -8,7 +8,9 @@
           join-lines
           make-text-file
           text-file-buffer
+          text-file-buffer-append!
           text-file-char-at-offset
+          text-file-close-output!
           text-file-col
           text-file-dirty?
           text-file-file-terminator?
@@ -25,7 +27,9 @@
           text-file-mode
           text-file-name
           text-file-new-line!
+          text-file-open-output!
           text-file-open?
+          text-file-output-append-line!
           text-file-page
           text-file-page-length
           text-file-position
@@ -90,7 +94,8 @@
 
 (define (make-text-file)
   (vector 'text-file #f 0 #f 0 '() 'file "" 0 0 0 1 1 1 #f
-          #f 1 1 1 #f #f #f #f #f #f #f))
+          #f 1 1 1 #f #f #f #f #f #f #f
+          '() #f #f))
 
 (define (text-file? v)
   (and (vector? v) (eq? (vector-ref v 0) 'text-file)))
@@ -230,10 +235,38 @@
 (define (text-file-set-buffer! v text)
   (vector-set! v 5 (if (> (string-length text) 0) (list text) '())))
 
+(define (text-file-output-pending v)
+  (if (>= (vector-length v) 27) (vector-ref v 26) '()))
+
+(define (text-file-output-pending-append! v text)
+  (when (and (> (string-length text) 0)
+             (>= (vector-length v) 27))
+    (vector-set! v 26 (cons text (vector-ref v 26)))
+    (text-file-set-dirty! v #t)))
+
+(define (text-file-output-pending-clear! v)
+  (when (>= (vector-length v) 27)
+    (vector-set! v 26 '())))
+
+(define (text-file-output-port v)
+  (and (>= (vector-length v) 28) (vector-ref v 27)))
+
+(define (text-file-set-output-port! v port)
+  (when (>= (vector-length v) 28)
+    (vector-set! v 27 port)))
+
+(define (text-file-output-prefix-pending? v)
+  (and (>= (vector-length v) 29) (vector-ref v 28)))
+
+(define (text-file-set-output-prefix-pending! v flag)
+  (when (>= (vector-length v) 29)
+    (vector-set! v 28 (and flag #t))))
+
 (define (text-file-buffer-append! v text)
   (when (> (string-length text) 0)
     (vector-set! v 5 (cons text (vector-ref v 5)))
-    (text-file-set-dirty! v #t)))
+    (text-file-set-dirty! v #t)
+    (text-file-output-pending-append! v text)))
 
 ;; *text-files* maps external names to immutable records
 ;; #(VERSION LINES LAST-PAIR).  Runtime updates replace the alist entry through
@@ -358,13 +391,16 @@
     (else
      (text-file-set-dirty! file #t)
      (let* ((name (text-file-name file))
-            (page-length (text-file-page-length file)))
+            (page-length (text-file-page-length file))
+            (page-break? (and (> page-length 0)
+                              (> (+ (text-file-line file) 1) page-length))))
        (text-file-append-line! name (text-file-buffer file))
        (text-file-set-buffer! file "")
-       (if (and (> page-length 0)
-                (> (+ (text-file-line file) 1) page-length))
+       (text-file-output-pending-append! file "\n")
+       (if page-break?
            (begin
              (text-file-append-line! name (string (integer->char 12)))
+             (text-file-output-pending-append! file "\f\n")
              (text-file-set-page! file (+ (text-file-page file) 1))
              (text-file-set-line! file 1))
            (text-file-set-line! file (+ (text-file-line file) 1)))
@@ -413,17 +449,63 @@
      (when (> (string-length buffer) 0)
        (display buffer port)))))
 
+(define (text-file-output-append-line! file line)
+  (let ((name (text-file-name file)))
+    (text-file-append-line! name line)
+    (text-file-output-pending-append! file (string-append line "\n"))
+    (text-file-set-dirty! file #t)))
+
+(define (text-file-close-output! file)
+  (let ((port (text-file-output-port file)))
+    (when port
+      (close-output-port port)
+      (text-file-set-output-port! file #f)))
+  (text-file-output-pending-clear! file)
+  (text-file-set-output-prefix-pending! file #f)
+  (text-file-set-dirty! file #f))
+
+(define (text-file-open-output! file name append?)
+  ;; Out_File truncates immediately; Append_File defers opening the host port
+  ;; until the first flush so the existing contents are preserved and only
+  ;; written to the host once before later flushes append incrementally.
+  (text-file-close-output! file)
+  (text-file-output-pending-clear! file)
+  (if append?
+      (begin
+        (text-file-set-output-port! file #f)
+        (text-file-set-output-prefix-pending! file #t))
+      (begin
+        (text-file-set-output-port! file (open-output-file name))
+        (text-file-set-output-prefix-pending! file #f)))
+  (text-file-set-dirty! file #f))
+
 (define (text-file-flush! file)
   (when (and (text-file-open? file)
              (eq? (text-file-kind file) 'file)
              (text-file-name file)
-             (not (= (text-file-mode file) 0))
-             (text-file-dirty? file))
-    (host-write-text-file
-     (text-file-name file)
-     (or (text-file-lines-view (text-file-name file)) '())
-     (text-file-buffer file))
-    (text-file-set-dirty! file #f)))
+             (not (= (text-file-mode file) 0)))
+    (let ((pending (text-file-output-pending file))
+          (prefix? (text-file-output-prefix-pending? file)))
+      (when (or (text-file-dirty? file)
+                (pair? pending)
+                prefix?)
+        (let* ((name (text-file-name file))
+               (existing (and prefix? (host-file-lines name)))
+               (port (or (text-file-output-port file)
+                         (let ((new-port (open-output-file name)))
+                           (when existing
+                             (for-each (lambda (line)
+                                         (display line new-port)
+                                         (newline new-port))
+                                       existing))
+                           (text-file-set-output-port! file new-port)
+                           new-port))))
+          (for-each (lambda (piece) (write-string piece port))
+                    (reverse pending))
+          (text-file-output-pending-clear! file)
+          (text-file-set-output-prefix-pending! file #f)
+          (flush-output-port port)
+          (text-file-set-dirty! file #f))))))
 
 (define (text-io-output-text! file text)
   (let ((target (or file *current-output-file*)))
