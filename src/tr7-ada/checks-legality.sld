@@ -91,7 +91,18 @@
     ((separate-unit) (static-check-unit (caddr unit)))
     (else #t)))
 
-(define (subprogram-profile decl)
+(define *type-shadow-counter* 0)
+
+(define (normalize-profile-type spec bindings)
+  (cond
+    ((symbol? spec)
+     (let ((entry (assq spec bindings)))
+       (if entry (cdr entry) spec)))
+    ((pair? spec)
+     (map (lambda (part) (normalize-profile-type part bindings)) spec))
+    (else spec)))
+
+(define (subprogram-profile decl bindings)
   (if (and (pair? decl)
            (memq (car decl) '(subprogram subprogram-forward subprogram-rename generic-subprogram-decl))
            (>= (length decl) 5))
@@ -102,14 +113,15 @@
         (list name is-function
               (map (lambda (p)
                      (if (and (pair? p) (>= (length p) 3))
-                         (list (cadr p) (caddr p))
+                         (list (cadr p)
+                               (normalize-profile-type (caddr p) bindings))
                          p))
                    params)
-              ret))
+              (normalize-profile-type ret bindings)))
       #f))
 
-(define (check-subprogram-profile decl profiles)
-  (let ((profile (subprogram-profile decl)))
+(define (check-subprogram-profile decl profiles bindings)
+  (let ((profile (subprogram-profile decl bindings)))
     (if (not profile)
         profiles
         (let ((existing (assoc profile profiles)))
@@ -164,7 +176,8 @@
                                     (if entry
                                         (add-declared-name t name)
                                         (cons (cons name (car decl)) t)))))))))))))
-    (let loop ((ds decls) (constants outer-constants) (profiles '()))
+    (let loop ((ds decls) (constants outer-constants) (profiles '())
+               (bindings '()))
       (if (null? ds)
           constants
           (let* ((decl (car ds))
@@ -177,9 +190,20 @@
                                  names)
                             next)
                            next))
-                 (profiles (check-subprogram-profile decl profiles)))
+                 (profiles (check-subprogram-profile decl profiles bindings))
+                 (bindings
+                  (if (and (pair? decl)
+                           (eq? (car decl) 'type-decl)
+                           (symbol? (cadr decl)))
+                      (begin
+                        (set! *type-shadow-counter*
+                              (+ *type-shadow-counter* 1))
+                        (cons (cons (cadr decl)
+                                    (list 'bound-type *type-shadow-counter*))
+                              bindings))
+                      bindings)))
             (static-check-decl decl constants)
-            (loop (cdr ds) next profiles))))))
+            (loop (cdr ds) next profiles bindings))))))
 
 (define (field-names fields)
   (let loop ((fs fields) (acc '()))

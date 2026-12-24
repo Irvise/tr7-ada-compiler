@@ -20,7 +20,7 @@
           (scheme char)
           (only (tr7-ada util) cadddr caddr cddddr package-first-name package-parent-name replace-dotted-first-component)
           (only (tr7-ada checks-core) check-error dotted-symbol-suffix dotted-symbol? parameter-list-names)
-          (only (tr7-ada checks-scope-core) *package-exports* *package-spec-contexts* *private-type-names* *qualified-type-categories* *protected-exports* call-with-private-view check-expression-category collect-decl-list-names collect-decl-list-public-names collect-decl-list-value-types collect-decl-type-categories derived-parent-package discriminant-names dotted-package-prefix expression-category list-drop list-head parameter-value-types scope-add-exports scope-add-meta scope-add-package scope-add-package-alias scope-add-type-categories scope-add-value-types scope-add-values scope-apply-contexts scope-apply-decl-uses scope-has-type? scope-import-package scope-lookup-body-package scope-lookup-package scope-lookup-type-category scope-lookup-value-type scope-lookup-visible-package scope-package-body-exports-transitive scope-package-exports-transitive scope-push-value-frame scope-visible-name? type-def-category type-spec-category package-spec-contexts-entry package-spec-uses-entry)
+          (only (tr7-ada checks-scope-core) *package-exports* *package-spec-contexts* *package-value-types* package-value-types-entry record-package-value-types! *private-type-names* *qualified-type-categories* *protected-exports* call-with-private-view check-expression-category collect-decl-list-names collect-decl-list-public-names collect-decl-list-value-types collect-decl-type-categories derived-parent-package discriminant-names dotted-package-prefix expression-category list-drop list-head parameter-value-types scope-add-exports scope-add-meta scope-add-package scope-add-package-alias scope-add-type-categories scope-add-value-types scope-add-values scope-apply-contexts scope-apply-decl-uses scope-has-type? scope-import-package scope-lookup-body-package scope-lookup-package scope-lookup-type-category scope-lookup-value-type scope-lookup-visible-package scope-package-body-exports-transitive scope-package-exports-transitive scope-push-value-frame scope-visible-name? type-def-category type-spec-category package-spec-contexts-entry package-spec-uses-entry)
           (srfi 69)
           )
   (begin
@@ -758,8 +758,6 @@
         (set! walked-scope
               (let* ((names (collect-decl-list-names decls))
                      (scope (scope-add-exports scope names))
-                     (scope (scope-add-value-types
-                             scope (collect-decl-list-value-types decls)))
                      (scope (scope-add-type-categories
                              scope (collect-decl-type-categories
                                     decls scope *current-package* '())))
@@ -772,8 +770,27 @@
                      (scope (scope-add-meta
                              scope 'subtypes
                              (collect-subtype-parents decls))))
-                (for-each (lambda (decl) (walk-scope-decl decl scope)) decls)
-                scope)))
+                (let* ((all-bindings
+                        (collect-decl-list-value-types decls))
+                       (allowed
+                        (map car all-bindings)))
+                  (let loop ((rest decls) (current scope))
+                    (if (null? rest)
+                        current
+                        (let* ((decl (car rest))
+                               (bindings
+                                (let filter
+                                    ((bs (collect-decl-list-value-types
+                                          (list decl)))
+                                     (acc '()))
+                                  (cond ((null? bs) (reverse acc))
+                                        ((memq (caar bs) allowed)
+                                         (filter (cdr bs) (cons (car bs) acc)))
+                                        (else (filter (cdr bs) acc)))))
+                               (current
+                                (scope-add-value-types current bindings)))
+                          (walk-scope-decl decl current)
+                          (loop (cdr rest) current))))))))
       (lambda ()
         (set! *task-entry-map* saved-task-entry-map)
         (set! *task-discriminant-map* saved-task-discriminant-map)))
@@ -927,6 +944,8 @@
                                  name)
                              *current-package*))
                 (inner (scope-apply-contexts scope contexts)))
+           (record-package-value-types!
+            new-pkg (collect-decl-list-value-types decls))
            (call-with-current-package
             new-pkg
             (lambda ()
@@ -959,6 +978,13 @@
                                  (scope-package-body-exports-transitive
                                   inner name)))))
                 (inner (if spec (scope-add-exports inner spec) inner))
+                (spec-value-types
+                 (or (package-value-types-entry new-pkg)
+                     (and name (package-value-types-entry name))
+                     '()))
+                (inner (if (pair? spec-value-types)
+                           (scope-add-value-types inner spec-value-types)
+                           inner))
                 (spec-uses (and (symbol? name)
                                 (package-spec-uses-entry name)))
                 (inner (if spec-uses

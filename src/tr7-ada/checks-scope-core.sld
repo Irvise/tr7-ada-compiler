@@ -8,7 +8,9 @@
           *qualified-type-categories*
           *package-spec-contexts*
           *package-spec-uses*
+          *generic-subprogram-returns*
           *predefined-package-names*
+          *package-value-types*
           *predefined-type-names*
           *predefined-value-names*
           *protected-exports*
@@ -66,6 +68,9 @@
           set-private-type-names!
           set-protected-exports!
           set-qualified-type-categories!
+          set-generic-subprogram-returns!
+          record-package-value-types!
+          package-value-types-entry
           set-unit-contexts!
           set-unit-decl-exports!
           unit-contexts-entry
@@ -93,6 +98,26 @@
         (loop (cdr segs) (append (car segs) acc)))))
 
 (define *known-package-names* '())
+
+(define *generic-subprogram-returns* '())
+
+(define (set-generic-subprogram-returns! value)
+  (set! *generic-subprogram-returns* value))
+
+(define *package-value-types* '())
+
+(define (record-package-value-types! name bindings)
+  (when (and (symbol? name) (pair? bindings))
+    (set! *package-value-types*
+          (cons (cons name bindings)
+                (let loop ((es *package-value-types*) (acc '()))
+                  (cond ((null? es) (reverse acc))
+                        ((eq? (caar es) name) (loop (cdr es) acc))
+                        (else (loop (cdr es) (cons (car es) acc)))))))))
+
+(define (package-value-types-entry name)
+  (let ((entry (assq name *package-value-types*)))
+    (and entry (cdr entry))))
 
 (define *predefined-package-names*
   '(ada system standard interfaces ascii
@@ -734,6 +759,66 @@
       (map (lambda (n) (cons n type-spec)) names)
       '()))
 
+(define (generic-actual-payload actual)
+  (if (and (pair? actual) (eq? (car actual) 'generic-actual))
+      (caddr actual)
+      actual))
+
+(define (instantiation-formal-type-bindings formals actuals)
+  (let loop ((fs formals) (as actuals) (index 0) (acc '()))
+    (cond
+      ((null? fs) acc)
+      ((and (pair? (car fs)) (eq? (car (car fs)) 'type-decl)
+            (symbol? (cadr (car fs))))
+       (let* ((formal-name (cadr (car fs)))
+              (named (let find ((xs actuals))
+                       (cond ((null? xs) #f)
+                             ((and (pair? (car xs))
+                                   (eq? (car (car xs)) 'generic-actual)
+                                   (eq? (cadr (car xs)) formal-name))
+                              (car xs))
+                             (else (find (cdr xs))))))
+              (actual (cond
+                        (named (generic-actual-payload named))
+                        ((< index (length actuals))
+                         (generic-actual-payload (list-ref actuals index)))
+                        (else #f))))
+         (loop (cdr fs)
+               (if (or named (null? as)) as (cdr as))
+               (+ index 1)
+               (if actual (cons (cons formal-name actual) acc) acc))))
+      (else
+       (loop (cdr fs) (if (null? as) as (cdr as)) (+ index 1) acc)))))
+
+(define (substitute-type-spec spec bindings)
+  (cond
+    ((and (pair? spec)
+          (memq (car spec) '(type-ref subtype-ref scalar-ref class-wide-ref))
+          (symbol? (cadr spec))
+          (assq (cadr spec) bindings))
+     (let ((actual (cdr (assq (cadr spec) bindings))))
+       (if (and (pair? actual) (eq? (car actual) 'type-ref))
+           actual
+           (list (car spec) actual))))
+    ((symbol? spec)
+     (let ((entry (assq spec bindings)))
+       (if entry (cdr entry) spec)))
+    ((pair? spec)
+     (map (lambda (part) (substitute-type-spec part bindings)) spec))
+    (else spec)))
+
+(define (instantiation-return-type-spec name target actuals)
+  (let ((entry (assq target *generic-subprogram-returns*)))
+    (if (not entry)
+        #f
+        (let ((return-spec (cadr entry))
+              (formals (caddr entry)))
+          (if (not return-spec)
+              #f
+              (substitute-type-spec
+               return-spec
+               (instantiation-formal-type-bindings formals actuals)))))))
+
 (define (decl-direct-value-types decl)
   (cond
     ((and (pair? decl)
@@ -753,6 +838,17 @@
           (list-ref decl 4)
           (symbol? (cadr decl)))
      (list (cons (cadr decl) (list-ref decl 4))))
+    ((and (pair? decl)
+          (eq? (car decl) 'subprogram-instantiation)
+          (>= (length decl) 5)
+          (caddr decl)
+          (symbol? (cadr decl)))
+     (let ((return-spec
+            (instantiation-return-type-spec (cadr decl) (cadddr decl)
+                                            (car (cddddr decl)))))
+       (if return-spec
+           (list (cons (cadr decl) return-spec))
+           '())))
     ((and (pair? decl)
           (eq? (car decl) 'generic-declaration)
           (>= (length decl) 2))
@@ -1042,6 +1138,33 @@
 
 
 
+(define (scope-value-type-categories scope name pkg-arg)
+  (let loop ((frames scope) (categories '()))
+    (cond
+      ((null? frames) categories)
+      (else
+       (let* ((frame (car frames))
+              (categories
+               (let scan ((entries (cadddr frame))
+                          (categories categories))
+                 (cond
+                   ((null? entries) categories)
+                   ((eq? (caar entries) name)
+                    (let ((category
+                           (apply type-spec-category
+                                  (cdar entries) scope pkg-arg)))
+                      (scan (cdr entries)
+                            (if (and category
+                                     (not (memq category categories)))
+                                (cons category categories)
+                                categories))))
+                   (else (scan (cdr entries) categories))))))
+         (loop (cdr frames) categories))))))
+
+(define (visible-value-type-category scope name pkg-arg)
+  (let ((categories (scope-value-type-categories scope name pkg-arg)))
+    (and (= (length categories) 1) (car categories))))
+
 (define (expression-category expr scope . pkg-arg)
   (if (not (pair? expr))
       #f
@@ -1055,9 +1178,7 @@
            (cond
              ((memq name '(true false)) 'boolean)
              (else
-              (let ((type-spec (scope-lookup-value-type scope name)))
-                (and type-spec
-                     (apply type-spec-category type-spec scope pkg-arg)))))))
+              (visible-value-type-category scope name pkg-arg)))))
         ((binary)
          (let ((op (cadr expr)))
            (cond
@@ -1095,10 +1216,8 @@
                 (eq? (car callee) 'name)
                 (symbol? (cadr callee))
                 (let* ((name (cadr callee))
-                       (type-spec (scope-lookup-value-type scope name))
-                       (category (and type-spec
-                                      (apply type-spec-category
-                                             type-spec scope pkg-arg))))
+                       (category
+                        (visible-value-type-category scope name pkg-arg)))
                   (cond
                     ((not category) #f)
                     ;; An object followed by arguments is being indexed or

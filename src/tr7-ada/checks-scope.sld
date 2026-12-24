@@ -8,7 +8,7 @@
           (srfi 69)
           (only (tr7-ada util) cadddr caddr)
           (only (tr7-ada checks-core) collect-unit-object-names collect-unit-type-names set-access-type-names! set-known-object-names! set-known-type-names!)
-          (only (tr7-ada checks-scope-core) *predefined-type-names* *predefined-value-names* *unit-contexts* *unit-decl-exports* call-with-private-view collect-decl-list-names collect-decl-type-categories collect-package-body-exports collect-package-derived-parents collect-package-exports collect-package-spec-uses collect-protected-exports collect-unit-access-type-names collect-unit-package-names decl-direct-value-names make-scope scope-add-exports scope-add-package scope-add-package-alias scope-add-type-categories scope-add-values scope-apply-contexts scope-apply-decl-uses scope-import-package scope-lookup-package scope-package-body-exports-transitive set-known-package-names! set-package-body-exports! set-package-derived-parents! set-package-exports! set-package-spec-contexts! set-package-spec-uses! set-private-type-names! set-protected-exports! set-qualified-type-categories! set-unit-contexts! set-unit-decl-exports! static-check-use unit-contexts-entry unit-decl-exports-entry package-spec-uses-entry package-spec-contexts-entry)
+          (only (tr7-ada checks-scope-core) *predefined-type-names* *predefined-value-names* *unit-contexts* *unit-decl-exports* call-with-private-view collect-decl-list-names collect-decl-type-categories collect-package-body-exports collect-package-derived-parents collect-package-exports collect-package-spec-uses collect-protected-exports collect-unit-access-type-names collect-unit-package-names decl-direct-value-names make-scope scope-add-exports scope-add-package scope-add-package-alias scope-add-type-categories scope-add-values scope-apply-contexts scope-apply-decl-uses scope-import-package scope-lookup-package scope-package-body-exports-transitive set-generic-subprogram-returns! set-known-package-names! set-package-body-exports! set-package-derived-parents! set-package-exports! set-package-spec-contexts! set-package-spec-uses! set-private-type-names! set-protected-exports! set-qualified-type-categories! set-unit-contexts! set-unit-decl-exports! static-check-use unit-contexts-entry unit-decl-exports-entry package-spec-uses-entry package-spec-contexts-entry)
           (only (tr7-ada checks-scope-walkers) call-with-current-package call-with-task-scope generic-body-formals-entry initialize-task-maps! set-generic-body-formals! collect-package-spec-contexts find-package-exports-by-name scope-add-ancestor-packages scope-add-decl-packages scope-add-generic-formal-packages scope-package-body-contexts walk-scope-decl walk-scope-decls walk-scope-mode walk-scope-stmts)
           )
   (begin
@@ -72,6 +72,35 @@
                 (if entry
                     (set-cdr! entry formals)
                     (set! acc (cons (cons (cadr inner) formals) acc)))))))
+        (when (list? tree)
+          (for-each walk tree))))
+    (for-each walk units)
+    acc))
+
+(define (collect-generic-subprogram-returns units)
+  (let ((acc '()))
+    (define (walk tree)
+      (when (pair? tree)
+        (when (and (symbol? (car tree))
+                   (eq? (car tree) 'generic-declaration)
+                   (>= (length tree) 3))
+          (let* ((formals (cadr tree))
+                 (inner (caddr tree)))
+            (when (and (pair? inner)
+                       (memq (car inner)
+                             '(subprogram subprogram-forward
+                               subprogram-rename))
+                       (>= (length inner) 5)
+                       (symbol? (cadr inner)))
+              (let ((entry (assq (cadr inner) acc))
+                    (return-spec (if (caddr inner)
+                                     (list-ref inner 4)
+                                     #f)))
+                (if entry
+                    (set-cdr! entry (list return-spec formals))
+                    (set! acc (cons (list (cadr inner)
+                                          return-spec formals)
+                                    acc)))))))
         (when (list? tree)
           (for-each walk tree))))
     (for-each walk units)
@@ -566,6 +595,8 @@
   (set-qualified-type-categories! (make-hash-table eq? hash))
   (set-generic-body-formals!
         (collect-generic-subprogram-formals units))
+  (set-generic-subprogram-returns!
+        (collect-generic-subprogram-returns units))
   (collect-unit-metadata units)
   (augment-nested-unit-metadata! units)
   (set-protected-exports!
