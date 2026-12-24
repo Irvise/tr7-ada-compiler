@@ -4,10 +4,10 @@
   (import
           (scheme base)
           (scheme char)
-          (only (tr7-ada util) cadddr caddr cddddr display-to-string)
+          (only (tr7-ada util) cadddr caddr cddddr display-to-string string-prefix?)
           (only (tr7-ada values) any)
           (only (tr7-ada checks-core) access-type-name? add-declared-name check-error constant-decl-access? constant-object? declared-names dotted-symbol-suffix known-object-name? remove-names unwrap-limited-def)
-          (only (tr7-ada checks-scope-core) *predefined-type-names* *predefined-value-names*)
+          (only (tr7-ada checks-scope-core) *predefined-package-names* *predefined-type-names* *predefined-value-names*)
           (only (tr7-ada checks-scope) static-check-use)
           )
   (begin
@@ -510,6 +510,57 @@
       (else #f)))
   (check target #f))
 
+(define *predefined-exception-names*
+  '(constraint_error program_error storage_error tasking_error
+    assertion_error capacity_error status_error mode_error name_error
+    use_error device_error end_error data_error layout_error
+    communication_error argument_error translation_error picture_error
+    time_error unknown_zone_error encoding_error tag_error
+    strings_length_error strings_index_error strings_pattern_error))
+
+(define *predefined-mutable-object-names*
+  '(default_width default_base default_fore default_aft default_exp
+    default_priority max_image_width max_picture_length))
+
+(define (predefined-assignment-target-not-variable? name)
+  (and (symbol? name)
+       (or (memq name '(true false))
+           (and (not (known-object-name? name))
+                (or (memq name *predefined-type-names*)
+                    (memq name *predefined-exception-names*)
+                    (memq name *predefined-package-names*)
+                    (and (memq name *predefined-value-names*)
+                         (not (memq name
+                                    *predefined-mutable-object-names*))))))))
+
+(define (select-base-name expr)
+  (cond
+    ((and (pair? expr) (eq? (car expr) 'name) (symbol? (cadr expr)))
+     (cadr expr))
+    ((and (pair? expr) (eq? (car expr) 'select)
+          (symbol? (caddr expr)))
+     (let ((base (select-base-name (cadr expr))))
+       (and (symbol? base)
+            (string->symbol
+             (string-append (symbol->string base) "."
+                            (symbol->string (caddr expr)))))))
+    (else #f)))
+
+(define (predefined-package-name? name)
+  (and (symbol? name)
+       (let ((text (symbol->string name)))
+         (or (memq name *predefined-package-names*)
+             (and (string-prefix? "ada." text) #t)
+             (and (string-prefix? "system." text) #t)
+             (and (string-prefix? "standard." text) #t)))))
+
+(define (selected-assignment-member target)
+  (and (pair? target)
+       (eq? (car target) 'select)
+       (symbol? (caddr target))
+       (predefined-package-name? (select-base-name (cadr target)))
+       (caddr target)))
+
 (define (static-check-statement stmt labels constants loops return-context)
   (case (car stmt)
     ((assign)
@@ -519,20 +570,27 @@
           (string-append "assignment to constant '"
                          (symbol->string name) "'")))
        (let ((target (cadr stmt)))
-         (when (and (pair? target) (eq? (car target) 'name))
-           (cond
-             ((or (memq (cadr target) '(true false))
-                  (and (not (known-object-name? (cadr target)))
-                       (memq (cadr target) *predefined-type-names*)))
-              (check-error
-               (string-append "assignment target '"
-                              (symbol->string (cadr target))
-                              "' is not a variable")))
-             ((and (not (known-object-name? (cadr target)))
-                   (not (memq (cadr target) *predefined-value-names*)))
-              (check-error
-               (string-append "undeclared assignment target '"
-                              (symbol->string (cadr target)) "'"))))))
+         (cond
+           ((and (pair? target) (eq? (car target) 'name))
+            (let ((name (cadr target)))
+              (cond
+                ((predefined-assignment-target-not-variable? name)
+                 (check-error
+                  (string-append "assignment target '"
+                                 (symbol->string name)
+                                 "' is not a variable")))
+                ((and (not (known-object-name? name))
+                      (not (memq name *predefined-value-names*)))
+                 (check-error
+                  (string-append "undeclared assignment target '"
+                                 (symbol->string name) "'"))))))
+           ((selected-assignment-member target)
+            (let ((member (selected-assignment-member target)))
+              (when (predefined-assignment-target-not-variable? member)
+                (check-error
+                 (string-append "assignment target '"
+                                (symbol->string member)
+                                "' is not a variable")))))))
        (static-check-statement (cadr stmt) labels constants
                                loops return-context)
        (static-check-statement (caddr stmt) labels constants

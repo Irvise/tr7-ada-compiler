@@ -8,6 +8,7 @@
           *qualified-type-categories*
           *package-spec-contexts*
           *package-spec-uses*
+          *predefined-package-names*
           *predefined-type-names*
           *predefined-value-names*
           *protected-exports*
@@ -912,7 +913,9 @@
     (else (gather-type-records (cdr decls) pkg private-stack acc))))
 
 (define (make-category-scope entries scope)
-  (cons (list '() '() '() '() entries) scope))
+  ;; Scope frames have six slots: values, types, packages, value-types,
+  ;; categories and metadata (see make-scope / scope-add-meta).
+  (cons (list '() '() '() '() entries '()) scope))
 
 (define (record-qualified-category entry)
   (let ((owner (category-entry-owner entry)))
