@@ -537,3 +537,4 @@ Completed a second low-risk extraction/cleanup pass:
 - Preserved exception declaration identity across recursive activations and generic instantiations, fixed expanded names in nested subprogram exception scopes, and made `STANDARD.*` bypass local homographs (`14a8b67`); expanded the verified Ada 83 subset to 609 tests and differential suite to 367.
 - Resolved array index expressions with their declared index type context, including lvalue targets (`b495e04`, `74cbef7`), and inherited representation attributes across derived types/subtypes (`b815925`); expanded the verified Ada 83 subset to 621 tests and differential suite to 369.
 - Applied fixed-point `Small` representation overrides during quantization, including inherited representation clauses (`429c65a`); expanded the verified Ada 83 subset to 624 tests and differential suite to 370.
+- Added newly verified `c64005c` and `c93008a`, bringing the curated Ada 83 subset to 626 tests.
