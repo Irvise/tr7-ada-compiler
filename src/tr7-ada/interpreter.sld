@@ -14,9 +14,9 @@
           (srfi 69)
           (only (tr7-ada util) ada-internal-error cadddr caddr cddddr)
           (only (tr7-ada state) *access-type-levels* *access-type-owners* *activated-tasks* *aggregate-base-dims* *aggregate-choice-cache* *anonymous-type-counter* *array-subtype-descriptors* *assert-check-policy* *assignment-rhs-expr* *assignment-target-location* *builtin-bounded-max* *call-stack* *complex-type-registry* *component-default-override* *constrained-record-types* *controlled-allocations* *controlled-objects* *current-exception* *current-input-file* *current-stmt* *deferred-constrained-types* *deferred-task-activations* *derived-type-parents* *dotted-name-cache* *dynamic-predicate-policy* *expected-apply-type* *expected-indexed-element-type* *fortran-array-types* *generic-formal-type-names* *generic-package-templates* *generic-subprogram-formals* *generic-subprogram-templates* *hidden-procedures* *implicit-dereference-discriminants* *interface-types* *limited-types* *main-program-name* *modular-types* *package-aliases* *package-frames* *package-instance-origins* *private-scope* *private-subtype-copies* *protected-bodies* *protected-ceilings* *random-reset-count* *record-specialized-from* *record-type-envs* *return-type* *separate-units* *share-next-aggregate-cache* *standard-input-buffer* *standard-input-offset* *standard-input-pending-newline* *statement-call* *static-predicate-policy* *static-predicates* *string-lower-bounds* *string-upper-bounds* *suppress-predicate-checks* *suspended-tasks* *tag-registry* *tagged-type-parents* *task-bodies* *task-completing* *task-exception-handlers* *active-generic-type-bindings* *completed-masters* *rendezvous-tasks* *pending-abort-tasks* *pending-completion-tasks* *task-owner-frames* *task-pending-calls* *task-type-priorities* *task-waits* *text-files* *type-base-descriptors* *type-default-component-values* *type-default-values* *type-interfaces* *type-qualified-names* *type-representations* *user-operator-defined?* reset-object-identity! reset-runtime-registries! reset-subprogram-origins! state-set-access-type-levels! state-set-access-type-owners! state-set-activated-tasks! state-set-aggregate-base-dims! state-set-aggregate-choice-cache! state-set-anonymous-type-counter! state-set-array-subtype-descriptors! state-set-assert-check-policy! state-set-assignment-rhs-expr! state-set-assignment-target-location! state-set-builtin-bounded-max! state-set-call-stack! state-set-complex-type-registry! state-set-component-default-override! state-set-constrained-record-types! state-set-controlled-allocations! state-set-controlled-objects! state-set-current-exception! state-set-current-input-file! state-set-current-stmt! state-set-deferred-constrained-types! state-set-deferred-task-activations! state-set-derived-type-parents! state-set-dotted-name-cache! state-set-dynamic-predicate-policy! state-set-expected-apply-type! state-set-expected-indexed-element-type! state-set-fortran-array-types! state-set-generic-formal-type-names! state-set-generic-package-templates! state-set-generic-subprogram-formals! state-set-generic-subprogram-templates! state-set-hidden-procedures! state-set-implicit-dereference-discriminants! state-set-interface-types! state-set-limited-types! state-set-main-program-name! state-set-modular-types! state-set-package-aliases! state-set-package-frames! state-set-package-instance-origins! state-set-private-scope! state-set-private-subtype-copies! state-set-protected-bodies! state-set-protected-ceilings! state-set-random-reset-count! state-set-record-specialized-from! state-set-record-type-envs! state-set-return-type! state-set-separate-units! state-set-share-next-aggregate-cache! state-set-standard-input-buffer! state-set-standard-input-offset! state-set-standard-input-pending-newline! state-set-statement-call! state-set-static-predicate-policy! state-set-static-predicates! state-set-string-lower-bounds! state-set-string-upper-bounds! state-set-suppress-predicate-checks! state-set-suspended-tasks! state-set-tag-registry! state-set-tagged-type-parents! state-set-task-bodies! state-set-task-completing! state-set-task-owner-frames! state-set-task-pending-calls! state-set-task-exception-handlers! state-set-active-generic-type-bindings! state-set-completed-masters! state-set-rendezvous-tasks! state-set-pending-abort-tasks! state-set-pending-completion-tasks! state-set-task-type-priorities! state-set-task-waits! state-set-text-files! state-set-type-base-descriptors! state-set-type-default-component-values! state-set-type-default-values! state-set-type-interfaces! state-set-type-qualified-names! state-set-type-representations! state-set-user-operator-defined-p!)
-          (only (tr7-ada values) location-get make-cell make-scope-instance-marker set-accessibility-level!)
+          (only (tr7-ada values) location-get make-cell make-scope-instance-marker procedure-forward? procedure-value? set-accessibility-level!)
           (only (tr7-ada types) reset-entry-store-state!)
-          (only (tr7-ada env) apply-use-clauses! define-object! define-proc! find-package-frame lookup-object lookup-proc-local make-frame mirror-package! package-scope-env register-package-frame! replace-proc!)
+          (only (tr7-ada env) apply-use-clauses! define-object! define-proc! find-package-frame lookup-object lookup-proc lookup-proc-local make-frame mirror-package! package-scope-env register-package-frame! replace-proc!)
           (only (tr7-ada containers) reset-container-state!)
           (only (tr7-ada element-io) reset-element-io-registry!)
           (only (tr7-ada text-io) reset-text-io-open-files!)
@@ -136,15 +136,33 @@
               (ada-internal-error
                "invalid control signal in package body")))))))
 
+(define (library-subprogram-name decl)
+  (and (pair? decl)
+       (case (car decl)
+         ((generic-declaration)
+          (let ((inner (and (>= (length decl) 3) (caddr decl))))
+            (and (pair? inner)
+                 (symbol? (cadr inner))
+                 (cadr inner))))
+         (else
+          (and (symbol? (cadr decl)) (cadr decl))))))
 (define (elaborate-library-subprogram unit env)
   (let* ((contexts (if (and (pair? (cdr unit)) (list? (cadr unit)))
                        (cadr unit)
                        '()))
          (decl (caddr unit))
-         (name (and (pair? decl) (symbol? (cadr decl)) (cadr decl)))
+         (name (library-subprogram-name decl))
          (frame (make-frame))
-         (sub-env (cons frame env)))
+         (sub-env (cons frame env))
+         (existing (and name (lookup-proc name env))))
     (apply-use-clauses! contexts frame env)
+    (when (and existing
+               (procedure-value? existing)
+               (procedure-forward? existing))
+      ;; Complete a separately compiled library subprogram body against its
+      ;; forward declaration in the outer environment; its formal scope
+      ;; (for example generic formal types) is kept on the forward procedure.
+      (define-proc! name existing (list frame)))
     (exec-declaration decl sub-env)
     (when name
       (let ((proc (lookup-proc-local name sub-env)))

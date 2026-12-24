@@ -1260,7 +1260,10 @@
                  (mirror-package! (vector-ref template 1) frame
                                   (list formal-frame)))
                body-decls)
-              (let ((signal (execute-body body-stmts body-env)))
+              (let ((signal
+                     (execute-body-with-prelude
+                      body-stmts body-env
+                      (lambda () (activate-tasks-in-frame! frame)))))
                 (when (not (eq? signal 'normal))
                   (ada-internal-error
                    "invalid control signal in generic package body")))))))

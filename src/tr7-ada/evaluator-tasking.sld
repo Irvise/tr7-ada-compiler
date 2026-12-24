@@ -798,6 +798,7 @@
                                      ;; statements may suspend the new task.
                                      (set! activation-pending? #f)
                                      (unless (ast-contains-entry-call-alt? body)
+                                       (activate-tasks-in-frame! frame)
                                        (run-deferred-tasks! task))
                                      (when (assq (type-name type)
                                                  *task-type-priorities*)
@@ -815,7 +816,8 @@
                      (if (and (eq? step-result 'yielded)
                               activation-pending?)
                          (loop)
-                         step-result))))))          (when (and (eq? result 'yielded)
+                         step-result))))))
+          (when (and (eq? result 'yielded)
                      (not (task-value-done? task))
                      (ast-contains-entry-call-alt? body))
             (run-deferred-tasks! task))
@@ -1174,14 +1176,36 @@
   (invoke-prepared-task-entry!
    (apply prepare-task-entry-call
           task entry-name index args caller-env profile-arg)))
+(define (environment-wait-until-entry! task entry-name index)
+  (let loop ()
+    (cond
+      ((or (task-value-done? task) (task-completing? task))
+       (raise (list 'ada-exception
+                    (predefined-exception 'tasking_error)
+                    "entry call on terminated task")))
+      ((task-waiting-for-entry? task entry-name index)
+       #t)
+      ((task-runnable? task)
+       (resume-task-now! task)
+       (loop))
+      ((and (task-queue-empty? (suspended-queue))
+            (not (task-value-resume task)))
+       (raise (list 'ada-exception
+                    (predefined-exception 'tasking_error)
+                    "entry call cannot be accepted")))
+      (else
+       (if (fire-one-timed-pending-call!)
+           (loop)
+           (begin
+             (resume-suspended-tasks! task)
+             (loop)))))))
 (define (call-task-entry-core task entry-name index args caller-env . profile-arg)
   (let* ((type (task-value-type task))
          (body-entry (task-body-entry-for-type type))
          (body-info (and body-entry (cdr body-entry)))
          (decls (and body-info (vector-ref body-info 0)))
          (body (and body-info (vector-ref body-info 1))))
-    (if (or (not body)
-            (not (task-set-contains? *activated-tasks* task)))
+    (if (not body)
         (raise (list 'ada-exception
                      (predefined-exception 'tasking_error)
                      "entry call on task before activation")))
@@ -1197,28 +1221,7 @@
                (task-value-waiting? task)
                (task-wait-info task)
                (not (task-waiting-for-entry? task entry-name index)))
-      (let loop ()
-        (cond
-          ((or (task-value-done? task) (task-completing? task))
-           (raise (list 'ada-exception
-                        (predefined-exception 'tasking_error)
-                        "entry call on terminated task")))
-          ((task-waiting-for-entry? task entry-name index)
-           #t)
-          ((task-runnable? task)
-           (resume-task-now! task)
-           (loop))
-          ((and (task-queue-empty? (suspended-queue))
-                (not (task-value-resume task)))
-           (raise (list 'ada-exception
-                        (predefined-exception 'tasking_error)
-                        "entry call cannot be accepted")))
-          (else
-           (if (fire-one-timed-pending-call!)
-               (loop)
-               (begin
-                 (resume-suspended-tasks! task)
-                 (loop)))))))
+      (environment-wait-until-entry! task entry-name index))
     (task-queue-remove! (suspended-queue) task)
     (let ((saved-task *current-task*)
           (saved-entry *current-task-entry*)
@@ -1230,7 +1233,10 @@
           (caller-priority (current-active-priority)))
       (if (or (and (task-value-frame task)
                    (not (task-value-resume task)))
-              (task-has-matching-pending-call? task entry-name index))
+              (and saved-task
+                   (or (not (task-set-contains? *activated-tasks* task))
+                       (task-has-matching-pending-call?
+                        task entry-name index))))
           (begin
             (when (not saved-task)
               (ada-internal-error "entry call to busy task with no caller task"))
@@ -1356,8 +1362,14 @@
                   (else 'normal))))
              ((and (task-value-waiting? task)
                    (task-wait-info task))
-              (ada-internal-error
-               "entry call blocked while no caller task is active"))
+              (if saved-task
+                  (ada-internal-error
+                   "entry call blocked while no caller task is active")
+                  (begin
+                    (environment-wait-until-entry! task entry-name index)
+                    (call-task-entry-core
+                     task entry-name index args caller-env
+                     profile args-exclude-index?))))
              (else
               (resume-suspended-tasks! task)
               (state-set-current-task! saved-task)
@@ -1404,11 +1416,7 @@
   (let ((queue (or (pending-queue-ref task) (cons '() '()))))
     (task-map-set!
      *task-pending-calls* task
-     (cons (car queue) (cons record (cdr queue))))
-    (let ((wait (task-wait-info task)))
-      (when (and (pair? wait) (eq? (car wait) 'accept))
-        (clear-task-wait! task)
-        (task-value-set-waiting! task #f)))))
+     (cons (car queue) (cons record (cdr queue))))))
 (define (pending-call-matches? pending name index env)
   (let ((pname (car pending))
         (pidx (cadr pending)))
@@ -2225,22 +2233,42 @@
        (let* ((task (task-value-from-value *current-task*))
               (type (and task (task-value-type task))))
          (and type (task-entry-declaration type entry-name) #t))))
+(define (lexically-visible-entry-task entry-name env)
+  (let loop ((frames env))
+    (and (pair? frames)
+         (let scan ((entries (frame-slot (car frames) 0)))
+           (cond
+             ((null? entries) (loop (cdr frames)))
+             (else
+              (let* ((location (cdr (car entries)))
+                     (value (location-get location)))
+                (if (and (task-value? value)
+                         (let ((type (task-value-type value)))
+                           (and type (task-type? type)
+                                (task-entry-declaration type entry-name))))
+                    value
+                    (scan (cdr entries))))))))))
+(define (entry-task-for-name entry-name env)
+  (cond
+    ((current-task-has-entry? entry-name)
+     (task-value-from-value *current-task*))
+    (else (lexically-visible-entry-task entry-name env))))
 
 (define (task-entry-call-info base-expr args env)
   (guard (e (#t #f))
   (cond
     ((and (pair? base-expr) (eq? (car base-expr) 'name)
-          (current-task-has-entry? (cadr base-expr)))
-     (let* ((task (task-value-from-value *current-task*))
-            (entry-name (cadr base-expr)))
+          (entry-task-for-name (cadr base-expr) env))
+     (let* ((entry-name (cadr base-expr))
+            (task (entry-task-for-name entry-name env)))
        (normalize-task-entry-info task entry-name #f args env)))
     ((and (pair? base-expr) (eq? (car base-expr) 'apply)
           (pair? (cadr base-expr))
           (eq? (car (cadr base-expr)) 'name)
-          (current-task-has-entry? (cadr (cadr base-expr))))
+          (entry-task-for-name (cadr (cadr base-expr)) env))
      (let* ((inner (cadr base-expr))
-            (task (task-value-from-value *current-task*))
             (entry-name (cadr inner))
+            (task (entry-task-for-name entry-name env))
             (index-values (eval-positional-values (caddr base-expr) env))
             (index (and (pair? index-values) (car index-values))))
        (normalize-task-entry-info task entry-name index args env)))
