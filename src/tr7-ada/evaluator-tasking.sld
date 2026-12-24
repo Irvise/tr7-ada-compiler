@@ -178,11 +178,10 @@
                   (mode (cadr param))
                   (formal (guard (e (#t #f))
                             (resolve-type-spec (caddr param) task-env)))
-                  (actual (and (not (eq? mode 'out))
-                               (guard (e (#t #f))
-                                 (expression-static-type
-                                  (arg-association-expr (car actuals))
-                                  caller-env)))))
+                  (actual (guard (e (#t #f))
+                            (expression-static-type
+                             (arg-association-expr (car actuals))
+                             caller-env))))
              (and (profile-type-compatible? formal actual)
                   (loop (cdr params) (cdr actuals))))))))
 
