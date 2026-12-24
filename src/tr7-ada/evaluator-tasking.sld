@@ -46,7 +46,7 @@
           (only (tr7-ada hooks) hook-invoke hook-set! make-hook)
           (only (tr7-ada evaluator-types) derived-type-parent install-task-discriminants! resolve-type-spec)
           (only (tr7-ada evaluator-calls) bind-arguments! call-closure perform-argument-copy-outs! resolve-params)
-          (only (tr7-ada evaluator-statements) clear-task-exception-handlers! dispatch-task-exception! eval-condition execute-body execute-statements signal-current-task-abort!)
+          (only (tr7-ada evaluator-statements) clear-task-exception-handlers! eval-condition execute-body execute-statements signal-current-task-abort!)
           (only (tr7-ada evaluator-expression-indexing) eval-positional-values)
           (only (tr7-ada evaluator-overloads) tagged-distance)
           )
@@ -1217,10 +1217,9 @@
                       (*task-return* 'blocked)))))
               (cond
                 ((eq? outcome 'aborted)
-                 (dispatch-task-exception!
-                  (list 'ada-exception
-                        (predefined-exception 'tasking_error)
-                        "entry call on aborted task")))
+                 (raise (list 'ada-exception
+                              (predefined-exception 'tasking_error)
+                              "entry call on aborted task")))
                 ((ada-exception-condition? outcome) (raise outcome))
                 (else 'normal))))
           (let* ((direct-token (vector 'entry-call #f #f))
@@ -1319,10 +1318,9 @@
                         (*task-return* 'blocked)))))
                 (cond
                   ((eq? outcome 'aborted)
-                   (dispatch-task-exception!
-                    (list 'ada-exception
-                          (predefined-exception 'tasking_error)
-                          "entry call on aborted task")))
+                   (raise (list 'ada-exception
+                                (predefined-exception 'tasking_error)
+                                "entry call on aborted task")))
                   ((ada-exception-condition? outcome) (raise outcome))
                   (else 'normal))))
              ((and (task-value-waiting? task)
@@ -1894,6 +1892,7 @@
                         (prepare-task-entry-call
                          (car entry-info) (cadr entry-info)
                          (caddr entry-info) (cadddr entry-info) env)))
+         (alts (evaluate-open-delay-alts alts env))
          (else-alt (find-select-alt alts 'else-alt))
          (delay-alt (find-select-alt alts 'delay-alt))
          (delay-value
@@ -1925,18 +1924,17 @@
                   (entry-name (prepared-entry-name prepared))
                   (index (prepared-entry-index prepared))
                   (deferred?
+                   ;; A timed entry call from a task is queued immediately
+                   ;; when the target is not waiting for a matching entry;
+                   ;; queueing it before driving the target is observable
+                   ;; through 'Count and lets a target that is looping on
+                   ;; its entry queue make progress.
                    (and *current-task*
                         task
                         (not (eq? task *current-task*))
                         (not (task-value-done? task))
                         (not (task-completing? task))
-                        (not (task-accepting? task))
-                        (or (and (task-value-resume task)
-                                 (task-wait-info task)
-                                 (not (task-waiting-for-entry?
-                                       task entry-name index)))
-                            (and (task-value-frame task)
-                                 (not (task-value-resume task))))))
+                        (not (task-accepting? task))))
                   (resumable?
                    (and (not deferred?)
                         (not (eq? task *current-task*))
@@ -1953,10 +1951,9 @@
                        (execute-statements tail env)
                        'normal))
                   ((eq? outcome 'aborted)
-                   (dispatch-task-exception!
-                    (list 'ada-exception
-                          (predefined-exception 'tasking_error)
-                          "entry call on aborted task")))
+                   (raise (list 'ada-exception
+                                (predefined-exception 'tasking_error)
+                                "entry call on aborted task")))
                   (else
                    (run-delay-branch)))))
               (resumable?
@@ -1970,12 +1967,12 @@
 
 (define (execute-select-stmt stmt env)
   (let* ((raw-alts (cadr stmt))
-         (alts (evaluate-open-delay-alts
-                (open-select-alts raw-alts env) env))
-         (entry-alt (find-select-alt alts 'entry-call-alt)))
+         (opened-alts (open-select-alts raw-alts env))
+         (entry-alt (find-select-alt opened-alts 'entry-call-alt)))
     (if entry-alt
-        (execute-entry-call-select alts env)
-        (let* ((_ (when *current-task*
+        (execute-entry-call-select opened-alts env)
+        (let* ((alts (evaluate-open-delay-alts opened-alts env))
+               (_ (when *current-task*
                     (let ((task (task-value-from-value *current-task*)))
                       (for-each
                        (lambda (alt)
