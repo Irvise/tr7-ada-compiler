@@ -70,8 +70,9 @@ authoritative feature matrix is `docs/compiler.md`.
 ## Ada 83
 
 - The legacy ACATS `a*` suite (71 tests) plus the extended curated Ada 83
-  subset (563 entries total in `tests/acats/ada83.txt`, 492 `c*` entries) is
-  the Ada 83 compatibility check; all 563 tests pass (`make acats-ada83`).
+  subset (605 entries total in `tests/acats/ada83.txt`, 534 `c*` entries) is
+  the Ada 83 compatibility check; all 605 tests pass on TR7 and Guile
+  (`make acats-ada83`, `make acats-ada83-guile`).
 - `Direct_IO` and `Sequential_IO` are implemented with in-memory per-run file
   storage. Element types must be definite; writing past a direct file's size
   fills the gap with the element default rather than undefined values.
@@ -91,10 +92,12 @@ authoritative feature matrix is `docs/compiler.md`.
   and draining runnable task tails on master completion exist, but timing,
   preemption, preemptive asynchronous abort transfer, and many complex
   entry-queue/select scheduling edge cases remain simulated or incomplete.
-  On TR7, task bodies that can suspend avoid an outer host guard because TR7
-  continuations do not preserve the guard stack; unhandled task exceptions are
-  isolated across scheduler resumptions instead, and indirect yields through
-  unresolved entry-call targets remain conservatively approximated.
+  Task entry actuals and default expressions are bound and checked in the
+  caller context before rendezvous, open delay alternatives are evaluated on
+  select entry, and labeled blocks participate in task activation and master
+  completion.  TR7 continuation save/restore includes the guard stack through
+  the tracked host patch; unusual indirect yields through unresolved
+  entry-call targets remain conservatively approximated.
 - Array default allocation rejects more than 5,000,000 components with
   `Storage_Error` instead of attempting unbounded allocation; the large-array
   ACATS tests accept this implementation limit.

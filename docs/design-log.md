@@ -531,3 +531,6 @@ Completed a second low-risk extraction/cleanup pass:
   allowed overloaded subprogram declarations in declaration legality checks
   (`cc1302a`).
 - Expanded the verified Ada 83 subset from 448 to 563 tests on TR7 and Guile.
+- Restored TR7 continuation guard stacks with a tracked host patch and simplified task guards (`c10310b`).
+- Allowed component modification through IN access accept parameters (`540139b`), fixed generic package body visibility/formal subprogram parameter-name binding (`3cdac70`), bound task entry actuals in the caller context with per-task body environments (`9f371e9`), evaluated open select delay expressions on entry (`838213e`), and awaited tasks in labeled blocks (`5fe6ef8`).
+- Expanded the verified Ada 83 subset from 563 to 605 tests on TR7 and Guile, adding 364 differential tests.
