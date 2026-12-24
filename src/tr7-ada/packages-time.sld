@@ -279,7 +279,8 @@
               (lambda (args)
                 (let ((a (car args)) (b (cadr args)))
                   (cond
-                    ((and (exact-rational? a) (exact-rational? b))
+                    ((and (exact-rational? a) (exact-rational? b)
+                          (> (abs (calendar-number b)) 100000.0))
                      (calendar-check-duration-difference
                       (calendar-days->seconds-exact
                        (exact-rational-sub a b))))
