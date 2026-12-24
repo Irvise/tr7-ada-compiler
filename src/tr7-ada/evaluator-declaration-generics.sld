@@ -10,7 +10,7 @@
           (srfi 69)
           (only (tr7-ada util) ada-internal-error cadddr caddr cddddr package-parent-name replace-dotted-first-component)
           (only (tr7-ada state) *generic-formal-type-names* *generic-subprogram-formals* *generic-subprogram-templates* *package-aliases* *package-instance-origins* *active-generic-type-bindings* state-set-active-generic-type-bindings! state-set-generic-subprogram-formals! state-set-generic-subprogram-templates! state-set-package-aliases! state-set-package-instance-origins!)
-          (only (tr7-ada values) any builtin location-get make-cell make-procedure overload-set-procs overload-set? procedure-forward? procedure-params procedure-return procedure-value? raise-program-error! type-name)
+          (only (tr7-ada values) any builtin location-get make-cell make-procedure make-scope-instance-marker overload-set-procs overload-set? procedure-forward? procedure-params procedure-return procedure-value? raise-program-error! type-name)
           (only (tr7-ada types) access-type-designated access-type? make-access-type make-private-type record-value-set-constrained! record-value?)
           (only (tr7-ada env) apply-use-clauses! define-in-frame! define-object! define-proc! define-type! expand-package-alias find-package-frame frame-lookup-entry import-package! lookup-object lookup-proc lookup-proc-local lookup-type make-frame mirror-package! package-parent-name package-scope-env register-package-frame! remove-qualified-bindings! frame-slot symbol-last-suffix)
           (only (tr7-ada numerics) install-complex-types-package! install-discrete-random-package!)
@@ -185,9 +185,19 @@
                   (guard (e (#t #f))
                     (lookup-object (generic-package-template-key name) env)))))
     (and loc (location-get loc))))
+(define (package-member-generic-template target)
+  (let* ((prefix (and (symbol? target) (package-parent-name target)))
+         (suffix (and (symbol? target) (symbol-last-suffix target)))
+         (frame (and prefix (find-package-frame prefix)))
+         (entry (and frame suffix
+                     (frame-lookup-entry
+                      frame 0 (generic-package-template-key suffix)))))
+    (and entry (location-get (cdr entry)))))
+
 (define (find-generic-package-template-resolved target . env-arg)
   (let ((env (and (pair? env-arg) (car env-arg))))
     (or (scoped-generic-package-template target env)
+        (package-member-generic-template target)
         (find-generic-package-template target)
         (let ((resolved (resolve-package-template-target target)))
           (and (not (eq? resolved target))
@@ -274,11 +284,20 @@
         formals)
        (cond
          ((eq? (car unit) 'package-spec)
-          (let ((template
-                 (register-generic-package-template!
-                  (cadr unit) formals unit)))
+          (let* ((name (cadr unit))
+                 (top-level?
+                  (and (symbol? name)
+                       (eq? (find-package-frame name) (car env))))
+                 (template
+                  (if top-level?
+                      (register-generic-package-template!
+                       name formals unit)
+                      ;; Local generic templates live only in their lexical
+                      ;; scope object, so repeated elaboration cannot grow
+                      ;; or pollute the global library-template registry.
+                      (vector 'generic-package name formals unit #f #f #f))))
             (define-object!
-             (generic-package-template-key (cadr unit))
+             (generic-package-template-key name)
              (make-cell #f #f template)
              env)))
          ((eq? (car unit) 'generic-rename)
@@ -1188,7 +1207,13 @@
        (define-object! '$package-name
                        (make-cell #f #f name) (list frame))
        (define-object! '$scope-instance
-                       (make-cell #f #f decl) (list frame))
+                       (make-cell #f #f
+                                  (make-scope-instance-marker
+                                   (let ((parent
+                                          (lookup-object '$scope-instance env)))
+                                     (and parent (location-get parent)))
+                                   decl))
+                       (list frame))
        (register-package-frame! name frame)
        (apply-use-clauses! (cadddr spec) frame env)
        (seed-qualified-formal-procedures! (vector-ref template 1)
@@ -1456,7 +1481,13 @@
           frame))
        (apply-use-clauses! contexts frame env)
        (define-object! '$scope-instance
-                       (make-cell #f #f decl) (list frame))
+                       (make-cell #f #f
+                                  (make-scope-instance-marker
+                                   (let ((parent
+                                          (lookup-object '$scope-instance env)))
+                                     (and parent (location-get parent)))
+                                   decl))
+                       (list frame))
        (exec-declarations decls penv)
        (mirror-package! name frame env)))
 ((package-body)

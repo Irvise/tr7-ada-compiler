@@ -60,6 +60,9 @@
     raise-argument-error!
     raise-assertion!
     make-exception-object
+    make-scope-instance-marker
+    scope-instance-marker?
+    scope-instance-marker-same?
     exception-object?
     exception-object-name
     ada-exception-condition?
@@ -104,6 +107,19 @@
                (predefined-exception 'assertion_error)
                message)))
 
+(define (make-scope-instance-marker parent decl)
+  (vector 'scope-instance parent decl))
+(define (scope-instance-marker? value)
+  (and (vector? value)
+       (= (vector-length value) 3)
+       (eq? (vector-ref value 0) 'scope-instance)))
+(define (scope-instance-marker-same? a b)
+  (cond ((eq? a b) #t)
+        ((and (scope-instance-marker? a) (scope-instance-marker? b))
+         (and (eq? (vector-ref a 2) (vector-ref b 2))
+              (scope-instance-marker-same? (vector-ref a 1)
+                                           (vector-ref b 1))))
+        (else #f)))
 (define (make-exception-object name) (vector 'exception name))
 (define (exception-object? value)
   (and (vector? value) (eq? (vector-ref value 0) 'exception)))

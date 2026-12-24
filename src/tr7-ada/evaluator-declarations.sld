@@ -18,9 +18,9 @@
           (scheme inexact)
           (srfi 69)
           (only (tr7-ada util) ada-internal-error cadddr caddr cddddr package-parent-name)
-          (only (tr7-ada state) *assert-check-policy* *controlled-objects* *dynamic-predicate-policy* *static-predicate-policy* *suppress-predicate-checks* *user-operator-defined?* state-set-assert-check-policy! state-set-controlled-objects! state-set-dynamic-predicate-policy! state-set-static-predicate-policy! state-set-suppress-predicate-checks! state-set-user-operator-defined-p!)
+          (only (tr7-ada state) *assert-check-policy* *controlled-objects* *exception-decl-cache* *dynamic-predicate-policy* *static-predicate-policy* *suppress-predicate-checks* *user-operator-defined?* state-set-assert-check-policy! state-set-controlled-objects! state-set-dynamic-predicate-policy! state-set-static-predicate-policy! state-set-suppress-predicate-checks! state-set-user-operator-defined-p!)
           (only (tr7-ada exact-numbers) exact-rational?)
-          (only (tr7-ada values) any boolean-value? bounded-max bounded-value? builtin? exact-integer-value? flonum-value? location-get make-cell make-exception-object make-overload-set make-procedure mark-primitive! max-integer min-integer overload-set-procs overload-set? procedure-body procedure-complete! procedure-env procedure-forward? procedure-params procedure-set-env! procedure-primitive-type procedure-return procedure-value? type-name)
+          (only (tr7-ada values) any boolean-value? bounded-max bounded-value? builtin? exact-integer-value? flonum-value? location-get make-cell make-exception-object make-overload-set make-procedure mark-primitive! max-integer min-integer overload-set-procs overload-set? procedure-body procedure-complete! procedure-env procedure-forward? procedure-params procedure-set-env! procedure-primitive-type procedure-return procedure-value? scope-instance-marker-same? type-name)
           (only (tr7-ada types) access-value-type access-value? array-value-type array-value? container-cursor-value-type container-cursor-value? container-vector-value-type container-vector-value? enum-literals enum-type? enum-value-type enum-value? make-scalar-type make-string-type protected-value-type protected-value? record-fields record-type-constrained? record-type? record-value-set-constrained! record-value-type record-value? string-high string-low string-type? task-type-entries task-type? task-value-type task-value?)
           (only (tr7-ada env) define-object! define-proc! expand-package-alias find-package-frame frame-slot import-package! import-visible-binding! lookup-object lookup-proc lookup-proc-local lookup-type package-parent-name procedure-profile-matches? symbol-last-suffix)
           (only (tr7-ada simple-packages) set-current-priority! tag-value?)
@@ -233,24 +233,28 @@
         (state-set-user-operator-defined-p! saved)
         value))))
 
-(define *exception-decl-cache* '())
 (define (cached-exception-object marker decl name)
   ;; An exception declaration has one identity per declaration site, shared
   ;; across recursive activations; generic instantiations carry their own
-  ;; marker so separate instances get distinct exception entities.
-  (let ((entry
-         (let loop ((es *exception-decl-cache*))
-           (cond ((null? es) #f)
-                 ((and (eq? (car (car es)) marker)
-                       (eq? (cadr (car es)) decl)
-                       (eq? (caddr (car es)) name))
-                  (car es))
-                 (else (loop (cdr es)))))))
+  ;; marker chain so separate instances get distinct exception entities.
+  ;; The state-owned table is keyed by declaration AST, with a small alist
+  ;; per declaration for the distinct elaboration instances (normally one).
+  (let* ((entries (or (hash-table-ref/default *exception-decl-cache*
+                                              decl #f)
+                      '()))
+         (entry
+          (let loop ((es entries))
+            (cond ((null? es) #f)
+                  ((and (eq? (cadr (car es)) name)
+                        (scope-instance-marker-same?
+                         (car (car es)) marker))
+                   (car es))
+                  (else (loop (cdr es)))))))
     (if entry
-        (cadddr entry)
+        (caddr entry)
         (let ((object (make-exception-object name)))
-          (set! *exception-decl-cache*
-                (cons (list marker decl name object) *exception-decl-cache*))
+          (hash-table-set! *exception-decl-cache* decl
+                           (cons (list marker name object) entries))
           object))))
 (define (exec-declaration decl env)
   (let ((tag (car decl)))
