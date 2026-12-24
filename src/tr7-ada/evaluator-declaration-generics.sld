@@ -174,14 +174,30 @@
                   target))
             target))))
 
-(define (find-generic-package-template-resolved target)
-  (or (find-generic-package-template target)
-      (let ((resolved (resolve-package-template-target target)))
-        (and (not (eq? resolved target))
-             (find-generic-package-template resolved)))
-      (let ((suffix (and (symbol? target)
-                         (symbol-last-suffix target))))
-        (and suffix (find-generic-package-template suffix)))))
+(define (generic-package-template-key name)
+  (and (symbol? name)
+       (string->symbol
+        (string-append "$generic-package-template:"
+                       (symbol->string name)))))
+(define (scoped-generic-package-template name env)
+  (let ((loc (and (generic-package-template-key name)
+                  (pair? env)
+                  (guard (e (#t #f))
+                    (lookup-object (generic-package-template-key name) env)))))
+    (and loc (location-get loc))))
+(define (find-generic-package-template-resolved target . env-arg)
+  (let ((env (and (pair? env-arg) (car env-arg))))
+    (or (scoped-generic-package-template target env)
+        (find-generic-package-template target)
+        (let ((resolved (resolve-package-template-target target)))
+          (and (not (eq? resolved target))
+               (or (scoped-generic-package-template resolved env)
+                   (find-generic-package-template resolved))))
+        (let ((suffix (and (symbol? target)
+                           (symbol-last-suffix target))))
+          (and suffix
+               (or (scoped-generic-package-template suffix env)
+                   (find-generic-package-template suffix)))))))
 
 (define (generic-template-visible-type-names decls)
   (let loop ((ds decls) (acc '()))
@@ -198,7 +214,7 @@
   (let* ((formal-name (cadr formal))
          (raw-target (caddr formal))
          (target (resolve-package-template-target raw-target))
-         (template (find-generic-package-template-resolved raw-target)))
+         (template (find-generic-package-template-resolved raw-target env)))
     (if (not template)
         (ada-internal-error
          (string-append "unknown generic formal package target: "
@@ -258,7 +274,13 @@
         formals)
        (cond
          ((eq? (car unit) 'package-spec)
-          (register-generic-package-template! (cadr unit) formals unit))
+          (let ((template
+                 (register-generic-package-template!
+                  (cadr unit) formals unit)))
+            (define-object!
+             (generic-package-template-key (cadr unit))
+             (make-cell #f #f template)
+             env)))
          ((eq? (car unit) 'generic-rename)
           (let* ((name (caddr unit))
                  (target-name (cadddr unit))
@@ -929,7 +951,7 @@
            (mirror-package! name frame env)))
         (else
      (let* ((template
-             (or (find-generic-package-template-resolved target)
+             (or (find-generic-package-template-resolved target env)
                  (ada-internal-error
                   (string-append "unknown generic package "
                                  (symbol->string target)))))
@@ -1442,7 +1464,8 @@
             (decls (caddr decl))
             (stmts (cadddr decl))
             (contexts (car (cddddr decl)))
-            (template (find-generic-package-template name)))
+            (template (or (scoped-generic-package-template name env)
+                          (find-generic-package-template name))))
        (if template
            (begin
              (vector-set! template 4 decls)

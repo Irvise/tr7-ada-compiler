@@ -253,20 +253,38 @@
          (cond ((eq? name 'true) 'true)
                ((eq? name 'false) 'false)
                (else #f)))))
+(define (aggregate-scalar-array-type assocs value env)
+  (let* ((elem (or (value-type-descriptor value)
+                   (make-scalar-type 'integer 'integer min-integer max-integer)))
+         (count (length assocs))
+         (dims (list (list 'integer 1 count))))
+    (aggregate-context-type
+     (make-array-type-dims 'aggregate-array 'integer 1 count
+                           elem 'aggregate-array dims)
+     env)))
+(define (aggregate-operand-type assocs value env)
+  (if (and (not (array-value? value))
+           (not (string? value))
+           (not (record-value? value))
+           (value-type-descriptor value))
+      (aggregate-scalar-array-type assocs value env)
+      (aggregate-type-for assocs value env)))
 (define (binary-operands left-expr right-expr env)
   (cond
     ((and (aggregate-expression? left-expr)
           (not (aggregate-expression? right-expr)))
      (let ((right (eval-expr right-expr env)))
        (list (eval-expr-typed left-expr env
-                              (aggregate-type-for (cadr left-expr) right env))
+                              (aggregate-operand-type
+                               (cadr left-expr) right env))
              right)))
     ((and (aggregate-expression? right-expr)
           (not (aggregate-expression? left-expr)))
      (let ((left (eval-expr left-expr env)))
        (list left
              (eval-expr-typed right-expr env
-                              (aggregate-type-for (cadr right-expr) left env)))))
+                              (aggregate-operand-type
+                               (cadr right-expr) left env)))))
     (else
      (let ((left (eval-expr left-expr env)))
        (cond

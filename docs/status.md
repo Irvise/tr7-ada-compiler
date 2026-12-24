@@ -40,10 +40,10 @@ ACATS also runs through Guile via `make acats-guile`, so the same pure-R7RS
 source is exercised on a second host.
 
 Ada 83 ACATS subset (`make acats-ada83-guile`, 71 legacy `a*` tests plus
-562 extended entries from `tests/acats/ada83.txt`):
+564 extended entries from `tests/acats/ada83.txt`):
 
 ```
-633 passed, 0 failed, 0 skipped, 0 timed out
+635 passed, 0 failed, 0 skipped, 0 timed out
 ```
 
 
