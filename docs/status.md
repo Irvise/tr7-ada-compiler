@@ -21,13 +21,13 @@ override (`make JOBS=4 test acats`).
 Latest result:
 
 ```
-372 passed, 0 failed, 0 skipped, 0 timed out
+398 passed, 0 failed, 0 skipped, 0 timed out
 ```
 
 Latest Guile smoke result (differential corpus through Guile):
 
 ```
-372 passed, 0 failed, 0 timed out
+398 passed, 0 failed, 0 timed out
 ```
 
 Latest full curated ACATS rerun (TR7 and Guile):
@@ -40,10 +40,10 @@ ACATS also runs through Guile via `make acats-guile`, so the same pure-R7RS
 source is exercised on a second host.
 
 Ada 83 ACATS subset (`make acats-ada83-guile`, 71 legacy `a*` tests plus
-564 extended entries from `tests/acats/ada83.txt`):
+565 extended entries from `tests/acats/ada83.txt`):
 
 ```
-635 passed, 0 failed, 0 skipped, 0 timed out
+636 passed, 0 failed, 0 skipped, 0 timed out
 ```
 
 

@@ -648,3 +648,53 @@ Proposed fix:
   added. Full TR7/Guile test suites were not rerun as part of review-only work;
   the tree's documented baseline is 635 Ada 83 tests and 372 differential
   tests, with the known remaining `c*` failures still present.
+
+## Resolution addendum (2026-12-24 afternoon)
+
+All R2 findings were addressed in the following commits on `main`:
+
+- `beb2aad` — restrict expanded subprogram names to direct declarations (R2-17).
+- `34ed1db` — scope exception identities per generic instance and bound the
+  generic template registry (R2-03, R2-04, R2-05).
+- `ad1e028` + `612866f` — tighten assignment-target legality and validate the
+  six-slot scope-frame layout (R2-11, R2-16).
+- `549ed4b` — check qualified-expression types for floats, overloaded callees
+  and subtypes, including runtime nominal compatibility (R2-12).
+- `767c056` — key static task entry/discriminant maps by lexical scope (R2-02).
+- `234903b`, `d29e6f5`, `39267b8`, `7ca620e` — versioned Text_IO line records
+  and cache invalidation, indexed positioning/page operations, streaming output
+  flushes, and fixes for page-break output and `Set_Line` ordering (R2-13,
+  R2-14, R2-15).
+- `e8a246e`, `97397cc`, `686a770`, `e8093b5`, `34e1e30` — nominal scalar
+  profile matching (including OUT actuals in `8b45ddf`), single evaluation of
+  entry-call select actuals/guards/delays, removal of the timed-select attempt
+  cap, identity-hash/queue scheduler state with pending-call cleanup, and task
+  conversion views over shared canonical state (R2-01, R2-06, R2-07, R2-08,
+  R2-09, R2-10). Follow-up commits `b598238`, `3a73f23`, `289b15a` isolate
+  task-handler re-raises and preserve Ada timed-entry-call queue/evaluation
+  semantics when targets are suspended or the caller is a task/environment.
+- `c95095c` was added to the curated Ada 83 subset; documentation and counts
+  were updated across `status.md`, `compiler.md`, `known-issues.md`,
+  `session-handoff.md`, `design-log.md` and the earlier review's R-09 row
+  (R2-18).
+
+Verification on the integrated tree:
+
+```text
+make test JOBS=8 TIMEOUT=60              -> 398 passed, 0 failed, 0 skipped, 0 timed out
+make guile-smoke JOBS=8 TIMEOUT=60       -> 398 passed, 0 failed, 0 timed out (398 total)
+make acats-ada83 JOBS=4 TIMEOUT=120      -> 636 passed, 0 failed, 0 skipped, 0 timed out
+make acats-ada83-guile JOBS=4 TIMEOUT=120 -> 636 passed, 0 failed, 0 skipped, 0 timed out
+```
+
+New differential/error/package regressions include:
+`expanded_name_direct_member.adb`, `expanded_use_visible_member.adb`,
+`generic_nested_exception_identity.adb`, `qualification_subtype_compatible.adb`,
+`qualification_float_mismatch.adb`, `assign_predefined_exception.adb`,
+`assign_selected_literal.adb`, `assign_predefined_package.adb`,
+`task_scope_collision/` package test, Text_IO page/large-input/flush/append
+tests, `entry_overload_scalar_types.adb`, `entry_overload_out_scalar_types.adb`,
+`select_entry_eval_once.adb`, `select_delay_eval_once.adb`,
+`select_many_yields.adb`, `task_pending_termination.adb`,
+`task_many_pending.adb`, `derived_task_conversion.adb`,
+`task_handler_reraise.adb` and `text_io_page_length_breaks.adb`.

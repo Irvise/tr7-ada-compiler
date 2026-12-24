@@ -19,8 +19,10 @@ authoritative feature matrix is `docs/compiler.md`.
   known predefined/user types versus objects/packages, and obvious
   literal-category declaration/assignment type mismatches with integer and
   real kept distinct, Boolean/short-circuit operand category checks, simple
-  qualified-expression operand naming, and duplicate generic formal
-  subprogram profiles), but not full overload/ambiguity/type resolution or
+  qualified-expression nominal type checks (including derived/float types
+  and subtypes), assignment to predefined exceptions/selected literals,
+  and duplicate generic formal subprogram profiles), but not full
+  overload/ambiguity/type resolution or
   flow analysis.
   Predefined library identifiers remain globally visible, inherited primitive
   visibility is approximated by importing derived parent package exports, and
@@ -70,8 +72,8 @@ authoritative feature matrix is `docs/compiler.md`.
 ## Ada 83
 
 - The legacy ACATS `a*` suite (71 tests) plus the extended curated Ada 83
-  subset (635 entries total in `tests/acats/ada83.txt`, 564 `c*` entries) is
-  the Ada 83 compatibility check; all 635 tests pass on TR7 and Guile
+  subset (636 entries total in `tests/acats/ada83.txt`, 565 `c*` entries) is
+  the Ada 83 compatibility check; all 636 tests pass on TR7 and Guile
   (`make acats-ada83`, `make acats-ada83-guile`).
 - `Direct_IO` and `Sequential_IO` are implemented with in-memory per-run file
   storage. Element types must be definite; writing past a direct file's size
@@ -94,10 +96,11 @@ authoritative feature matrix is `docs/compiler.md`.
   entry-queue/select scheduling edge cases remain simulated or incomplete.
   Task entry actuals and default expressions are bound and checked in the
   caller context before rendezvous, open delay alternatives are evaluated on
-  select entry, and labeled blocks participate in task activation and master
-  completion.  TR7 continuation save/restore includes the guard stack through
-  the tracked host patch; unusual indirect yields through unresolved
-  entry-call targets remain conservatively approximated.
+  select entry, timed entry calls preserve index/actual/delay evaluation order
+  and queue suspended calls while respecting entry `'Count`, and labeled blocks
+  participate in task activation and master completion.  TR7 continuation
+  save/restore includes the guard stack through the tracked host patch, and
+  task handler re-raises are isolated at the task root.
 - Array default allocation rejects more than 5,000,000 components with
   `Storage_Error` instead of attempting unbounded allocation; the large-array
   ACATS tests accept this implementation limit.

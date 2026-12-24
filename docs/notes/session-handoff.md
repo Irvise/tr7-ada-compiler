@@ -10,13 +10,13 @@
 Verified on this revision:
 
 ```
-differential: 372 passed, 0 failed, 0 skipped, 0 timed out
-Guile smoke:  372 passed, 0 failed, 0 timed out
+differential: 398 passed, 0 failed, 0 skipped, 0 timed out
+Guile smoke:  398 passed, 0 failed, 0 timed out
 ACATS-TR7:    1113 passed, 0 failed, 0 skipped, 0 timed out
 ACATS-Guile:  1113 passed, 0 failed, 0 skipped, 0 timed out
 
 Legacy Ada 83 ACATS subset: 71 passed, 0 failed, 0 skipped, 0 timed out
-Extended Ada 83 subset:     564 passed, 0 failed, 0 skipped, 0 timed out
+Extended Ada 83 subset:     565 passed, 0 failed, 0 skipped, 0 timed out
 ```
 
 The two hosts are TR7 (primary) and Guile (`guile --r7rs`).
@@ -73,7 +73,7 @@ classified 583 as Ada 83-applicable, 6 as Ada 95+, and 221 as other/incomplete
 triage (mostly multi-unit/missing-support files that need follow-up). Of the
 583 applicable tests, 227 currently pass and were added to
 `tests/acats/ada83.txt` (the extended subset is now 71 legacy `a*` tests plus
-564 `c*` Ada 83 tests, 635 total). Recent additions cover:
+565 `c*` Ada 83 tests, 636 total). Recent additions cover:
 
 - Discriminant/per-object expression evaluation and deferred component
   constraint checks (`c37010b`, `c371001`, `c371002`, `c371003`, `c37211c`,
@@ -99,7 +99,7 @@ triage (mostly multi-unit/missing-support files that need follow-up). Of the
   `Small` representation quantization `cd2a53a`, `cd2a53e`, `cd2d11a`;
   accept-body exception propagation `cb5001a`, `cb5001b`, `cb5002a`,
   `c95072b`; environment entry blocking/rendezvous `c95034a`, `c95034b`,
-  `c94002g`, `c95035a`.
+  `c94002g`; and nominal overloaded-entry scalar type matching `c95095c`.
 
 The wider triage still leaves ~265 failures and 13 timeouts among the
 Ada 83-applicable unlisted tests (largely Text_IO formatting/file edge cases,
