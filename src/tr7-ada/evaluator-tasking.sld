@@ -2,6 +2,7 @@
 (define-library (tr7-ada evaluator-tasking)
   (export abort-task-expression!
           activate-tasks-in-frame!
+          activate-tasks-in-value!
           await-tasks-in-frame!
           call-protected-operation
           call-task-entry
@@ -739,58 +740,81 @@
             (raise-program-error!
              "task activated before its body is elaborated"))
         (let ((result
-               (let loop ()
-                 (let ((step-result
-                        (call/cc
-                         (lambda (caller)
-                           (state-set-task-return! caller)
-                           (state-set-current-task! task)
-                           (state-set-current-task-entry! (list #f #f '() #f))
-                           (if (not started?)
-                               (begin
-                                 (set! started? #t)
-                                 (let* ((frame (make-frame))
-                                        (task-env (cons frame
-                                                        (vector-ref body-info 2))))
-                                   (task-value-set-frame! task frame)
-                                   (task-value-set-env! task task-env)
-                                   (install-task-discriminants! type frame)
-                                   (install-task-entry-procedures!
-                                    type decls body frame task-env)
-                                   (dynamic-wind
-                                    (lambda ()
-                                      (set-active-priority! activation-active)
-                                      (task-set-add! *activating-tasks* task))
-                                    (lambda ()
-                                      (exec-declarations decls task-env))
-                                    (lambda ()
-                                      (task-set-remove! *activating-tasks* task)))
-                                   (when (ast-contains-entry-call-alt? body)
-                                     (defer-frame-tasks! task frame))
-                                   ;; Activation is complete once the
-                                   ;; declarative part has been elaborated;
-                                   ;; statements may suspend the new task.
-                                   (set! activation-pending? #f)
-                                   (unless (ast-contains-entry-call-alt? body)
-                                     (run-deferred-tasks! task))
-                                   (when (assq (type-name type)
-                                               *task-type-priorities*)
-                                     (activate-tasks-in-frame! frame))
-                                   (set-active-priority! #f)
-                                   (let ((signal (execute-body body task-env #t)))
-                                     (when (or (eq? signal 'normal)
-                                               (eq? signal 'task-terminate))
-                                       (complete-task! task))
-                                     (*task-return* 'done))))
-                               (let ((resume (task-value-resume task)))
-                                 (task-value-set-resume! task #f)
-                                 (task-value-set-waiting! task #f)
-                                 (resume 'resume)))))))
-                   (if (and (eq? step-result 'yielded)
-                            activation-pending?)
-                       (loop)
-                       step-result)))))
-          (when (and (eq? result 'yielded)
+               (guard
+                   (e ((ada-exception-condition? e)
+                       (set-active-priority! #f)
+                       (state-set-current-task! saved-task)
+                       (state-set-current-task-entry! saved-entry)
+                       (state-set-task-return! saved-return)
+                       (let ((frame (task-value-frame task)))
+                         (when frame
+                           (terminate-tasks-in-frame! frame)
+                           (finalize-task-frame! task)))
+                       (clear-task-exception-handlers! task)
+                       (task-value-set-done! task #t)
+                       (cleanup-task-references! task)
+                       (set-active-priority! saved-active)
+                       (raise
+                        (list 'ada-exception
+                              (predefined-exception 'tasking_error)
+                              "exception during task activation")))
+                      (else
+                       (set-active-priority! saved-active)
+                       (state-set-current-task! saved-task)
+                       (state-set-current-task-entry! saved-entry)
+                       (state-set-task-return! saved-return)
+                       (raise e)))
+                 (let loop ()
+                   (let ((step-result
+                          (call/cc
+                           (lambda (caller)
+                             (state-set-task-return! caller)
+                             (state-set-current-task! task)
+                             (state-set-current-task-entry! (list #f #f '() #f))
+                             (if (not started?)
+                                 (begin
+                                   (set! started? #t)
+                                   (let* ((frame (make-frame))
+                                          (task-env (cons frame
+                                                          (vector-ref body-info 2))))
+                                     (task-value-set-frame! task frame)
+                                     (task-value-set-env! task task-env)
+                                     (install-task-discriminants! type frame)
+                                     (install-task-entry-procedures!
+                                      type decls body frame task-env)
+                                     (dynamic-wind
+                                      (lambda ()
+                                        (set-active-priority! activation-active)
+                                        (task-set-add! *activating-tasks* task))
+                                      (lambda ()
+                                        (exec-declarations decls task-env))
+                                      (lambda ()
+                                        (task-set-remove! *activating-tasks* task)))
+                                     (when (ast-contains-entry-call-alt? body)
+                                       (defer-frame-tasks! task frame))
+                                     ;; Activation is complete once the
+                                     ;; declarative part has been elaborated;
+                                     ;; statements may suspend the new task.
+                                     (set! activation-pending? #f)
+                                     (unless (ast-contains-entry-call-alt? body)
+                                       (run-deferred-tasks! task))
+                                     (when (assq (type-name type)
+                                                 *task-type-priorities*)
+                                       (activate-tasks-in-frame! frame))
+                                     (set-active-priority! #f)
+                                     (let ((signal (execute-body body task-env #t)))
+                                       (when (or (eq? signal 'normal)
+                                                 (eq? signal 'task-terminate))
+                                         (complete-task! task))
+                                       (*task-return* 'done))))
+                                 (let ((resume (task-value-resume task)))
+                                   (task-value-set-resume! task #f)
+                                   (task-value-set-waiting! task #f)
+                                   (resume 'resume)))))))
+                     (if (and (eq? step-result 'yielded)
+                              activation-pending?)
+                         (loop)
+                         step-result))))))          (when (and (eq? result 'yielded)
                      (not (task-value-done? task))
                      (ast-contains-entry-call-alt? body))
             (run-deferred-tasks! task))
@@ -1156,7 +1180,9 @@
          (decls (and body-info (vector-ref body-info 0)))
          (body (and body-info (vector-ref body-info 1))))
     (if (not body)
-        (ada-internal-error "task body is not defined"))
+        (raise (list 'ada-exception
+                     (predefined-exception 'tasking_error)
+                     "entry call on task before activation")))
     (when index
       (check-task-entry-family-bounds type entry-name index caller-env))
     (if (or (task-value-done? task) (task-completing? task))
@@ -1705,30 +1731,60 @@
                (body-entry (task-body-entry-for-type type)))
           (when body-entry
             (start-task! task))))))
-(define (activate-tasks-in-frame! frame)
-  (let ((tasks
-         (let loop ((entries (frame-slot frame 0)) (acc '()))
-           (cond
-             ((null? entries) (reverse acc))
-             (else
-              (let* ((location (cdr (car entries)))
-                     (value (location-get location)))
-                (if (and (task-value? value)
-                         (let ((type (task-value-type value)))
-                           (and (pair? type) (task-type? type)))
-                         (not (task-value-done? value))
-                         (not (task-set-contains? *activated-tasks* value)))
-                    (loop (cdr entries) (cons value acc))
-                    (loop (cdr entries) acc))))))))
-    ;; Activation is all-or-nothing: if any task body has not yet been
-    ;; elaborated, raise Program_Error before starting any task.
+(define (activatable-tasks values)
+  (let filter ((ts values) (a '()))
+    (cond
+      ((null? ts) (reverse a))
+      ((let* ((task (car ts))
+              (type (and (task-value? task) (task-value-type task))))
+         (and (pair? type) (task-type? type)
+              (not (task-value-done? task))
+              (not (task-set-contains? *activated-tasks* task))))
+       (filter (cdr ts) (cons (car ts) a)))
+      (else (filter (cdr ts) a)))))
+(define (activate-task-list! tasks)
+  ;; Activation is all-or-nothing: if any task body has not yet been
+  ;; elaborated, raise Program_Error before starting any task.  Exceptions
+  ;; raised during activation terminate only the affected task; activation
+  ;; continues for the others and Tasking_Error is raised afterwards.
+  (for-each
+   (lambda (task)
+     (unless (task-body-entry-for-type (task-value-type task))
+       (raise-program-error!
+        "task activated before its body is elaborated")))
+   tasks)
+  (let ((failed? #f))
     (for-each
      (lambda (task)
-       (unless (task-body-entry-for-type (task-value-type task))
-         (raise-program-error!
-          "task activated before its body is elaborated")))
+       (guard (e ((ada-exception-condition? e)
+                  (set! failed? #t)))
+         (activate-task! task)))
      tasks)
-    (for-each activate-task! tasks)))
+    (when failed?
+      (raise (list 'ada-exception
+                   (predefined-exception 'tasking_error)
+                   "exception during task activation")))))
+(define (activate-tasks-in-frame! frame)
+  (let loop ((entries (frame-slot frame 0)) (tasks '()))
+    (cond
+      ((null? entries)
+       (let ((tasks (activatable-tasks (reverse tasks))))
+         (when (pair? tasks)
+           (activate-task-list! tasks))))
+      (else
+       (let* ((location (cdr (car entries)))
+              (found (reverse
+                      (collect-tasks-in-value (location-get location) '()))))
+         (loop (cdr entries) (append found tasks)))))))
+(define (activate-tasks-in-value! value)
+  (let ((tasks (activatable-tasks
+                (reverse (collect-tasks-in-value value '())))))
+    (when (pair? tasks)
+      (if (and *current-task* (task-activating? *current-task*))
+          (for-each (lambda (task)
+                      (defer-task-activation! *current-task* task))
+                    tasks)
+          (activate-task-list! tasks)))))
 (define (find-primitive-operation name type env)
   (let* ((visible (lookup-proc name env))
          (procs (append

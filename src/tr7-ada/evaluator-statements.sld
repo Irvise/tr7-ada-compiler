@@ -226,7 +226,7 @@
           (let ((escape (list-ref frame 4)))
             (escape (cons 'task-exception-escape condition)))))))
 (define (execute-body-in-task body handlers env saved-return-type saved-stack
-                              task-root?)
+                              task-root? prelude)
   ;; Explicit task exception frame plus handler.  Task roots isolate unhandled
   ;; Ada exceptions by terminating the task; internal errors and abort control
   ;; signals are never converted into normal completion.  A handler body that
@@ -265,6 +265,7 @@
                              (remove-task-exception-frame!
                               *current-task* frame)
                              (raise e)))
+                       (prelude)
                        (execute-statements body env))))
                 (remove-task-exception-frame! *current-task* frame)
                 (cons 'normal result)))))))
@@ -273,9 +274,8 @@
         (dispatch (cdr result))
         (cdr result))))
 
-(define (execute-body stmts env . root-arg)
-  (let* ((task-root? (and (pair? root-arg) (car root-arg)))
-         (reversed (reverse stmts))
+(define (execute-body-impl stmts env task-root? prelude)
+  (let* ((reversed (reverse stmts))
          (has-handlers?
           (and (pair? reversed)
                (pair? (car reversed))
@@ -287,15 +287,24 @@
               (saved-stack *call-stack*))
           (if *current-task*
               (execute-body-in-task body handlers env saved-return-type
-                                    saved-stack task-root?)
+                                    saved-stack task-root? prelude)
               (guard (e ((ada-exception-condition? e)
                          (dispatch-exception e handlers env
                                              saved-return-type saved-stack))
                         (else (raise e)))
+                (prelude)
                 (execute-statements body env))))
         (if (and task-root? *current-task*)
-            (execute-body-in-task stmts '() env *return-type* *call-stack* #t)
-            (execute-statements stmts env)))))
+            (execute-body-in-task stmts '() env *return-type* *call-stack* #t
+                                  prelude)
+            (begin
+              (prelude)
+              (execute-statements stmts env))))))
+(define (execute-body stmts env . root-arg)
+  (execute-body-impl stmts env (and (pair? root-arg) (car root-arg))
+                     (lambda () #f)))
+(define (execute-body-with-prelude stmts env prelude)
+  (execute-body-impl stmts env #f prelude))
 (define (ast-has-target-name? expr)
   (cond ((not (pair? expr)) #f)
         ((eq? (car expr) 'target-name) #t)
@@ -879,8 +888,11 @@
                             (loop (cdr rest))))
                         (register-expanded-block-packages! label decls)
                         (mirror-package! label frame block-env)
-                        (activate-tasks-in-frame! frame)
-                        (let ((result (execute-body body block-env)))
+                        (let ((result
+                               (execute-body-with-prelude
+                                body block-env
+                                (lambda ()
+                                  (activate-tasks-in-frame! frame)))))
                           (await-tasks-in-frame! frame)
                           (drain-runnable-tasks! frame)
                           result))))
@@ -939,8 +951,11 @@
                            (finalize-controlled-in-frame! frame)
                            (raise e)))
                   (exec-declarations decls block-env)
-                  (activate-tasks-in-frame! frame)
-                  (let ((result (execute-body body block-env)))
+                  (let ((result
+                         (execute-body-with-prelude
+                          body block-env
+                          (lambda ()
+                            (activate-tasks-in-frame! frame)))))
                     (await-tasks-in-frame! frame)
                     (drain-runnable-tasks! frame)
                     result))))
