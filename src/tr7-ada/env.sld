@@ -24,6 +24,7 @@
     procedure-profile-matches?
     procedure-same-profile?
     define-in-frame!
+    direct-binding?
     define-object!
     define-type!
     define-proc!
@@ -53,7 +54,18 @@
 ;; large frames get lazy O(1) hash indexes for lookups.  Counts are maintained
 ;; incrementally so lookup does not scan the alist just to pick the strategy.
 (define frame-hash-threshold 12)
-(define (make-frame) (vector '() '() '() '() #f #f #f 0 0 0))
+(define (make-frame)
+  ;; Slots 0-2: objects/types/procedures; 3: hidden names; 4-6: lazy hash
+  ;; indexes; 7-9: counts; 10: direct declarations as (NAMESPACE . NAME).
+  (vector '() '() '() '() #f #f #f 0 0 0 '()))
+
+(define (direct-binding? frame namespace name)
+  (and (member (cons namespace name) (vector-ref frame 10)) #t))
+
+(define (mark-direct-binding! frame namespace name)
+  (let ((key (cons namespace name)))
+    (unless (member key (vector-ref frame 10))
+      (vector-set! frame 10 (cons key (vector-ref frame 10))))))
 (define (frame-slot frame index) (vector-ref frame index))
 (define (frame-set-slot! frame index value . count-arg)
   (vector-set! frame index value)
@@ -314,6 +326,8 @@
           ((eq? (caar s) name) (loop (cdr s) acc))
           (else (loop (cdr s) (cons (car s) acc))))))
 
+(define *importing-binding?* #f)
+
 (define (define-in-frame! frame namespace name value . preserve-arg)
   (unless (and (exact-integer? namespace)
                (<= 0 namespace)
@@ -364,6 +378,8 @@
                        (cons new-entry (without-name name slot)))
           (when index
             (hash-table-set! index name new-entry))
+          (unless *importing-binding?*
+            (mark-direct-binding! frame namespace name))
           combined)
         (let ((new-entry (cons name value)))
           ;; A brand-new name can be prepended; an existing one is replaced.
@@ -376,6 +392,8 @@
                          (+ 1 (vector-ref frame (+ 7 namespace)))))
           (when index
             (hash-table-set! index name new-entry))
+          (unless *importing-binding?*
+            (mark-direct-binding! frame namespace name))
           value))))
 
 (define (define-object! name location env)
@@ -498,7 +516,7 @@
                 (not (same-formal-parameter-names? visible (car ps))))
            #t)
           (else (loop (cdr ps))))))
-(define (import-visible-binding! target-frame namespace name value source-frame
+(define (import-visible-binding-core! target-frame namespace name value source-frame
                                  . combine-builtins)
   (if (hidden-name? source-frame namespace name)
       #f
@@ -544,6 +562,18 @@
                                       (else (loop (cdr ps)))))
                         (define-in-frame! target-frame namespace name visible #t)))
                     (define-in-frame! target-frame namespace name visible))))))))
+
+(define (import-visible-binding! target-frame namespace name value source-frame
+                                  . combine-builtins)
+  (let ((saved *importing-binding?*))
+    (set! *importing-binding?* #t)
+    (guard (e (#t (set! *importing-binding?* saved) (raise e)))
+      (let ((result
+             (apply import-visible-binding-core!
+                    target-frame namespace name value source-frame
+                    combine-builtins)))
+        (set! *importing-binding?* saved)
+        result))))
 
 (define (import-package! package-name target-frame env)
   (let ((source-frame (find-package-frame package-name)))

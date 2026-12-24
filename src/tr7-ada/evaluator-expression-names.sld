@@ -22,7 +22,7 @@
           (only (tr7-ada state) *call-stack* *current-stmt* *implicit-dereference-discriminants* *tagged-type-parents* subprogram-instance-origin)
           (only (tr7-ada values) ada-exception-condition? any builtin? location-get location-type make-location make-overload-set make-procedure overload-set-procs overload-set? procedure-forward? procedure-params procedure-return procedure-value? raise-constraint! type-name)
           (only (tr7-ada types) access-type-designated access-type? access-value-cell access-value-type access-value? class-wide-base class-wide-type? container-cursor-type? container-cursor-value-type container-cursor-value? container-vector-type? container-vector-value-type container-vector-value? dereference-access make-access-type make-access-value null-access? protected-value? record-field-location record-type? record-value-fields record-value-type record-value? scalar-base scalar-type? string-type? task-type? task-value?)
-          (only (tr7-ada env) frame-lookup-entry lookup-object lookup-proc lookup-type symbol-last-suffix)
+          (only (tr7-ada env) direct-binding? frame-lookup-entry lookup-object lookup-proc lookup-type symbol-last-suffix)
           (only (tr7-ada runtime-values) record-is-covered?)
           (only (tr7-ada names) dotted-name)
           (only (tr7-ada hooks) hook-invoke hook-set! make-hook)
@@ -516,10 +516,22 @@
       (let ((loc (record-implicit-dereference-location base)))
         (location-get loc))
       base))
+(define (direct-frame-binding frame suffix)
+  (let ((object (and (direct-binding? frame 0 suffix)
+                     (frame-lookup-entry frame 0 suffix)))
+        (type (and (direct-binding? frame 1 suffix)
+                   (frame-lookup-entry frame 1 suffix)))
+        (proc (and (direct-binding? frame 2 suffix)
+                   (frame-lookup-entry frame 2 suffix))))
+    (cond (object (cons 'object (cdr object)))
+          (type (cons 'type (cdr type)))
+          (proc (cons 'proc (cdr proc)))
+          (else (cons 'missing #f)))))
+
 (define (subprogram-frame-lookup prefix suffix env)
   ;; Find the nearest activation frame of subprogram PREFIX and look up
-  ;; SUFFIX specifically in that frame, avoiding a nearer homograph in a
-  ;; nested subprogram.
+  ;; SUFFIX specifically among declarations directly made in that frame,
+  ;; avoiding use-visible names and nearer homographs in nested subprograms.
   (let loop ((frames env))
     (if (not (pair? frames))
         'not-found
@@ -528,8 +540,7 @@
               (let ((name (location-get (cdr entry))))
                 (if (or (eq? name prefix)
                         (eq? (subprogram-instance-origin name) prefix))
-                    (let ((found (frame-lookup-entry (car frames) 0 suffix)))
-                      (if found (cdr found) #f))
+                    (direct-frame-binding (car frames) suffix)
                     (loop (cdr frames))))
               (loop (cdr frames)))))))
 (define (own-expanded-name full env)
@@ -560,9 +571,13 @@
                   ((lookup-type suffix env)
                    (cons #t (lookup-type suffix env)))
                   (else #f))))
-             (frame-location
-              (cons #t (location-get frame-location)))
-             (else #f))))))
+             ((eq? (car frame-location) 'object)
+              (cons #t (location-get (cdr frame-location))))
+             ((eq? (car frame-location) 'type)
+              (cons #t (cdr frame-location)))
+             ((eq? (car frame-location) 'proc)
+              (cons #t (nullary-function-call (cdr frame-location) env)))
+             (else (cons 'missing #f)))))))
 
 (define (eval-select expr env)
   (let ((full (dotted-name expr)))
@@ -576,7 +591,11 @@
             (else
              (let ((own (own-expanded-name full env)))
                (if own
-                   (cdr own)
+                   (if (eq? (car own) 'missing)
+                       (ada-internal-error
+                        (string-append "cannot resolve expanded name "
+                                       (symbol->string full)))
+                       (cdr own))
              (let* ((raw-base (guard (e ((ada-exception-condition? e)
                                         (raise e))
                                        (#t 'failed))
