@@ -35,8 +35,8 @@
           (srfi 69)
           (only (tr7-ada util) ada-internal-error cadddr caddr remove-eq)
           (only (tr7-ada state) *activated-tasks* *activating-tasks* *call-stack* *completed-masters* *pending-abort-tasks* *pending-completion-tasks* *rendezvous-tasks* *current-task* *current-task-entry* *deferred-task-activations* *package-frames* *protected-ceilings* *return-type* *select-entry-call-context* *select-force-delay-tasks* *suspended-tasks* *task-bodies* *task-completing* *task-owner-frames* *task-pending-calls* *task-exception-handlers* *task-return* *task-type-priorities* *task-waits* state-set-activated-tasks! state-set-activating-tasks! state-set-call-stack! state-set-completed-masters! state-set-pending-abort-tasks! state-set-pending-completion-tasks! state-set-rendezvous-tasks! state-set-current-task! state-set-current-task-entry! state-set-deferred-task-activations! state-set-return-type! state-set-select-entry-call-context! state-set-select-force-delay-tasks! state-set-suspended-tasks! state-set-task-completing! state-set-task-owner-frames! state-set-task-pending-calls! state-set-task-return! state-set-task-waits!)
-          (only (tr7-ada values) location-type any location-force-set! location-get location-mutable? make-location make-procedure overload-set-procs overload-set? predefined-exception procedure-body procedure-decls procedure-env procedure-name procedure-params procedure-return procedure-value? raise-constraint! raise-program-error! type-name)
-          (only (tr7-ada types) access-value? array-value-elems array-value? dereference-access protected-value-frame protected-value-type protected-value? record-type? record-value-fields record-value? task-type-discriminants task-type-entries task-type? task-value-done? task-value-env task-value-frame task-value-priority task-value-resume task-value-set-done! task-value-set-env! task-value-set-frame! task-value-set-resume! task-value-set-waiting! task-value-type task-value-waiting? task-value? scalar-type? scalar-low scalar-high enum-type? enum-base-name scalar-base)
+          (only (tr7-ada values) ada-exception-condition? location-type any location-force-set! location-get location-mutable? make-location make-procedure overload-set-procs overload-set? predefined-exception procedure-body procedure-decls procedure-env procedure-name procedure-params procedure-return procedure-value? raise-constraint! raise-program-error! type-name)
+          (only (tr7-ada types) access-value? array-value-elems array-value? dereference-access protected-value-frame protected-value-type protected-value? record-type? record-value-fields record-value? task-type-discriminants task-type-entries task-type? task-value-done? task-value-env task-value-frame task-value-pending-exception task-value-priority task-value-resume task-value-set-done! task-value-set-env! task-value-set-frame! task-value-set-pending-exception! task-value-set-resume! task-value-set-waiting! task-value-type task-value-waiting? task-value? scalar-type? scalar-low scalar-high enum-type? enum-base-name scalar-base)
           (only (tr7-ada env) define-object! define-proc! find-package-frame frame-lookup-entry frame-slot lookup-object lookup-proc lookup-type make-frame)
           (only (tr7-ada simple-packages) current-active-priority set-active-priority!)
           (only (tr7-ada runtime-values) compare-values record-descendant-of?)
@@ -382,6 +382,7 @@
   ;; values do not stay reachable through global state lists.
   (task-value-set-resume! task #f)
   (task-value-set-waiting! task #f)
+  (task-value-set-pending-exception! task #f)
   (state-set-suspended-tasks! (remove-eq task *suspended-tasks*))
   (state-set-task-waits!
    (update-alist-entry *task-waits* task (lambda (wait) #f)))
@@ -1100,12 +1101,14 @@
                       (state-set-current-task-entry! saved-entry)
                       (state-set-task-return! saved-return)
                       (*task-return* 'blocked)))))
-              (if (eq? outcome 'aborted)
-                  (dispatch-task-exception!
-                   (list 'ada-exception
-                         (predefined-exception 'tasking_error)
-                         "entry call on aborted task"))
-                  'normal)))
+              (cond
+                ((eq? outcome 'aborted)
+                 (dispatch-task-exception!
+                  (list 'ada-exception
+                        (predefined-exception 'tasking_error)
+                        "entry call on aborted task")))
+                ((ada-exception-condition? outcome) (raise outcome))
+                (else 'normal))))
           (let ((result
                  (begin
                    (enter-rendezvous! saved-task)
@@ -1141,6 +1144,14 @@
                                 (complete-task! task))
                               (*task-return* 'done))))))))))
             (leave-rendezvous! saved-task)
+            (let ((pending-exception (task-value-pending-exception task)))
+              (if pending-exception
+                  (begin
+                    (state-set-current-task! saved-task)
+                    (state-set-current-task-entry! saved-entry)
+                    (state-set-task-return! saved-return)
+                    (raise pending-exception))
+                  (begin
             (when (or (task-value-done? task) (task-completing? task))
               (raise (list 'ada-exception
                            (predefined-exception 'tasking_error)
@@ -1161,12 +1172,14 @@
                         (state-set-current-task-entry! saved-entry)
                         (state-set-task-return! saved-return)
                         (*task-return* 'blocked)))))
-                (if (eq? outcome 'aborted)
-                    (dispatch-task-exception!
-                     (list 'ada-exception
-                           (predefined-exception 'tasking_error)
-                           "entry call on aborted task"))
-                    'normal)))
+                (cond
+                  ((eq? outcome 'aborted)
+                   (dispatch-task-exception!
+                    (list 'ada-exception
+                          (predefined-exception 'tasking_error)
+                          "entry call on aborted task")))
+                  ((ada-exception-condition? outcome) (raise outcome))
+                  (else 'normal))))
              ((and (task-value-waiting? task)
                    (task-wait-info task))
               (ada-internal-error
@@ -1181,7 +1194,7 @@
                   (begin
                     (abort-task-tree! saved-task)
                     (*task-return* 'done))
-                  result))))))))
+                  result)))))))))))
 (define (task-wait-info task)
   (let ((entry (assoc-entry *task-waits* task)))
     (and entry (cdr entry))))
@@ -1377,6 +1390,21 @@
     (state-set-task-return! saved-return)))
 (define (resume-pending-call pending)
   (resume-pending-call-with pending 'accepted))
+(define (run-accept-capturing-exception
+         stmt env args caller-env caller-priority drop-index?)
+  (guard (e ((ada-exception-condition? e)
+             (when *current-task*
+               (task-value-set-pending-exception! *current-task* e))
+             (cons #f e))
+            (else (raise e)))
+    (cons #t
+          (run-accept-with-priority
+           stmt env args caller-env caller-priority drop-index?))))
+(define (raise-task-pending-exception! task)
+  (let ((pending (and task (task-value-pending-exception task))))
+    (when pending
+      (task-value-set-pending-exception! task #f)
+      (raise pending))))
 (define (execute-accept-stmt stmt env)
   (if (not *current-task-entry*)
       (ada-internal-error "accept outside a task entry call"))
@@ -1402,13 +1430,15 @@
                  (let ((caller (list-ref pending 5)))
                    (clear-task-wait! *current-task*)
                    (enter-rendezvous! caller)
-                   (let ((signal
-                          (run-accept-with-priority
-                           stmt env (list-ref pending 2)
-                           (list-ref pending 3)
-                           (and (>= (length pending) 9)
-                                (list-ref pending 8))
-                           (not (list-ref pending 1)))))
+                   (let* ((outcome
+                           (run-accept-capturing-exception
+                            stmt env (list-ref pending 2)
+                            (list-ref pending 3)
+                            (and (>= (length pending) 9)
+                                 (list-ref pending 8))
+                            (not (list-ref pending 1))))
+                          (ok? (car outcome))
+                          (signal (cdr outcome)))
                      (leave-rendezvous! caller)
                      (if (and caller
                               (memq caller *pending-abort-tasks*))
@@ -1416,10 +1446,16 @@
                            (abort-task-tree! caller)
                            (resolve-pending-aborts!)
                            (yield-current-task! #f)
+                           (unless ok?
+                             (raise-task-pending-exception! *current-task*))
                            signal)
                          (begin
-                           (resume-pending-call pending)
+                           (if ok?
+                               (resume-pending-call pending)
+                               (resume-pending-call-with pending signal))
                            (yield-current-task! #f)
+                           (unless ok?
+                             (raise-task-pending-exception! *current-task*))
                            signal))))
                  (begin
                    (set-task-wait! *current-task*
@@ -1444,13 +1480,17 @@
                  (args-exclude-index?
                   (and (>= (length *current-task-entry*) 7)
                        (list-ref *current-task-entry* 6))))
-             (let ((signal
-                    (run-accept-with-priority
-                     stmt env args caller-env caller-priority
-                     (and (not args-exclude-index?)
-                          (not call-index)))))
+             (let* ((outcome
+                     (run-accept-capturing-exception
+                      stmt env args caller-env caller-priority
+                      (and (not args-exclude-index?)
+                           (not call-index))))
+                    (ok? (car outcome))
+                    (signal (cdr outcome)))
                (clear-task-wait! *current-task*)
                (yield-current-task! #f)
+               (unless ok?
+                 (raise-task-pending-exception! *current-task*))
                signal))))))))
 (define (activate-task! task)
   (if (not (memq task *activated-tasks*))
