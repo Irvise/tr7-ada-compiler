@@ -380,6 +380,7 @@ cc1111a
 cc1220a
 cc1221b
 cc1226b
+cc1301a
 cc1302a
 cc1307a
 cc1307b
@@ -387,6 +388,7 @@ cc1310a
 cc1311a
 cc3004a
 cc3007b
+cc3012a
 cc3016b
 cc3016c
 cc3106b
