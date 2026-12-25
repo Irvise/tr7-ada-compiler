@@ -72,8 +72,8 @@ authoritative feature matrix is `docs/compiler.md`.
 ## Ada 83
 
 - The legacy ACATS `a*` suite (71 tests) plus the extended curated Ada 83
-  subset (660 entries total in `tests/acats/ada83.txt`, 589 `c*` entries) is
-  the Ada 83 compatibility check; all 660 tests pass on TR7 and Guile
+  subset (662 entries total in `tests/acats/ada83.txt`, 591 `c*` entries) is
+  the Ada 83 compatibility check; all 662 tests pass on TR7 and Guile
   (`make acats-ada83`, `make acats-ada83-guile`).
 - `Direct_IO` and `Sequential_IO` are implemented with in-memory per-run file
   storage. Element types must be definite; writing past a direct file's size
