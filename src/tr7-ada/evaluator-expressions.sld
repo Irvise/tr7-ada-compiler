@@ -358,6 +358,21 @@
                       (canonical-qualification-type-name actual-base))))
         (class-wide-type? expected-base)
         (class-wide-type? actual-base))))
+(define (lookup-proc-can-return? name env expected)
+  (and expected
+       (let ((proc (guard (e (#t #f)) (lookup-proc name env))))
+         (and proc
+              (let ((procs (cond ((overload-set? proc)
+                                  (overload-set-procs proc))
+                                 ((procedure-value? proc) (list proc))
+                                 (else '()))))
+                (any (lambda (p)
+                       (and (procedure-value? p)
+                            (let ((ret (procedure-return p)))
+                              (and ret
+                                   (eq? (type-name ret)
+                                        (type-name expected))))))
+                     procs))))))
 (define (callable-callee-shape expr)
   ;; Return (NAME . ARITY) for a name or apply expression whose callee is a
   ;; simple name, or #f.
@@ -671,7 +686,10 @@
                          (not (lookup-proc name env)))))
               (location-get location))
              ((and literal-found?
-                   (not (eq? (nearest-name-kind name env) 'proc)))
+                   (or (not (eq? (nearest-name-kind name env) 'proc))
+                       (and expected (enum-type? expected)
+                            (not (lookup-proc-can-return?
+                                  name env expected)))))
               literal-value)
              ((and expected (lookup-proc name env)
                    (or (not location)
