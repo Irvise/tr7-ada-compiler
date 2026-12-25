@@ -10,7 +10,7 @@
 Verified on this revision:
 
 ```
-differential: 401 passed, 0 failed, 0 skipped, 0 timed out
+differential: 402 passed, 0 failed, 0 skipped, 0 timed out
 Guile smoke:  400 passed, 0 failed, 0 timed out
 ACATS-TR7:    1113 passed, 0 failed, 0 skipped, 0 timed out
 ACATS-Guile:  1113 passed, 0 failed, 0 skipped, 0 timed out
