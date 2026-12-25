@@ -699,6 +699,14 @@
                             (overload-set-procs proc))
                            ((procedure-value? proc) (list proc))
                            (else '())))
+              (differentiating?
+               (any (lambda (p)
+                      (and (procedure-value? p)
+                           (let ((ret (procedure-return p)))
+                             (or (not ret)
+                                 (not (overload-types-compatible?
+                                       ret expected))))))
+                    procs))
               (matching
                (let loop ((ps procs) (acc '()))
                  (cond
@@ -707,8 +715,8 @@
                          (procedure-call-arity-matches? (car ps) args)
                          (let ((ret (procedure-return (car ps))))
                            (and ret
-                                (overload-result-type-compatible?
-                                 expected ret)))
+                                (overload-types-compatible?
+                                 ret expected)))
                          (expected-arg-compatible? (car ps) args env))
                     (loop (cdr ps) (cons (car ps) acc)))
                    (else (loop (cdr ps) acc)))))
@@ -722,7 +730,8 @@
                     (loop (cdr ps) (cons (car ps) acc)))
                    (else (loop (cdr ps) acc)))))
               (matching (if (pair? exact) exact matching)))
-         (and (pair? matching)
+         (and differentiating?
+              (pair? matching)
               (if (= (length matching) 1)
                   (car matching)
                   (select-overload (make-overload-set matching)
