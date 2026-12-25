@@ -62,7 +62,7 @@
     (if (and existing
              (eq? (vector-ref (cdr existing) 3) unit))
         (cdr existing)
-        (let ((template (vector 'generic-package name formals unit #f #f #f)))
+        (let ((template (vector 'generic-package name formals unit #f #f #f #f)))
           (state-set-generic-package-templates!
            (cons (cons name template)
                  (let loop ((ts *generic-package-templates*) (acc '()))
@@ -112,9 +112,12 @@
          (template (or (lookup-scoped-generic-template name lookup-env)
                        (find-generic-package-template name))))
     (if template
-        (begin
+        (let ((context-frame (make-frame)))
+          (apply-use-clauses! contexts context-frame env)
           (vector-set! template 4 decls)
-          (vector-set! template 5 stmts))
+          (vector-set! template 5 stmts)
+          (when (>= (vector-length template) 7)
+            (vector-set! template 6 (cons context-frame env))))
         (let* ((frame (or frame
                           (ada-internal-error
                            (string-append "package body without spec: "

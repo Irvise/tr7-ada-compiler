@@ -192,6 +192,15 @@
   (and (memq op *standard-operator-symbols*)
        (or (and (= arity 1) (memq op '(+ - abs not)))
            (and (= arity 2) (not (eq? op 'not))))))
+(define (standard-operator-select-op expr)
+  (and (pair? expr)
+       (eq? (car expr) 'select)
+       (pair? (cadr expr))
+       (eq? (car (cadr expr)) 'name)
+       (eq? (cadr (cadr expr)) 'standard)
+       (symbol? (caddr expr))
+       (memq (caddr expr) *standard-operator-symbols*)
+       (caddr expr)))
 
 (define (operator-actual-procedure expr formal env)
   ;; An operator symbol actual gets a procedure with the formal profile that
@@ -201,7 +210,8 @@
   (let* ((text (and (pair? expr) (eq? (car expr) 'string)
                     (string? (cadr expr))
                     (string-downcase (cadr expr))))
-         (op (and text (string->symbol text)))
+         (op (or (and text (string->symbol text))
+                 (standard-operator-select-op expr)))
          (arity (and formal (>= (length formal) 4)
                      (let ((ps (list-ref formal 3)))
                        (and (list? ps) (length ps))))))
@@ -307,6 +317,10 @@
        (enum-literal-actual-procedure expr formal formal-env) formal formal-env)
       (select-formal-subprogram-actual
        (task-entry-actual-procedure expr formal formal-env actual-env) formal formal-env)
+      (and (standard-operator-select-op expr)
+           (select-formal-subprogram-actual
+            (operator-actual-procedure expr formal formal-env)
+            formal formal-env))
       (select-formal-subprogram-actual
        (resolve-generic-actual-subprogram expr actual-env) formal formal-env)
       (select-formal-subprogram-actual
@@ -513,9 +527,15 @@
                               (default (list 'name default))
                               (else (ada-internal-error
                                      "missing generic subprogram actual"))))
+                      (resolution-env
+                       (if (and (not spec)
+                                default
+                                (not (eq? default 'box)))
+                           (or (procedure-env target) env)
+                           env))
                       (raw-proc
                        (or (resolve-formal-subprogram-actual
-                            expr formal env clone-env)
+                            expr formal resolution-env clone-env)
                            (ada-internal-error
                             (string-append
                             "generic actual subprogram not found: "

@@ -295,7 +295,9 @@
                       ;; Local generic templates live only in their lexical
                       ;; scope object, so repeated elaboration cannot grow
                       ;; or pollute the global library-template registry.
-                      (vector 'generic-package name formals unit #f #f #f))))
+                      (vector 'generic-package name formals unit #f #f #f #f))))
+            (when (>= (vector-length template) 8)
+              (vector-set! template 7 env))
             (define-object!
              (generic-package-template-key name)
              (make-cell #f #f template)
@@ -978,6 +980,9 @@
             (spec (vector-ref template 3))
             (body-decls (vector-ref template 4))
             (body-stmts (vector-ref template 5))
+            (decl-env (or (and (>= (vector-length template) 8)
+                               (vector-ref template 7))
+                          env))
             (formal-frame (make-frame))
             (frame (make-frame))
             (type-bindings '())
@@ -1064,9 +1069,15 @@
                     (unless effective-spec
                       (ada-internal-error "generic package actual count mismatch"))
                     (let* ((expr (generic-actual-expression effective-spec))
-                         (profile-env (cons formal-frame env))
+                         (profile-env (cons formal-frame decl-env))
+                         (resolution-env
+                          (if (and (not actual-spec)
+                                   default
+                                   (not (eq? default 'box)))
+                              decl-env
+                              env))
                          (proc (or (resolve-formal-subprogram-actual
-                                    expr formal env profile-env)
+                                    expr formal resolution-env profile-env)
                                    (ada-internal-error
                                     (string-append
                                "generic actual subprogram not found: "
@@ -1240,13 +1251,10 @@
        (mirror-package! (vector-ref template 1) frame (list formal-frame))
        (when body-decls
          (let ((body-env
-                (let ((captured (vector-ref template 6)))
-                  (if captured
-                      (cons frame
-                            (cons formal-frame
-                                  (append ancestor-frames
-                                          (append captured env))))
-                      penv))))
+                (let ((captured (or (vector-ref template 6) decl-env)))
+                  (cons frame
+                        (cons formal-frame
+                              (append ancestor-frames captured))))))
            (with-generic-type-bindings
             type-bindings
             (lambda ()
@@ -1501,10 +1509,11 @@
             (template (or (scoped-generic-package-template name env)
                           (find-generic-package-template name))))
        (if template
-           (begin
+           (let ((context-frame (make-frame)))
+             (apply-use-clauses! contexts context-frame env)
              (vector-set! template 4 decls)
              (vector-set! template 5 stmts)
-             (vector-set! template 6 env))
+             (vector-set! template 6 (cons context-frame env)))
            (let* ((frame (or (find-package-frame name)
                              (ada-internal-error "package body without spec")))
                   (context-frame (make-frame))
