@@ -4,6 +4,7 @@
           initialize-task-maps!
           call-with-task-scope
           set-generic-body-formals!
+          set-derived-type-parents!
           call-with-current-package
           collect-package-spec-contexts
           find-package-exports-by-name
@@ -97,6 +98,9 @@
                 (type-spec-declared-name (cadr def)))))))
 
 (define *derived-type-parents* '())
+
+(define (set-derived-type-parents! value)
+  (set! *derived-type-parents* value))
 
 (define (collect-derived-type-parents decls)
   (let loop ((ds decls) (acc '()))

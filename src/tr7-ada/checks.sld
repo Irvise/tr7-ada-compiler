@@ -5,12 +5,13 @@
           (scheme base)
           (only (tr7-ada util) ada-internal-error cadddr)
           (only (tr7-ada checks-scope) run-scope-pass!)
-          (only (tr7-ada checks-legality) program-main statement-label static-check-unit)
+          (only (tr7-ada checks-legality) program-main reset-legality-state! statement-label static-check-unit)
           )
   (begin
 
 (define (static-check-units units)
   (run-scope-pass! units)
+  (reset-legality-state!)
   (for-each static-check-unit units))
 
 (define (check-program program)

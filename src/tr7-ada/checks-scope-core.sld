@@ -70,6 +70,7 @@
           set-qualified-type-categories!
           set-generic-subprogram-returns!
           record-package-value-types!
+          set-package-value-types!
           package-value-types-entry
           set-unit-contexts!
           set-unit-decl-exports!
@@ -105,6 +106,9 @@
   (set! *generic-subprogram-returns* value))
 
 (define *package-value-types* '())
+
+(define (set-package-value-types! value)
+  (set! *package-value-types* value))
 
 (define (record-package-value-types! name bindings)
   (when (and (symbol? name) (pair? bindings))

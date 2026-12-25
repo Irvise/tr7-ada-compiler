@@ -1,6 +1,6 @@
 ;;; Declaration, type, statement and control-flow legality checks.
 (define-library (tr7-ada checks-legality)
-  (export program-main static-check-unit statement-label)
+  (export reset-legality-state! program-main static-check-unit statement-label)
   (import
           (scheme base)
           (scheme char)
@@ -92,6 +92,9 @@
     (else #t)))
 
 (define *type-shadow-counter* 0)
+
+(define (reset-legality-state!)
+  (set! *type-shadow-counter* 0))
 
 (define (normalize-profile-type spec bindings)
   (cond
