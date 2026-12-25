@@ -81,6 +81,60 @@
           (loop (cdr ds)
                 (if parent (cons (cons (cadr decl) parent) acc) acc))))))
 
+(define (derived-decl-parent decl)
+  (and (pair? decl)
+       (eq? (car decl) 'type-decl)
+       (>= (length decl) 3)
+       (symbol? (cadr decl))
+       (let ((def (caddr decl)))
+         (let ((def (if (and (pair? def) (eq? (car def) 'limited-def)
+                             (pair? (cdr def)))
+                        (cadr def)
+                        def)))
+           (and (pair? def)
+                (eq? (car def) 'derived-def)
+                (>= (length def) 2)
+                (type-spec-declared-name (cadr def)))))))
+
+(define *derived-type-parents* '())
+
+(define (collect-derived-type-parents decls)
+  (let loop ((ds decls) (acc '()))
+    (if (null? ds)
+        acc
+        (let ((decl (car ds)))
+          (let ((parent (derived-decl-parent decl)))
+            (loop (cdr ds)
+                  (if parent
+                      (cons (cons (cadr decl) parent) acc)
+                      acc)))))))
+
+(define (lookup-derived-parent scope name)
+  (let ((global (assq name *derived-type-parents*)))
+    (or (and global (cdr global))
+        (let loop ((frames scope))
+          (and (pair? frames)
+               (let* ((frame (car frames))
+                      (meta (if (>= (length frame) 6)
+                                (list-ref frame 5)
+                                '()))
+                      (entry (assq 'derived-parents meta)))
+                 (if entry
+                     (let ((found (assq name (cdr entry))))
+                       (or (and found (cdr found))
+                           (loop (cdr frames))))
+                     (loop (cdr frames)))))))))
+
+(define (derived-ancestor? scope name ancestor)
+  (let loop ((n name) (depth 0))
+    (cond
+      ((not (symbol? n)) #f)
+      ((eq? n ancestor) #t)
+      ((> depth 64) #f)
+      (else
+       (let ((parent (lookup-derived-parent scope n)))
+         (and parent (loop parent (+ depth 1))))))))
+
 (define (lookup-subtype-parent scope name)
   (let loop ((frames scope))
     (and (pair? frames)
@@ -304,8 +358,10 @@
                (not (eq? mark-name actual-name))
                (not (dotted-symbol? mark-name))
                (not (dotted-symbol? actual-name)))
-      (unless (eq? (ultimate-subtype-name scope mark-name)
-                   (ultimate-subtype-name scope actual-name))
+      (unless (or (eq? (ultimate-subtype-name scope mark-name)
+                       (ultimate-subtype-name scope actual-name))
+                  (derived-ancestor? scope mark-name actual-name)
+                  (derived-ancestor? scope actual-name mark-name))
         (check-error
          "qualified expression operand type does not match subtype mark")))))
 
@@ -769,7 +825,15 @@
                              (collect-return-entries decls)))
                      (scope (scope-add-meta
                              scope 'subtypes
-                             (collect-subtype-parents decls))))
+                             (collect-subtype-parents decls)))
+                     (derived-parents
+                      (collect-derived-type-parents decls))
+                     (_ (when (pair? derived-parents)
+                          (set! *derived-type-parents*
+                                (append derived-parents
+                                        *derived-type-parents*))))
+                     (scope (scope-add-meta
+                             scope 'derived-parents derived-parents)))
                 (let* ((all-bindings
                         (collect-decl-list-value-types decls))
                        (allowed
