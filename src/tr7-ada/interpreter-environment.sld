@@ -446,7 +446,8 @@
       (define-object! 'max_mantissa
                       (make-cell integer-type #f 127) (list frame))
       (define-object! 'fine_delta
-                      (make-cell (lookup-type 'float env) #f 1.0e-6)
+                      (make-cell (lookup-type 'float env) #f
+                                 (expt 2.0 (- 127)))
                       (list frame))
       (define-object! 'tick
                       (make-cell (lookup-type 'duration env) #f 0.001)
