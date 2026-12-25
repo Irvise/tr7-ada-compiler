@@ -1080,6 +1080,11 @@
                 (unit (if (>= (length decl) 3) (caddr decl) #f))
                 (inner (scope-add-exports
                         scope (collect-decl-list-names formals)))
+                (inner (scope-add-value-types
+                        inner (collect-decl-list-value-types formals)))
+                (inner (scope-add-type-categories
+                        inner (collect-decl-type-categories
+                               formals inner *current-package* '())))
                 (inner (scope-add-generic-formal-packages inner formals))
                 (inner (scope-apply-decl-uses inner formals)))
            (for-each (lambda (formal)
