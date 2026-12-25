@@ -21,7 +21,7 @@
           (only (tr7-ada exact-numbers) exact-rational-abs exact-rational-add exact-rational-div exact-rational-mul exact-rational-neg exact-rational-pow exact-rational-sub exact-rational-zero? exact-rational?)
           (only (tr7-ada numeric-support) as-exact-rational asan-flonum complex-safe-number exact-rational-operand? numeric-real?)
           (only (tr7-ada values) any boolean-value? bounded-as-text bounded-max bounded-text bounded-value? builtin? exact-integer-value? flonum-value? location-get location-type make-bounded-value make-cell max-integer min-integer number-value? overload-set-procs overload-set? primitive-procedures-of-type procedure-env procedure-forward? procedure-name procedure-params procedure-primitive? procedure-return procedure-value? raise-constraint! raise-program-error! symbol-append type-name)
-          (only (tr7-ada types) access-type-designated access-type? access-value-type access-value? array-base-name array-element-type array-index-name array-type-dims array-type? array-value-dims array-value-elems array-value-high array-value-low array-value-type array-value? character-array-type? class-wide-type? container-vector-type? dim-bounded? dim-count discrete-position enum-char-value enum-low enum-type? enum-value-type enum-value? make-array-type-base make-array-type-dims make-array-value make-array-value-dims make-class-wide-type make-enum-value make-scalar-type private-type? record-discriminants record-fields record-type? record-value-fields record-value-type record-value? scalar-base scalar-high scalar-low scalar-type? string->character-array string-type? task-type?)
+          (only (tr7-ada types) access-type-designated access-type? access-value-type access-value? array-base-name array-element-type array-index-name array-type-dims array-type? array-value-dims array-value-elems array-value-high array-value-low array-value-type array-value? character-array-type? class-wide-type? container-vector-type? dim-bounded? dim-count discrete-position enum-char-value enum-literals enum-low enum-type? enum-value-type enum-value? make-array-type-base make-array-type-dims make-array-value make-array-value-dims make-class-wide-type make-enum-value make-scalar-type private-type? record-discriminants record-fields record-type? record-value-fields record-value-type record-value? scalar-base scalar-high scalar-low scalar-type? string->character-array string-type? task-type?)
           (only (tr7-ada env) define-object! find-package-frame frame-lookup-entry lookup-object lookup-proc lookup-type make-frame symbol-last-suffix)
           (only (tr7-ada numerics) complex-binary-op complex-unary-op complex-value? imaginary-value-type imaginary-value? math-pow random-generator-type random-generator? random-state-type random-state?)
           (only (tr7-ada strings) character-set-binary character-set-complement character-set-subset? character-set-value? make-unbounded register-string-lower-bound! register-string-upper-bound! string-lower-bound string-upper-bound unbounded-text unbounded-value?)
@@ -307,29 +307,35 @@
                                   (infer-expression-type left-expr env)))
                      (right-type (guard (e (#t #f))
                                    (infer-expression-type right-expr env))))
-                (let loop ((ps candidates))
+                (let loop ((ps candidates) (best #f) (best-score -1))
                   (cond
-                    ((null? ps) #f)
-                    ((and (procedure-value? (car ps))
-                          (let* ((params (procedure-params (car ps)))
-                                 (p1 (and (pair? params)
-                                          (caddr (car params))))
-                                 (p2 (and (pair? params)
-                                          (pair? (cdr params))
-                                          (caddr (cadr params)))))
-                            (and p1 p2
-                                 (or (not left-type)
-                                     (type-name-compatible?
-                                      (type-name p1) (type-name left-type))
-                                     (literal-integer-matches-scalar?
-                                      left-expr p1 op))
-                                 (or (not right-type)
-                                     (type-name-compatible?
-                                      (type-name p2) (type-name right-type))
-                                     (literal-integer-matches-scalar?
-                                      right-expr p2 op)))))
-                     (procedure-return (car ps)))
-                    (else (loop (cdr ps))))))))))
+                    ((null? ps) best)
+                    ((procedure-value? (car ps))
+                     (let* ((params (procedure-params (car ps)))
+                            (p1 (and (pair? params) (caddr (car params))))
+                            (p2 (and (pair? params) (pair? (cdr params))
+                                     (caddr (cadr params)))))
+                       (if (and p1 p2)
+                           (let ((s1 (if left-type
+                                         (binary-operand-score
+                                          left-expr left-type p1 op)
+                                         0))
+                                 (s2 (if right-type
+                                         (binary-operand-score
+                                          right-expr right-type p2 op)
+                                         0)))
+                             (if (and s1 s2)
+                                 (let ((score (+ s1 s2))
+                                       (ret (procedure-return (car ps))))
+                                   (cond ((not ret)
+                                          (loop (cdr ps) best best-score))
+                                         ((> score best-score)
+                                          (loop (cdr ps) ret score))
+                                         (else
+                                          (loop (cdr ps) best best-score))))
+                                 (loop (cdr ps) best best-score)))
+                           (loop (cdr ps) best best-score))))
+                    (else (loop (cdr ps) best best-score)))))))))
 (define (infer-unary-operator-type op arg-expr env)
   (and (symbol? op)
        (memq op '(+ - abs not))
@@ -616,6 +622,38 @@
           (universal-numeric-expression? (caddr expr))
           (universal-numeric-expression? (cadddr expr))))
     (else #f)))
+(define (operator-universal-candidate-conflict? proc expected)
+  (or (not expected)
+      (let ((ps (procedure-params proc)))
+        (not (and (pair? ps)
+                  (pair? (cdr ps))
+                  (scalar-type? (caddr (car ps)))
+                  (scalar-type? (caddr (cadr ps)))
+                  (eq? (type-name (caddr (car ps)))
+                       (type-name expected))
+                  (eq? (type-name (caddr (cadr ps)))
+                       (type-name expected)))))))
+(define (binary-enum-literal-matches? expr type op)
+  (and (pair? expr)
+       (eq? (car expr) 'name)
+       (symbol? (cadr expr))
+       (enum-type? type)
+       (let loop ((lits (enum-literals type)))
+         (cond ((null? lits) #f)
+               ((and (symbol? (car lits)) (eq? (car lits) (cadr expr))) #t)
+               (else (loop (cdr lits)))))))
+
+(define (binary-operand-score expr inferred param op)
+  (cond
+    ((not (pair? param)) 0)
+    ((and inferred (eq? (type-name inferred) (type-name param))) 100)
+    ((literal-integer-matches-scalar? expr param op) 90)
+    ((binary-enum-literal-matches? expr param op) 90)
+    ((and (pair? expr) (eq? (car expr) 'char)
+          (scalar-type? param) (eq? (scalar-base param) 'character)) 90)
+    ((not inferred) 0)
+    (else #f)))
+
 (define (user-binary-operator op left-expr right-expr env . expected-arg)
   (let ((expected (and (pair? expected-arg) (car expected-arg))))
     (if (or (not (memq op '(+ - * / ** abs mod rem & and or xor
@@ -630,50 +668,50 @@
                (not (builtin? proc))
                (let* ((candidates (operator-candidates proc 2))
                       (matching
-                       (let loop ((ps candidates) (acc '()))
+                       (let loop ((ps candidates)
+                                  (best-score -1)
+                                  (best '()))
                          (cond
-                           ((null? ps) (reverse acc))
-                           ((and (procedure-value? (car ps))
-                                 (not (and (memq op '(+ - * / ** mod rem abs))
-                                           (predefined-universal-expected? expected)
-                                           (universal-expression? left-expr)
-                                           (universal-expression? right-expr)
-                                           (or (not expected)
-                                               (not (let ((ps (procedure-params
-                                                               (car ps))))
-                                                      (and (pair? ps)
-                                                           (pair? (cdr ps))
-                                                           (scalar-type?
-                                                            (caddr (car ps)))
-                                                           (scalar-type?
-                                                            (caddr (cadr ps)))
-                                                           (eq? (type-name
-                                                                 (caddr (car ps)))
-                                                                (type-name
-                                                                 expected))
-                                                           (eq? (type-name
-                                                                 (caddr (cadr ps)))
-                                                                (type-name
-                                                                 expected))))))))
-                                 (let ((p1 (caddr (car (procedure-params (car ps)))))
-                                       (p2 (caddr (cadr (procedure-params (car ps)))))
-                                       (ret (procedure-return (car ps))))
-                                   (and (or (not expected)
-                                            (and ret
-                                                 (eq? (type-name expected)
-                                                      (type-name ret))))
-                                        (or (not left-type)
-                                            (type-name-compatible?
-                                             (type-name p1) (type-name left-type))
-                                            (literal-integer-matches-scalar?
-                                             left-expr p1 op))
-                                        (or (not right-type)
-                                            (type-name-compatible?
-                                             (type-name p2) (type-name right-type))
-                                            (literal-integer-matches-scalar?
-                                             right-expr p2 op)))))
-                            (loop (cdr ps) (cons (car ps) acc)))
-                           (else (loop (cdr ps) acc))))))
+                           ((null? ps) (reverse best))
+                           ((not (procedure-value? (car ps)))
+                            (loop (cdr ps) best-score best))
+                           ((and (memq op '(+ - * / ** mod rem abs))
+                                 (or (not expected)
+                                     (predefined-universal-expected? expected))
+                                 (universal-expression? left-expr)
+                                 (universal-expression? right-expr)
+                                 (operator-universal-candidate-conflict?
+                                  (car ps) expected))
+                            (loop (cdr ps) best-score best))
+                           (else
+                            (let* ((candidate (car ps))
+                                   (params (procedure-params candidate))
+                                   (p1 (caddr (car params)))
+                                   (p2 (caddr (cadr params)))
+                                   (ret (procedure-return candidate))
+                                   (expected-ok?
+                                    (or (not expected)
+                                        (and ret
+                                             (eq? (type-name expected)
+                                                  (type-name ret)))))
+                                   (s1 (and expected-ok?
+                                            (binary-operand-score
+                                             left-expr left-type p1 op)))
+                                   (s2 (and s1
+                                            (binary-operand-score
+                                             right-expr right-type p2 op))))
+                              (if (and s1 s2)
+                                  (let ((score (+ s1 s2)))
+                                    (cond ((> score best-score)
+                                           (loop (cdr ps) score
+                                                 (list candidate)))
+                                          ((= score best-score)
+                                           (loop (cdr ps) score
+                                                 (cons candidate best)))
+                                          (else
+                                           (loop (cdr ps) best-score best))))
+                                  (loop (cdr ps) best-score best)))))))
+                      )
                  (if (null? matching)
                      #f
                      (let ((chosen
